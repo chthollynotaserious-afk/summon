@@ -30,14 +30,14 @@ function parseWire(output) {
   };
 }
 
-// The line signalbox itself emits when the worker never produced a valid one.
+// The line Summon itself emits when the worker never produced a valid one.
 function blockLine(n) {
   return `T${n} s:BLK f:- v:- e:SY@wire_gate a:-`;
 }
 
 function wireContractPrompt(n, hasArtifact) {
   return [
-    `[signalbox wire contract, step ${n}] Reply with EXACTLY ONE line and nothing else: no prose, no markdown fences, no line breaks.`,
+    `[Summon wire contract, step ${n}] Reply with EXACTLY ONE line and nothing else: no prose, no markdown fences, no line breaks.`,
     `Format: T${n} s:<OK|BLK|OS|RTY> f:<files> v:<verification> e:<error|-> a:<assumptions|->`,
     'Every field is a single token without whitespace; use - for an empty field.',
     ...(hasArtifact ? ['The context below is the path of the previous step\'s artifact.'] : []),

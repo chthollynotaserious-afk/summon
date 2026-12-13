@@ -19,3 +19,8 @@ coverage/
 # OS & Editor
 .DS_Store
 Thumbs.db
+
+node_modules/
+.summon-market/
+server/.test-*/
+*.tgz

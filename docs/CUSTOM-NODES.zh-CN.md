@@ -2,13 +2,13 @@
 
 [English](CUSTOM-NODES.md) | **简体中文**
 
-`signalbox` 自带经过验证的一方驱动：Claude Code（`src/drivers/claude-cli.cjs`）和 AGY（`src/drivers/agy-cli.cjs`）。对于其他本地订阅制 CLI（例如 IDE 自带的命令行工具），`signalbox` 提供了一个声明式、故障即关闭（fail-closed）的适配器（`src/drivers/generic-cli.cjs`），通过 `config/nodes.custom.json` 配置。
+`Summon` 自带经过验证的一方驱动：Claude Code（`src/drivers/claude-cli.cjs`）和 AGY（`src/drivers/agy-cli.cjs`）。对于其他本地订阅制 CLI（例如 IDE 自带的命令行工具），`Summon` 提供了一个声明式、故障即关闭（fail-closed）的适配器（`src/drivers/generic-cli.cjs`），通过 `config/nodes.custom.json` 配置。
 
 本仓库不会硬编码任何未经验证的第三方命令行参数。`config/nodes.custom.example.json` 中的模板（`workbuddy`、`zcode`）带有显式的 `_UNVERIFIED_` 占位符，在你本地验证并替换之前，会在 `spawn` 之前直接阻止执行。
 
-> **计费未验证（Billing unverified）。** 与第一方驱动不同，`generic-cli` 无法证明自定义 CLI 只会扣订阅额度。它不检查登录状态、套餐或网关配置；`--credits-off-confirmed` 只是你自己的声明，由 `signalbox` 原样传递，并不是对支付状态的独立核验。子进程仍会继承你的用户目录（`HOME`/`USERPROFILE`），本机保存的凭据依然可达。在你亲自确认其计费行为之前，请把每个自定义节点都视为未验证；要获得真正的验证，需要为该供应商编写专用驱动。
+> **计费未验证（Billing unverified）。** 与第一方驱动不同，`generic-cli` 无法证明自定义 CLI 只会扣订阅额度。它不检查登录状态、套餐或网关配置；`--credits-off-confirmed` 只是你自己的声明，由 `Summon` 原样传递，并不是对支付状态的独立核验。子进程仍会继承你的用户目录（`HOME`/`USERPROFILE`），本机保存的凭据依然可达。在你亲自确认其计费行为之前，请把每个自定义节点都视为未验证；要获得真正的验证，需要为该供应商编写专用驱动。
 >
-> **worktree 隔离不是沙箱。** detached worktree 只是固定了子进程的工作目录。有文件工具的 CLI 仍然可以用绝对路径访问主仓库或你有权写入的任何路径。因此自定义节点在路由层面是只读的（`require_write: true` 永远不会派给它们），其输出也不受 `allowed_paths` 约束。作为事后检测（不是预防）手段，`signalbox` 会在每次自定义节点运行前后对主仓库做指纹比对；一旦主仓库中有任何已跟踪或未跟踪文件发生变化，本次运行就以 `main_repo_modified` 失败，该节点进入冷却，并且**不会**回退到其他节点。节点运行期间你自己在主仓库里做的修改也会触发这条检测。
+> **worktree 隔离不是沙箱。** detached worktree 只是固定了子进程的工作目录。有文件工具的 CLI 仍然可以用绝对路径访问主仓库或你有权写入的任何路径。因此自定义节点在路由层面是只读的（`require_write: true` 永远不会派给它们），其输出也不受 `allowed_paths` 约束。作为事后检测（不是预防）手段，`Summon` 会在每次自定义节点运行前后对主仓库做指纹比对；一旦主仓库中有任何已跟踪或未跟踪文件发生变化，本次运行就以 `main_repo_modified` 失败，该节点进入冷却，并且**不会**回退到其他节点。节点运行期间你自己在主仓库里做的修改也会触发这条检测。
 
 ---
 
@@ -62,7 +62,7 @@ cp config/nodes.custom.example.json config/nodes.custom.json
 
 ## 2. 控制器管道契约（`--json-stdin`）
 
-外部控制器和自动化循环可以通过 `--json-stdin`，用单行 JSON 管道驱动 `signalbox`：
+外部控制器和自动化循环可以通过 `--json-stdin`，用单行 JSON 管道驱动 `Summon`：
 
 - **输入（`stdin`）**：一个 UTF-8 JSON 任务对象（`task_id`、`intent`、`allowed_paths`、`context_payload`、`require_write`），最大 1 MiB。
 - **输出（`stdout`）**：恰好一行 UTF-8 JSON，内容为 `{ status, node_used, fallback_triggered, exit_reason, output, artifacts }`。
@@ -95,7 +95,7 @@ $request | node .\src\dispatch.cjs --json-stdin --allow-node workbuddy --credits
 
 ## 3. 编排器限流（`orchestrator_rate_limit`）
 
-当自动化控制器在重试循环中调用 `signalbox` 时，控制器里的一个 bug 就可能很快烧光订阅额度。在 `config/routing.json` 中启用 `orchestrator_rate_limit`，即可在滑动 60 分钟窗口内限制真实派发次数：
+当自动化控制器在重试循环中调用 `Summon` 时，控制器里的一个 bug 就可能很快烧光订阅额度。在 `config/routing.json` 中启用 `orchestrator_rate_limit`，即可在滑动 60 分钟窗口内限制真实派发次数：
 
 ```json
 "orchestrator_rate_limit": {
@@ -105,7 +105,7 @@ $request | node .\src\dispatch.cjs --json-stdin --allow-node workbuddy --credits
 ```
 
 - 派发时间戳在 `.state-lock` 保护下，原子地存储在 `~/.signalbox/state/orchestrator-rate.json`。
-- 一旦滚动 1 小时内的计数达到 `max_dispatches_per_hour`，`signalbox` 会在启动任何外部进程之前中止，以退出码 `1` 退出，并返回：
+- 一旦滚动 1 小时内的计数达到 `max_dispatches_per_hour`，`Summon` 会在启动任何外部进程之前中止，以退出码 `1` 退出，并返回：
   ```json
   {"status":"quota_guard_tripped","node_used":null,"fallback_triggered":false,"exit_reason":"orchestrator_rate_limit_exceeded","output":null,"artifacts":[]}
   ```
@@ -155,7 +155,7 @@ $request | node .\src\dispatch.cjs --json-stdin --allow-node workbuddy --credits
 | `orchestrator_rate_limit.enabled` | 示例配置中为 `true` | `true`/`false`；示例配置现已默认启用（每小时 30 次派发）。 |
 | `handoff_lease_ttl_ms` | `14400000`（4 小时） | `60000` 到 `604800000` |
 
-`subagent_policy` 是尽力而为（best-effort）的提示词约束：`signalbox` 只是把上限写在任务正文前面，既无法观察、也无法强制 CLI 实际启动了多少子代理。因此 trace 里记录的是 `subagent_guard: "hint:N"`（或 `"bypassed"`），而不是经过验证的数量。
+`subagent_policy` 是尽力而为（best-effort）的提示词约束：`Summon` 只是把上限写在任务正文前面，既无法观察、也无法强制 CLI 实际启动了多少子代理。因此 trace 里记录的是 `subagent_guard: "hint:N"`（或 `"bypassed"`），而不是经过验证的数量。
 
 环境变量 `SIGNALBOX_LOCK_TIMEOUT_MS`（默认 `5000`）决定一个进程等待 `.state-lock` 多久后返回 `state_lock_busy`。
 

@@ -1,4 +1,4 @@
-# Local Multi-Agent Collaboration Guide (Generic Template)
+# Summon Collaboration Guide (Generic Template)
 
 **English** | [简体中文](COLLABORATION-GUIDE.example.zh-CN.md)
 

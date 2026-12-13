@@ -2,13 +2,13 @@
 
 **English** | [简体中文](CUSTOM-NODES.zh-CN.md)
 
-`signalbox` ships with verified first-party drivers for Claude Code (`src/drivers/claude-cli.cjs`) and AGY (`src/drivers/agy-cli.cjs`). For other local subscription CLIs—such as bundled IDE command-line tools—`signalbox` provides a declarative, fail-closed adapter (`src/drivers/generic-cli.cjs`) configured in `config/nodes.custom.json`.
+`Summon` ships with verified first-party drivers for Claude Code (`src/drivers/claude-cli.cjs`) and AGY (`src/drivers/agy-cli.cjs`). For other local subscription CLIs—such as bundled IDE command-line tools—`Summon` provides a declarative, fail-closed adapter (`src/drivers/generic-cli.cjs`) configured in `config/nodes.custom.json`.
 
 No unverified third-party command flags are hardcoded in this repository. Templates in `config/nodes.custom.example.json` (`workbuddy`, `zcode`) carry explicit `_UNVERIFIED_` placeholders that block execution before `spawn` until you verify them locally.
 
-> **Billing unverified.** Unlike the first-party drivers, `generic-cli` cannot prove that a custom CLI bills only against your subscription. It checks no login state, plan, or gateway configuration, and `--credits-off-confirmed` is your own declaration passed through by `signalbox`, not an independent payment-status check. The child still inherits your user profile (`HOME`/`USERPROFILE`), so locally stored credentials remain reachable. Treat every custom node as unverified until you have confirmed its billing behavior yourself; vendor-specific drivers are the way to get real verification.
+> **Billing unverified.** Unlike the first-party drivers, `generic-cli` cannot prove that a custom CLI bills only against your subscription. It checks no login state, plan, or gateway configuration, and `--credits-off-confirmed` is your own declaration passed through by `Summon`, not an independent payment-status check. The child still inherits your user profile (`HOME`/`USERPROFILE`), so locally stored credentials remain reachable. Treat every custom node as unverified until you have confirmed its billing behavior yourself; vendor-specific drivers are the way to get real verification.
 >
-> **Worktree isolation is not a sandbox.** The detached worktree only fixes the child's working directory. A CLI with file tools can still reach the main repository or any other path you can write to via absolute paths. Custom nodes are therefore read-only by routing (`require_write: true` is never sent to them), and `allowed_paths` is not enforced for their output. As a detective (not preventive) control, `signalbox` fingerprints the main checkout before and after each custom-node run; if any tracked or untracked file changed there, the run fails with `main_repo_modified`, the node enters cooldown, and the chain does **not** fall back to another node. Edits you make yourself in the main checkout while a node is running will trip this too.
+> **Worktree isolation is not a sandbox.** The detached worktree only fixes the child's working directory. A CLI with file tools can still reach the main repository or any other path you can write to via absolute paths. Custom nodes are therefore read-only by routing (`require_write: true` is never sent to them), and `allowed_paths` is not enforced for their output. As a detective (not preventive) control, `Summon` fingerprints the main checkout before and after each custom-node run; if any tracked or untracked file changed there, the run fails with `main_repo_modified`, the node enters cooldown, and the chain does **not** fall back to another node. Edits you make yourself in the main checkout while a node is running will trip this too.
 
 ---
 
@@ -62,7 +62,7 @@ In each custom node definition:
 
 ## 2. Controller pipe contract (`--json-stdin`)
 
-External controllers and automation loops can drive `signalbox` through a single-line JSON pipe via `--json-stdin`:
+External controllers and automation loops can drive `Summon` through a single-line JSON pipe via `--json-stdin`:
 
 - **Input (`stdin`)**: one UTF-8 JSON task object (`task_id`, `intent`, `allowed_paths`, `context_payload`, `require_write`), up to 1 MiB.
 - **Output (`stdout`)**: exactly one line of UTF-8 JSON carrying `{ status, node_used, fallback_triggered, exit_reason, output, artifacts }`.
@@ -95,7 +95,7 @@ $request | node .\src\dispatch.cjs --json-stdin --allow-node workbuddy --credits
 
 ## 3. Orchestrator rate limit (`orchestrator_rate_limit`)
 
-When an automated controller invokes `signalbox` inside a retry loop, a bug in the controller can burn through subscription quota quickly. Enable `orchestrator_rate_limit` in `config/routing.json` to cap live dispatches per sliding 60-minute window:
+When an automated controller invokes `Summon` inside a retry loop, a bug in the controller can burn through subscription quota quickly. Enable `orchestrator_rate_limit` in `config/routing.json` to cap live dispatches per sliding 60-minute window:
 
 ```json
 "orchestrator_rate_limit": {
@@ -105,7 +105,7 @@ When an automated controller invokes `signalbox` inside a retry loop, a bug in t
 ```
 
 - Dispatch timestamps are stored atomically in `~/.signalbox/state/orchestrator-rate.json` under `.state-lock`.
-- Once the rolling 1-hour count reaches `max_dispatches_per_hour`, `signalbox` halts before spawning any external process, exits with code `1`, and returns:
+- Once the rolling 1-hour count reaches `max_dispatches_per_hour`, `Summon` halts before spawning any external process, exits with code `1`, and returns:
   ```json
   {"status":"quota_guard_tripped","node_used":null,"fallback_triggered":false,"exit_reason":"orchestrator_rate_limit_exceeded","output":null,"artifacts":[]}
   ```
@@ -155,7 +155,7 @@ Defaults match the original behavior; every value is validated against safe boun
 | `orchestrator_rate_limit.enabled` | `true` in the example | `true`/`false`; the example config now enables it (30 dispatches per hour). |
 | `handoff_lease_ttl_ms` | `14400000` (4 h) | `60000`–`604800000` |
 
-`subagent_policy` is a best-effort prompt hint: `signalbox` prepends the cap to the task text but cannot observe or enforce how many subagents a CLI actually starts. The trace therefore records `subagent_guard: "hint:N"` (or `"bypassed"`), not a verified count.
+`subagent_policy` is a best-effort prompt hint: `Summon` prepends the cap to the task text but cannot observe or enforce how many subagents a CLI actually starts. The trace therefore records `subagent_guard: "hint:N"` (or `"bypassed"`), not a verified count.
 
 The environment variable `SIGNALBOX_LOCK_TIMEOUT_MS` (default `5000`) sets how long a process waits for `.state-lock` before returning `state_lock_busy`.
 

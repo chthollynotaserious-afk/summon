@@ -58,6 +58,7 @@ function fixture(t) {
   fs.copyFileSync(path.join(repoRoot, 'src', 'dispatch.cjs'), path.join(root, 'src', 'dispatch.cjs'));
   fs.copyFileSync(path.join(repoRoot, 'src', 'patch.cjs'), path.join(root, 'src', 'patch.cjs'));
   fs.copyFileSync(path.join(repoRoot, 'src', 'wire.cjs'), path.join(root, 'src', 'wire.cjs'));
+  fs.copyFileSync(path.join(repoRoot, 'src', 'wish.cjs'), path.join(root, 'src', 'wish.cjs'));
   fs.copyFileSync(path.join(repoRoot, 'config', 'routing.example.json'), path.join(root, 'config', 'routing.json'));
   return root;
 }
@@ -108,6 +109,86 @@ async function waitForMarker(name) {
 }
 
 const flags = ['--allow-claude', '--credits-off-confirmed', '--allow-agy'];
+
+const wish = require('../src/wish.cjs');
+test('summon locks one recipient, uses verified launches and never confirms billing for the caller', () => {
+  const {buildArgs} = require('../src/summon.cjs');
+  const claude=['claude','--model','opus','--effort','high'];
+  assert.throws(()=>buildArgs(['claude']));
+  assert.throws(()=>buildArgs(['agy','--model','gemini-4-neon-xhigh']));
+  assert.throws(()=>buildArgs(['agy','--model','gemini-4-neon-xhigh','--effort','high']));
+  assert.deepEqual(buildArgs(['agy','--model','gemini-4-neon-xhigh','--effort','xhigh']), ['--json-stdin','--wish','auto','--allow-agy','--work-node','agy',
+    '--work-model','gemini-4-neon-xhigh','--work-effort','xhigh','--gemini-subscription']);
+  assert.ok(!buildArgs(claude).includes('--credits-off-confirmed'));
+  assert.ok(buildArgs([...claude,'--check']).includes('--check-usage'));
+  assert.ok(buildArgs([...claude,'--creative','--credits-off-confirmed']).includes('--claude-launch'));
+  assert.throws(() => buildArgs(['agy','--allow-claude']));
+  assert.throws(() => buildArgs(['other']));
+});
+const verse = '  天还没亮。\r\n\r\n　……\n风没停。  \n';
+test('creative driver input keeps the whole passage, including whitespace and punctuation', () => {
+  assert.equal(wish.driverText(verse, true, false), verse);
+  const prose = wish.driverText(verse, true, true);
+  assert.ok(prose.endsWith(verse));
+  assert.match(prose, /as data/);
+  assert.doesNotMatch(prose, /cite file|handover/);
+  assert.match(wish.driverText(verse, false, true), /cite file/);
+  assert.throws(() => wish.driverText('  ', true, false));
+});
+
+for (const [node, intent] of [['claude', 'vlog_narrative_draft'], ['agy', 'vlog_visual_polish']]) {
+  test('wish auto preserves creative input and free output on ' + node, async t => {
+    const root = fixture(t);
+    const file = path.join(root, 'config', 'routing.json');
+    const c = JSON.parse(fs.readFileSync(file));
+    c.intents[intent] = [node, 'codex'];
+    c.timeout_ms[intent] = 360000;
+    fs.writeFileSync(file, JSON.stringify(c));
+    fakeDriver(root, node, `
+      if (!process.argv.includes('--creative-text')) process.exit(2);
+      const input = fs.readFileSync(0,'utf8');
+      if (!input.endsWith(${JSON.stringify(verse)}) || input.includes('handover')) process.exit(3);
+      const result = ${JSON.stringify(verse)};
+      console.log(JSON.stringify({exitCode:0, status:'SUCCESS',response:result,stdoutJson:{type:'result', subtype:'success',is_error:false,result}}));`);
+    const {receipt:r} = await run(root,[...flags,'--wish','auto','--work-node',node,'--work-model',
+      node === 'agy' ? 'gemini-4-hydrogen-low' : 'sonnet'], {...request, intent, context_payload:verse});
+    assert.equal(r.output, verse);
+    assert.equal(r.wish,'creative');
+    assert.equal(r.work_status,undefined);
+    assert.doesNotMatch(JSON.stringify(traceRows(root)),/天还没亮/);
+  });
+}
+
+test('wish keeps transport and worker status separate, no resend on malformed output', async t => {
+  const root = fixture(t);
+  const args = [...flags,'--work-node','claude','--work-model','sonnet','--wish','auto'];
+  const pending = JSON.stringify({s:'PARTIAL',result:'draft',basis:'unverified',handover:'run tests'});
+  fakeDriver(root,'claude',claudeAnswers(pending,true));
+  const {receipt:r}=await run(root,args);
+  assert.equal(r.status,'completed');
+  assert.equal(r.work_status,'PARTIAL');
+  assert.equal(r.output,pending);
+  assert.match(fs.readFileSync(path.join(root,'captured-input'),'utf8'),/handover/);
+  fakeDriver(root,'claude',claudeAnswers('not json'));
+  const bad=await run(root,args,{...request,task_id:'second'});
+  assert.equal(bad.receipt.work_status,'INVALID');
+  assert.equal(bad.receipt.output,'not json');
+  assert.equal(fs.readFileSync(path.join(root,'called-claude'),'utf8'),'11');
+  assert.equal(wish.claim('{"s":"OK","result":"A","basis":"B"}'),'OK');
+  assert.equal(wish.claim('{"s":"BLOCKED","result":"A","basis":"B"}'),'INVALID');
+  assert.equal(wish.profile('code_review','creative'),'creative');
+});
+
+test('wish cannot override tool contracts or billing and cannot fan out', async t => {
+  const root=fixture(t);
+  const args=['--wish','auto','--allow-claude','--work-node','claude','--work-model','sonnet'];
+  assert.equal((await run(root,args)).receipt.exit_reason,'billing_unconfirmed');
+  const conflict = await run(root,[...args,'--credits-off-confirmed'],{...request,pipeline:['claude','agy']});
+  assert.equal(conflict.receipt.exit_reason,'pipeline_conflicts_with_target');
+  assert.equal((await run(root,args,{...request,deliver_patch:true})).receipt.exit_reason,'invalid_wish_route');
+  assert.equal((await run(root,[...flags,'--wish','auto'])).receipt.exit_reason,'invalid_wish_route');
+  assert.equal(fs.existsSync(path.join(root,'called-claude')),false);
+});
 
 function run(root, args, body = request, extraEnv = {}) {
   return invoke(root, args, body, {
@@ -474,13 +555,13 @@ test('generic-cli enforces _UNVERIFIED_ guard, billing_guard, worktree lock, env
     workdir: repoRoot,
     creditsOffConfirmed: false,
   }), /--credits-off-confirmed/);
-  assert.throws(() => genericDriver.assertDetachedWorktree(repoRoot), /detached Git worktree/);
-
   // 2. End-to-end dispatch via dispatch.cjs using offline mock Node scripts in a temp git repo
   const root = fixture(t);
+  assert.throws(() => genericDriver.assertDetachedWorktree(root), /not a Git worktree/);
   fs.copyFileSync(path.join(repoRoot, 'src', 'drivers', 'generic-cli.cjs'), path.join(root, 'src', 'drivers', 'generic-cli.cjs'));
   const git = args => assert.equal(spawnSync('git', args, { cwd: root }).status, 0);
   git(['init', '-q']);
+  assert.throws(() => genericDriver.assertDetachedWorktree(root), /detached Git worktree/);
   fs.writeFileSync(path.join(root, 'sample.txt'), 'base\n');
   git(['add', 'sample.txt']);
   git(['-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'base']);
@@ -1191,4 +1272,60 @@ test('chain wire gate: one RETRY_WIRE_ONLY retry recovers, a second invalid repl
   assert.equal(fs.readFileSync(path.join(halt, 'called-claude'), 'utf8'), '11', 'at most one retry');
   assert.equal(fs.existsSync(path.join(halt, 'called-agy')), false);
   assert.deepEqual(leaseFiles(halt), []);
+});
+test('pinned busy Claude never tries the next node', async t => {
+  const root = fixture(t);
+  fakeDriver(root, 'agy', agyOK);
+  writeLease(root, 'claude-0', { pid: process.pid, started: new Date().toISOString() });
+  const { receipt } = await run(root, [...flags, '--work-node', 'claude', '--work-model', 'sonnet']);
+  assert.equal(receipt.exit_reason, 'busy');
+  assert.equal(receipt.fallback_triggered, false);
+  assert.deepEqual(traceRows(root)[0].decisions, [{ node: 'claude', reason: 'busy' }]);
+  assert.equal(fs.existsSync(path.join(root, 'called-agy')), false);
+});
+test('explicit model reaches the driver; rejection and billing guard stay on target', async t => {
+  const root = fixture(t);
+  const pinned = ['--work-node', 'claude', '--work-model', 'custom-model'];
+  const denied = await run(root, ['--allow-claude', ...pinned]);
+  assert.equal(denied.receipt.exit_reason, 'billing_unconfirmed');
+  fakeDriver(root, 'claude', "if (process.argv[process.argv.indexOf('--model')+1] === 'custom-model') console.error('unknown model'); process.exit(1)");
+  const rejected = await run(root, [...flags, ...pinned]);
+  assert.equal(rejected.receipt.exit_reason, 'model_unavailable');
+  assert.equal(rejected.receipt.work_model, 'custom-model');
+  assert.equal(rejected.receipt.fallback_triggered, false);
+});
+test('bound AGY turn passes the conversation ID and rejects a different provider receipt', async t => {
+  const root = fixture(t);
+  fakeDriver(root, 'agy', "if (!process.argv.includes('original-conversation')) process.exit(4); console.log(JSON.stringify({exitCode:0,status:'SUCCESS',response:'ok',conversation_id:'wrong-conversation'}));");
+  const { receipt } = await run(root, [...flags, '--work-node', 'agy', '--work-model', 'another-model',
+    '--lead-session', '--conversation', 'original-conversation']);
+  assert.equal(receipt.exit_reason, 'conversation_unverified');
+  assert.equal(receipt.fallback_triggered, false);
+});
+test('Gemini launch attests the requested tier and omits manual quota overrides', async t => {
+  const root = fixture(t);
+  fakeDriver(root, 'agy', `
+    const args = process.argv;
+    if (args.includes('--manual-quota-override-until') || !args.includes('--gemini-subscription')) process.exit(2);
+    const launch = {pid:process.pid, model:args[args.indexOf('--model')+1], effort:args[args.indexOf('--effort')+1]};
+    console.log(JSON.stringify({exitCode:0, status:'SUCCESS', response:'done', launch}));`);
+  const { receipt } = await run(root, [...flags, '--gemini-subscription', '--work-node','agy','--work-model','gemini-4-neon-medium']);
+  assert.equal(receipt.launch.model, 'gemini-4-neon-medium');
+  assert.equal(receipt.launch.effort, 'medium');
+  assert.ok(receipt.launch.pid > 0);
+});
+test('locked AGY passes private-safe CLI diagnostics through failed dispatch', async t => {
+  for (const reason of ['cli_empty_answer','answer_not_extracted']) {
+    const root = fixture(t);
+    fakeDriver(root, 'agy', `
+      const d = {model:'gemini-4-neon-medium',pid:process.pid,cliExit:0,stdoutEmpty:false,
+        terminalAnswerEmpty:true,observedAnswerText:${reason === 'answer_not_extracted'},extracted:false,reason:'${reason}'};
+      console.error('SIGBOX_INFERENCE ' + JSON.stringify(d));
+      console.log(JSON.stringify({exitCode:0,status:'SUCCESS',response:''}));`);
+    const {receipt} = await run(root,[...flags,'--gemini-subscription','--diagnose-inference','--work-node','agy','--work-model','gemini-4-neon-medium']);
+    assert.equal(receipt.exit_reason,reason);
+    assert.equal(receipt.diagnostic.cliExit,0);
+    assert.equal(receipt.diagnostic.extracted,false);
+    assert.equal(receipt.fallback_triggered,false);
+  }
 });

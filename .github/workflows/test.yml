@@ -24,4 +24,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       # Tests use only offline mock drivers: no real Claude/AGY CLI or credentials are involved.
-      - run: node --test tests/dispatch.test.cjs
+      - run: npm test
+      - run: npm ci --prefix server --ignore-scripts
+      - run: npm run plugin:prepare
+      - run: npm test --prefix server

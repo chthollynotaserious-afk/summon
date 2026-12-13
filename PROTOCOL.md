@@ -1,4 +1,4 @@
-# signalbox wire protocol and relay pipeline
+# Summon wire protocol and relay pipeline
 
 ## Micro-tagged wire line
 
@@ -20,7 +20,7 @@ plus two extra checks: the reply must be a single line (no line breaks) and at m
 | `RTY` | worker asks for a retry | chain aborts (no automatic retry) |
 
 Prose, markdown fences, several lines or an unknown status are `INVALID_WIRE_FORMAT`.
-signalbox then re-asks the same node once with a `RETRY_WIRE_ONLY` prompt. If the second reply is
+Summon then re-asks the same node once with a `RETRY_WIRE_ONLY` prompt. If the second reply is
 still invalid the chain halts with `T<n> s:BLK f:- v:- e:SY@wire_gate a:-`.
 
 ## Relay pipeline
@@ -34,7 +34,7 @@ or put `"pipeline": ["claude", "agy"]` in the task JSON (if both are given they 
 - 2 to 8 hops; built-in external nodes `claude` and `agy` only. `codex` is a controller handoff and
   custom nodes are not supported in a chain.
 - Read-only: `require_write` and `deliver_patch` are rejected. Every hop must be authorized before the first one runs.
-- Step 1 receives the task `context_payload`. After each `s:OK`, signalbox writes the worker line to
+- Step 1 receives the task `context_payload`. After each `s:OK`, Summon writes the worker line to
   `<artifact_dir>/<task_id>_step<n>.md` (default `~/.signalbox/artifacts`, override with
   `SIGNALBOX_ARTIFACT_DIR` or `artifact_dir` in `config/local.json`) and passes that path as the
   `context_payload` of step n+1. No upstream controller is involved between hops.

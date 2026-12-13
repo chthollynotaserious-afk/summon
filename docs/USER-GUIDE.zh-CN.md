@@ -1,8 +1,8 @@
-# signalbox 使用指南
+# Summon 使用指南
 
 [English](USER-GUIDE.md) | **简体中文**
 
-signalbox 没有图形界面。你通过 `stdin` 给它一份 JSON 请求，它通过 `stdout` 回一份 JSON 回执。本指南讲怎么在终端里使用它、怎么读懂它的回话，以及它拒绝执行时该怎么办。
+本指南介绍兼容命令 `sigbox`。新版 `summon` 和 Codex 插件见[快速入门](../README.zh-CN.md)。你通过 `stdin` 给它一份 JSON 请求，它通过 `stdout` 回一份 JSON 回执。本指南讲怎么在终端里使用它、怎么读懂它的回话，以及它拒绝执行时该怎么办。
 
 背后的设计规则见[协作手册](COLLABORATION-GUIDE.example.zh-CN.md)。
 
@@ -15,13 +15,13 @@ signalbox 没有图形界面。你通过 `stdin` 给它一份 JSON 请求，它�
 | 角色 | 职责 |
 | --- | --- |
 | **你或你的主控** | 发出请求。通常是脚本或 Codex 这类本地主控，也可以手工把 JSON 管道进去。 |
-| **signalbox** | 校验请求，从路由链里选节点，占用槽位，运行节点，返回回执。它自己从不修改你的代码。 |
+| **Summon** | 校验请求，从路由链里选节点，占用槽位，运行节点，返回回执。它自己从不修改你的代码。 |
 | **节点** | `claude` 与 `agy`（外部、只读），以及 `codex`（你的本地主控，唯一允许写入的一方）。 |
 
 多数现象都可以由两条规则解释：
 
 - **外部节点只读。** `require_write: true` 的请求绝不会发给 `claude` 或 `agy`，而是交还给本地主控，在隔离的 worktree 里处理。若仍想从外部节点拿到代码，请用 `deliver_patch` 要一份可审阅的补丁（第 6b 节）。
-- **默认答案是拒绝。** 只要无法确认某次运行已获授权且不会产生额外扣费，signalbox 就跳过该节点，并说明原因。
+- **默认答案是拒绝。** 只要无法确认某次运行已获授权且不会产生额外扣费，Summon 就跳过该节点，并说明原因。
 
 ---
 
@@ -142,7 +142,7 @@ PowerShell 下请先把请求拼成字符串再管道传入，写法见 README�
 ## 6. 写任务的完整流程
 
 1. 发送 `"require_write": true` 且 `allowed_paths` 非空的请求。
-2. signalbox 从仓库 `HEAD` 创建独立的 detached worktree，返回 `handoff_required`，附带 `lease_token` 和 worktree 路径。
+2. Summon 从仓库 `HEAD` 创建独立的 detached worktree，返回 `handoff_required`，附带 `lease_token` 和 worktree 路径。
 3. 你的主控**只在这个 worktree 里**修改，不要动主工作区，并自行测试。
 4. 释放租约并审计范围：
 
@@ -166,7 +166,7 @@ PowerShell 下请先把请求拼成字符串再管道传入，写法见 README�
 echo '{"task_id":"fix-001","intent":"code_review","allowed_paths":["src/dispatch.cjs"],"context_payload":"修复 ... 里的差一错误","require_write":false,"deliver_patch":true}' | node src/dispatch.cjs --allow-claude --credits-off-confirmed
 ```
 
-signalbox 会要求节点只回复一个 unified diff，然后**在一个用完即弃的 detached worktree 里实际应用它**，并对照 `allowed_paths` 核查真正改了什么。主工作区永远不会被应用任何改动。回执的 `artifacts[0]` 带有核查结论：
+Summon 会要求节点只回复一个 unified diff，然后**在一个用完即弃的 detached worktree 里实际应用它**，并对照 `allowed_paths` 核查真正改了什么。主工作区永远不会被应用任何改动。回执的 `artifacts[0]` 带有核查结论：
 
 | 字段 | 含义 |
 | --- | --- |
@@ -178,7 +178,7 @@ signalbox 会要求节点只回复一个 unified diff，然后**在一个用完�
 
 `valid` 为 `true` 时状态是 `completed`；否则状态是 `patch_rejected`（退出码 1），`exit_reason` 给出原因：`no_patch_found`、`apply_failed`、`outside_scope`、`empty_patch`、`patch_too_large`、`too_many_files`，或不受支持的形态（`unsupported_rename_or_copy`、`unsupported_binary`、`unsupported_file_mode`、`unsupported_path_quoting`）。节点的原始回答仍在 `output` 里。
 
-验证正确性是你的主控的事，不是 signalbox 的：请在候选补丁上重跑测试，再自行应用（例如 `git apply`）。`valid` 只表示“能干净应用且没越界”，不表示“正确”。补丁被拒绝后不会自动让另一个节点重做，由主控决定下一步。涉及重命名、复制，或修改二进制文件、符号链接、子模块的补丁会被直接拒绝；换行被改成 CRLF 的 diff 通常会以 `apply_failed` 失败。
+验证正确性是你的主控的事，不是 Summon 的：请在候选补丁上重跑测试，再自行应用（例如 `git apply`）。`valid` 只表示“能干净应用且没越界”，不表示“正确”。补丁被拒绝后不会自动让另一个节点重做，由主控决定下一步。涉及重命名、复制，或修改二进制文件、符号链接、子模块的补丁会被直接拒绝；换行被改成 CRLF 的 diff 通常会以 `apply_failed` 失败。
 
 ---
 
@@ -216,4 +216,4 @@ signalbox 会要求节点只回复一个 unified diff，然后**在一个用完�
 - 只发最小的脱敏上下文，绝不把凭据或个人信息放进 `context_payload`。
 - 写任务只在隔离 worktree 中进行。
 - 采用任何外部回答之前，自己先验证。
-- signalbox 不会绕过认证或配额，也无法替你避免违反服务商条款，这部分责任在你。
+- Summon 不会绕过认证或配额，也无法替你避免违反服务商条款，这部分责任在你。

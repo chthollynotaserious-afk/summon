@@ -1,4 +1,4 @@
-# 本地多代理协作手册（通用模板）
+# Summon 协作指南（通用模板）
 
 [English](COLLABORATION-GUIDE.example.md) | **简体中文**
 

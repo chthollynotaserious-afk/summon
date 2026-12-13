@@ -55,10 +55,15 @@ if (process.platform === 'win32') {
 }
 env.TEMP = env.TMP = os.tmpdir();
 
-function run(cwd, operation, args, input, timeout = 120000) {
+function run(cwd, operation, args, input, timeout = 120000, launch) {
   const result = spawnSync(executable, args, {
     cwd, env, input, encoding: 'utf8', timeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
   });
+  if (operation === 'inference' && process.argv.includes('--diagnose-inference')) {
+    const { inspectInference } = require('./inference-diagnostic.cjs');
+    const diagnostic = inspectInference(result, args[args.indexOf('--model') + 1]);
+    process.stderr.write('SIGBOX_INFERENCE ' + JSON.stringify(diagnostic) + '\n');
+  }
   if (result.status !== 0) {
     const detail = [result.stderr, result.stdout].filter(Boolean).join('\n').trim();
     if (
@@ -74,6 +79,9 @@ function run(cwd, operation, args, input, timeout = 120000) {
     );
     throw new Error(`AGY ${operation} (exit ${result.status ?? 'none'}): ${result.error?.code ?? diagnostic?.[0] ?? 'CLI reported failure'}`);
   }
+  if (launch) Object.assign(launch, {
+    model: args[args.indexOf('--model') + 1], effort: args[args.indexOf('--effort') + 1], pid: result.pid
+  });
   return result.stdout;
 }
 
@@ -103,14 +111,21 @@ function main() {
     options: {
       'dispatch-timeout-ms': { type: 'string' },
       'manual-quota-override-until': { type: 'string' },
+      'creative-text': { type: 'boolean' },
       check: { type: 'boolean' },
       quota: { type: 'boolean' },
+      'diagnose-inference': { type: 'boolean' },
+      'gemini-subscription': { type: 'boolean' },
+      'lead-session': { type: 'boolean' },
+      conversation: { type: 'string' },
       'list-models': { type: 'boolean' },
       model: { type: 'string' },
       effort: { type: 'string' },
       'verified-version': { type: 'string', default: defaultVerifiedVersion },
     },
   });
+  if (values.conversation !== undefined && (!values['lead-session'] ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(values.conversation))) throw new Error('Invalid conversation binding.');
   const verifiedVersion = values['verified-version'];
   if (!/^\d+\.\d+\.\d+$/.test(verifiedVersion)) throw new Error('Invalid --verified-version.');
   const timeout = Number(values['dispatch-timeout-ms'] ?? 120000);
@@ -118,19 +133,18 @@ function main() {
   const until = values['manual-quota-override-until'];
   const fixedBudget = /orchestrator/i.test(values.model ?? '');
   const effort = values.effort ?? (fixedBudget ? 'default' : 'medium');
-  if (!['low', 'medium', 'high', 'default'].includes(effort)) {
-    throw new Error('Effort must be low, medium, high, or default.');
+  if (!['low', 'medium', 'high', 'xhigh', 'max', 'default'].includes(effort)) {
+    throw new Error('Unsupported AGY effort.');
   }
   if (fixedBudget && effort !== 'default') throw new Error('AGY Orchestrator uses its fixed effort budget.');
   if (effort === 'default' && !values.model) throw new Error('Select an explicit model with --effort default.');
   const model = values.model ?? `gemini-4-hydrogen-${effort}`;
   if (!/^[a-z0-9][a-z0-9.-]*$/i.test(model)) throw new Error('Use a model slug from the AGY catalog.');
   const probeOnly = values.check || values.quota || values['list-models'];
-  const prompt = probeOnly ? '' : readFileSync(0, 'utf8').replace(/^\uFEFF/, '').trim();
-  if (!probeOnly && !prompt) throw new Error('Provide the authorized prompt on UTF-8 stdin.');
+  const prompt = probeOnly ? '' : require('../wish.cjs').driverText(readFileSync(0, 'utf8'), values['creative-text'], false);
   checkProviderSettings();
 
-  const cwd = mkdtempSync(path.join(os.tmpdir(), 'signalbox-agy-'));
+  const cwd = mkdtempSync(path.join(os.tmpdir(), 'summon-agy-'));
   const config = cwd + '.json';
   try {
     const cliVersion = run(cwd, 'version detection', ['--version']).trim();
@@ -164,7 +178,7 @@ function main() {
       }));
     } catch (error) {
       if (
-        error.code !== 'USAGE_ACCESS_DENIED' ||
+        values['gemini-subscription'] || error.code !== 'USAGE_ACCESS_DENIED' ||
         !(Date.parse(until) > Date.now()) ||
         values.quota ||
         values['list-models']
@@ -176,6 +190,12 @@ function main() {
     if (values.quota) {
       process.stdout.write(JSON.stringify({ status: 'SUCCESS', cliVersion, quota }) + '\n');
       return;
+    }
+    if (values['gemini-subscription']) {
+      const groupName = /^(claude|gpt)-/.test(model) ? 'Claude and GPT models' : 'Gemini Models';
+      const buckets = quota.filter(group => group.name === groupName).flatMap(group => group.remaining);
+      if (!buckets.length || buckets.some(b => !Number.isFinite(b.fraction))) throw new Error('Gemini subscription quota unverified.');
+      if (buckets.some(b => b.fraction <= 0)) throw new Error('Gemini subscription quota exhausted.');
     }
     const catalog = run(cwd, 'model catalog', ['models']).trim();
     if (values['list-models']) {
@@ -203,18 +223,30 @@ function main() {
       throw new Error('No remaining AGY subscription quota was confirmed.');
     }
     const input = JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
+    const launch = values['gemini-subscription'] ? {} : undefined;
     const output = run(cwd, 'inference', [
-      ...selection, '--mode', 'plan',
+      ...selection, ...(values.conversation ? ['--conversation', values.conversation] : []), '--mode', 'plan',
       '--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands',
       '--print-timeout', values['dispatch-timeout-ms'] ? Math.ceil(timeout / 1000) + 's' : '90s',
-    ], input, timeout);
+    ], input, timeout, launch);
     const events = output.trim().split(/\r?\n/).map(line => parseJson(line, 'inference receipt'));
     const receipts = events.filter(event => event.event === 'result');
     const result = receipts[0]?.result;
     if (receipts.length !== 1 || result?.status !== 'SUCCESS' || typeof result.response !== 'string') {
       throw new Error(`AGY returned an unsuccessful or invalid JSON receipt (${result?.status ?? 'missing status'}).`);
     }
+    let conversation;
+    if (values['lead-session']) {
+      const ids = new Set(events.flatMap(e => [e.conversation_id, e.conversationId,
+        e.result?.conversation_id, e.result?.conversationId,
+        e.init?.conversation_id, e.init?.conversationId]).filter(id => id !== undefined));
+      [conversation] = ids;
+      if (ids.size !== 1 || typeof conversation !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(conversation) ||
+          (values.conversation && conversation !== values.conversation)) throw new Error('Unverified conversation binding.');
+    }
     process.stdout.write(JSON.stringify({
+      ...(launch && { launch }),
+      ...(conversation && { conversation_id: conversation }),
       exitCode: 0, status: result.status, cliVersion, model, effort, response: result.response,
       usage: result.usage, manualQuotaOverrideUntil,
     }) + '\n');

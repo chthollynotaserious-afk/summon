@@ -55,7 +55,7 @@ function prescreenPatch(patch) {
 
 // Instruction block prepended to the task when `deliver_patch` is requested.
 function patchContractPrompt(allowedPaths) {
-  return '[signalbox patch_contract: Reply with exactly one unified diff inside a single ```diff fenced block, '
+  return '[Summon patch_contract: Reply with exactly one unified diff inside a single ```diff fenced block, '
     + 'in `git diff` format with a/ and b/ prefixes and paths relative to the repository root. '
     + 'Do not rename, copy, or change binary files or symlinks. '
     + `Touch only these paths: ${allowedPaths.join(', ')}. `

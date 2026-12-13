@@ -35,7 +35,7 @@ const caps = { codex: 2, claude: 1, agy: 1 };
 const state = expandHome(process.env.SIGNALBOX_STATE_DIR || localConfig.state_dir || path.join(os.homedir(), '.signalbox', 'state'));
 const treeRoot = expandHome(process.env.SIGNALBOX_WORKTREE_ROOT || localConfig.worktree_root || path.join(os.homedir(), '.signalbox', 'worktrees'));
 const artifactDir = expandHome(process.env.SIGNALBOX_ARTIFACT_DIR || localConfig.artifact_dir || path.join(os.homedir(), '.signalbox', 'artifacts'));
-const routingFile = expandHome(process.env.SIGNALBOX_ROUTING_CONFIG || path.resolve(__dirname, '..', 'config', 'routing.json'));
+const routingFile = expandHome(process.env.SIGNALBOX_ROUTING_CONFIG || localConfig.routing_config || path.resolve(__dirname, '..', 'config', 'routing.json'));
 const customNodesFile = expandHome(process.env.SIGNALBOX_CUSTOM_NODES_CONFIG || localConfig.custom_nodes_config || path.resolve(__dirname, '..', 'config', 'nodes.custom.json'));
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -152,7 +152,7 @@ function applySubagentPolicy(payload, policy) {
   const rule = policy.max_per_session === 0
     ? 'Do not spawn internal subagents during this session.'
     : `Spawn at most ${policy.max_per_session} internal ${policy.max_per_session === 1 ? 'subagent' : 'subagents'} during this session.`;
-  return `[signalbox subagent_policy: mode=capped, max_per_session=${policy.max_per_session} — ${rule}]\n\n${payload}`;
+  return `[Summon subagent_policy: mode=capped, max_per_session=${policy.max_per_session} — ${rule}]\n\n${payload}`;
 }
 
 function validateRateLimit(raw) {
@@ -215,7 +215,7 @@ function applyLimits(limits) {
   }
 }
 
-function validateNodeSettings(nodes) {
+function validateNodeSettings(nodes, exactClaude) {
   const claude = nodes?.claude, agy = nodes?.agy;
   check(claude && typeof claude === 'object' && agy && typeof agy === 'object', 'unsafe_driver_settings');
   claude.model = claude.model ?? 'sonnet';
@@ -225,7 +225,7 @@ function validateNodeSettings(nodes) {
   const subs = claude.allowed_subscription_types;
   check(
     ['allow', 'block'].includes(claude.unknown_quota) &&
-    typeof claude.model === 'string' && CLAUDE_MODEL_PATTERN.test(claude.model) &&
+    typeof claude.model === 'string' && (exactClaude ? AGY_MODEL_PATTERN : CLAUDE_MODEL_PATTERN).test(claude.model) &&
     MODEL_EFFORTS.includes(claude.effort) &&
     Array.isArray(subs) && subs.length >= 1 && subs.length <= 8 &&
     subs.every(s => typeof s === 'string' && SUBSCRIPTION_PATTERN.test(s)) &&
@@ -243,11 +243,11 @@ function validateNodeSettings(nodes) {
   );
 }
 
-function config() {
+function config(exactClaude) {
   check(fs.existsSync(routingFile), 'missing_routing_config');
   const c = read(routingFile);
   applyLimits(c.limits);
-  validateNodeSettings(c.nodes);
+  validateNodeSettings(c.nodes, exactClaude);
   const handoffTtl = c.handoff_lease_ttl_ms ?? DEFAULT_HANDOFF_TTL_MS;
   check(Number.isInteger(handoffTtl) && handoffTtl >= 60000 && handoffTtl <= 7 * 86400000, 'invalid_handoff_ttl');
   c.handoff_lease_ttl_ms = handoffTtl;
@@ -257,7 +257,7 @@ function config() {
   check(['normal', 'conserve_codex'].includes(c.budget_mode), 'invalid_budget_mode');
   for (const intent of Object.keys(c.intents)) {
     const limit = c.timeout_ms[intent];
-    const max = ['deep_analysis', 'code_implement'].includes(intent) ? 360000 : 240000;
+    const max = ['deep_analysis', 'code_implement', 'vlog_narrative_draft', 'vlog_visual_polish'].includes(intent) ? 360000 : 240000;
     check(Number.isInteger(limit) && limit > 0 && limit <= max, 'unsafe_timeout');
   }
   const until = c.nodes.agy.manual_quota_override_until;
@@ -396,7 +396,7 @@ function mainRepoFingerprint() {
   const own = [state, treeRoot].map(p => path.resolve(p) + path.sep);
   for (const file of files.slice(0, 20000)) {
     const abs = path.resolve(repo, file);
-    if (own.some(prefix => (abs + path.sep).startsWith(prefix))) continue; // signalbox's own state/worktrees
+    if (own.some(prefix => (abs + path.sep).startsWith(prefix))) continue; // Summon's own state/worktrees
     try {
       const s = fs.statSync(abs);
       hash.update(file + '\0' + s.size + '\0' + s.mtimeMs + '\n');
@@ -473,7 +473,8 @@ function verifyPatch(outputText, allowed) {
   }
 }
 
-function driver(node, c, input, probe, timeout, workdir = null) {
+function driver(node, c, input, probe, timeout, workdir = null, opts = {}) {
+  if (opts.signal?.aborted) return Promise.resolve({ reason:'cancelled', code:null });
   const isCustom = Boolean(c.custom_nodes && Object.hasOwn(c.custom_nodes, node));
   const isClaude = node === 'claude';
   const file = path.join('drivers', isCustom ? 'generic-cli.cjs' : (isClaude ? 'claude-cli.cjs' : 'agy-cli.cjs'));
@@ -481,7 +482,7 @@ function driver(node, c, input, probe, timeout, workdir = null) {
   let tmpCfg = null;
   let model, effort, override;
   if (isCustom) {
-    tmpCfg = path.join(os.tmpdir(), 'signalbox-node-' + randomUUID() + '.json');
+    tmpCfg = path.join(os.tmpdir(), 'summon-node-' + randomUUID() + '.json');
     fs.writeFileSync(tmpCfg, JSON.stringify(c.custom_nodes[node]), { mode: 0o600 });
     args = [path.join(__dirname, file), '--config-file', tmpCfg, '--dispatch-timeout-ms', String(timeout)];
     if (workdir) args.push('--workdir', workdir);
@@ -490,9 +491,16 @@ function driver(node, c, input, probe, timeout, workdir = null) {
   } else {
     ({ model, effort } = c.nodes[node]);
     args = [path.join(__dirname, file), '--model', model, '--effort', effort];
+    if (opts.profile === 'creative') args.push('--creative-text');
+    if (opts['check-usage']) args.push('--check-usage');
+    if (opts['work-node'] && isClaude) args.push('--exact-model');
+    if (opts['diagnose-inference']) args.push('--diagnose-inference');
+    if (opts['gemini-subscription'] || (probe && node === 'agy' && opts['work-effort'])) args.push('--gemini-subscription');
+    if (opts['lead-session']) args.push('--lead-session');
+    if (opts.conversation) args.push('--conversation', opts.conversation);
     args.push('--dispatch-timeout-ms', String(timeout));
     override = c.nodes.agy.manual_quota_override_until;
-    if (!isClaude && Date.parse(override) > Date.now()) args.push('--manual-quota-override-until', override);
+    if (!opts['gemini-subscription'] && !opts['work-effort'] && !isClaude && Date.parse(override) > Date.now()) args.push('--manual-quota-override-until', override);
     if (!isClaude && c.nodes.agy.verified_version) args.push('--verified-version', c.nodes.agy.verified_version);
     if (probe) args.push('--check');
     else if (isClaude) args.push('--credits-off-confirmed');
@@ -538,6 +546,9 @@ function driver(node, c, input, probe, timeout, workdir = null) {
       }
     }
     const timer = setTimeout(() => stop('timeout'), timeout);
+    const cancel = () => stop('cancelled');
+    opts.signal?.addEventListener('abort', cancel, {once:true});
+    child.once('exit', () => opts.signal?.removeEventListener('abort', cancel));
     function collect(chunk, isOut) {
       size += chunk.length;
       if (size > 8 * 1024 * 1024) return stop('receipt_too_large');
@@ -565,6 +576,15 @@ function driver(node, c, input, probe, timeout, workdir = null) {
         return resolve({ code, reason: stopped, quarantine: !reclaimed, reclaimed });
       }
       let r; try { r = JSON.parse(stdout); } catch {}
+      if (opts['diagnose-inference']) {
+        const line = stderr.split(/\r?\n/).find(s => s.startsWith('SIGBOX_INFERENCE '));
+        if (line) {
+          const d = JSON.parse(line.slice('SIGBOX_INFERENCE '.length));
+          if (d.model !== model) return resolve({ code, reason: 'diagnostic_model_mismatch' });
+          if (d.reason !== 'extracted') return resolve({ code, diagnostic: d, reason: d.reason });
+          if (r?.launch) r.launch.diagnostic = d;
+        }
+      }
       if (isCustom) {
         if (probe && code === 0 && r?.status === 'SUCCESS') return resolve({ code, output: r });
         if (!probe && code === 0 && r?.exitCode === 0 && r?.status === 'SUCCESS' && typeof r.response === 'string' && r.response.trim()) {
@@ -586,10 +606,28 @@ function driver(node, c, input, probe, timeout, workdir = null) {
             : r.status === 'SUCCESS'
         );
         const output = isClaude ? r?.stdoutJson?.result : r?.response;
-        if (ok && typeof output === 'string' && output.trim()) return resolve({ code, output, override: r.manualQuotaOverrideUntil });
+        if (ok && opts['claude-launch']) {
+          const actual = Object.keys(r.stdoutJson.modelUsage ?? {});
+          if (r.launch?.model !== model || !Number.isInteger(r.launch.pid) || r.launch.pid <= 0 ||
+              actual.length !== 1 || !(actual[0] === model || actual[0].startsWith('claude-' + model + '-'))) {
+            return resolve({ code, reason: 'launch_unverified' });
+          }
+          r.launch.actual = actual[0];
+        }
+        if (ok && opts['gemini-subscription'] && (r.launch?.model !== model || r.launch?.effort !== effort ||
+            !Number.isInteger(r.launch?.pid) || r.launch.pid <= 0)) return resolve({ code, reason: 'launch_unverified' });
+        if (ok && opts['gemini-subscription'] && !output?.trim()) return resolve({ code, reason: 'empty_work_response' });
+        if (ok && typeof output === 'string' && output.trim()) return resolve({ code, output, session: r.conversation_id, launch: (opts['claude-launch'] || opts['gemini-subscription']) ? r.launch : undefined, override: r.manualQuotaOverrideUntil });
       }
       const diagnostic = [stderr, r?.status, r?.stdoutJson?.result, r?.spawnError?.code].join(' ');
-      const reason = /prompt too large/i.test(diagnostic)
+      const reason = opts['claude-launch'] && r?.status === 'QUOTA_UNKNOWN' ? 'quota_unverified'
+        : opts['claude-launch'] && r?.status === 'QUOTA_EXHAUSTED' ? 'quota_exhausted'
+        : opts['gemini-subscription'] && /Gemini subscription quota exhausted/i.test(diagnostic) ? 'gemini_quota_exhausted'
+        : opts['gemini-subscription'] && /quota unverified|AGY \/usage|confirm account quota/i.test(diagnostic) ? 'gemini_quota_unverified'
+        : opts['lead-session'] && /conversation binding/i.test(diagnostic) ? 'conversation_unverified'
+        : opts['work-node'] && /absent from the current account catalog|invalid model|unknown model|model.*not (?:found|available)|selected model and effort/i.test(diagnostic) ? 'model_unavailable'
+        : opts['work-node'] && /provider or Google Cloud|first.party|subscription auth/i.test(diagnostic) ? 'subscription_unverified'
+        : /prompt too large/i.test(diagnostic)
         ? 'prompt_too_large'
         : /\.cmd\/\.bat shims/i.test(diagnostic)
           ? 'invalid_node_config'
@@ -617,8 +655,9 @@ async function route(t, c, opts, decisions) {
     const rate = await locked(() => consumeHourlyRateLimit(c.orchestrator_rate_limit));
     if (!rate.allowed) return receipt('quota_guard_tripped', null, false, 'orchestrator_rate_limit_exceeded');
   }
-  const chain = [...c.intents[t.intent]];
-  if (conserve && !chain.includes('agy')) chain.splice(-1, 0, 'agy');
+  const target = opts['work-node'];
+  const chain = target ? [target] : [...c.intents[t.intent]];
+  if (!target && conserve && !chain.includes('agy')) chain.splice(-1, 0, 'agy');
   for (const [i, node] of chain.entries()) {
     const step = { node };
     decisions.push(step);
@@ -658,7 +697,8 @@ async function route(t, c, opts, decisions) {
       }
     }
     const body = t.deliver_patch ? patchContractPrompt(t.allowed_paths) + '\n\n' + t.context_payload : t.context_payload;
-    const payload = opts.check ? '' : applySubagentPolicy(body, c.subagent_policy);
+    const content = opts.profile ? require('./wish.cjs').prepare(body, opts.profile) : body;
+    const payload = opts.check ? '' : applySubagentPolicy(content, c.subagent_policy);
     const timeoutMs = Math.min(c.timeout_ms[t.intent], opts['timeout-ms'] ?? Infinity);
     let customTree = null;
     let mainBefore = null;
@@ -675,7 +715,7 @@ async function route(t, c, opts, decisions) {
     }
     let result;
     try {
-      result = await driver(node, c, payload, opts.check, timeoutMs, customTree ? customTree.worktree : null);
+      result = await driver(node, c, payload, opts.check, timeoutMs, customTree ? customTree.worktree : null, opts);
     } finally {
       if (customTree) removeTree(customTree.worktree);
     }
@@ -688,7 +728,8 @@ async function route(t, c, opts, decisions) {
     if (result.reclaimed) step.tree_terminated = true;
     step.reason = result.reason || (opts.check ? 'preflight_passed' : 'completed');
     await locked(() => {
-      if (result.reason && result.reason !== 'prompt_too_large' && !(result.reason === 'timeout' && result.reclaimed)) {
+      if (result.reason && result.reason !== 'prompt_too_large' && !(result.reason === 'timeout' && result.reclaimed) &&
+          !(result.reason === 'cancelled' && !result.quarantine)) {
         const h = health(c);
         h[node] = { failed_at: new Date().toISOString(), until: Date.now() + c.cooldown_ms, reason: result.reason };
         atomic(path.join(state, 'node-health.json'), h);
@@ -697,6 +738,8 @@ async function route(t, c, opts, decisions) {
       else release(lease);
     });
     // Never fall back to another node after one may have modified the main checkout.
+    if (target && result.diagnostic) return { ...receipt('failed', node, false, result.reason), diagnostic: result.diagnostic };
+    if (result.reason === 'cancelled') return receipt('failed', node, false, result.quarantine ? 'cancel_unverified' : 'cancelled');
     if (result.reason === 'main_repo_modified') return receipt('failed', node, i > 0, 'main_repo_modified');
     if (!result.reason && !opts.check && t.deliver_patch) {
       const artifact = verifyPatch(result.output, t.allowed_paths);
@@ -705,9 +748,15 @@ async function route(t, c, opts, decisions) {
         ? receipt('completed', node, i > 0, 'completed', result.output, [artifact])
         : receipt('patch_rejected', node, i > 0, artifact.reason, result.output, [artifact]);
     }
+    if (!result.reason && opts['lead-session']) {
+      if (typeof result.session !== 'string' || !idPattern.test(result.session) ||
+          (opts.conversation && result.session !== opts.conversation)) return receipt('failed', node, false, 'conversation_unverified');
+      return { ...receipt('completed', node, false, 'completed', result.output), conversation_id: result.session, ...(result.launch && { launch: result.launch }) };
+    }
+    if (!result.reason && result.launch) return { ...receipt('completed', node, false, 'completed', result.output), launch: result.launch };
     if (!result.reason) return receipt(opts.check ? 'checked' : 'completed', node, i > 0, opts.check ? 'preflight_passed' : 'completed', result.output);
   }
-  return receipt('unavailable', null, decisions.length > 1, 'chain_exhausted');
+  return receipt('unavailable', null, decisions.length > 1, target ? decisions.at(-1).reason : 'chain_exhausted');
 }
 
 // Relay pipeline (--chain / task.pipeline). Built-in external nodes only: codex is a
@@ -838,12 +887,24 @@ async function stdin() {
   catch { fail('invalid_json'); }
 }
 
-async function main() {
+async function main(args = process.argv.slice(2), signal) {
   const start = Date.now(), decisions = [];
   let task_id = null, intent = null, subagent_guard = null, result;
   try {
     const { values: o } = parseArgs({
+      args,
       options: {
+        'work-node': { type: 'string' },
+        wish: { type: 'string' },
+        'work-model': { type: 'string' },
+        'work-effort': { type: 'string' },
+        'controller-model': { type: 'string' },
+        'check-usage': { type: 'boolean' },
+        'claude-launch': { type: 'boolean' },
+        'diagnose-inference': { type: 'boolean' },
+        'gemini-subscription': { type: 'boolean' },
+        'lead-session': { type: 'boolean' },
+        conversation: { type: 'string' },
         'allow-claude': { type: 'boolean' },
         'credits-off-confirmed': { type: 'boolean' },
         'allow-agy': { type: 'boolean' },
@@ -857,20 +918,63 @@ async function main() {
         finish: { type: 'string' },
       },
     });
+    o.signal = signal;
     check(!(o['json-stdin'] && o.finish !== undefined), 'invalid_flags');
+    if (o.wish !== undefined) {
+      check(['auto', 'creative'].includes(o.wish) && !o.finish && !o['lead-session'] &&
+        ['agy', 'claude'].includes(o['work-node']), 'invalid_wish_route');
+    }
     if (o['timeout-ms'] !== undefined) {
       o['timeout-ms'] = Number(o['timeout-ms']);
       check(Number.isSafeInteger(o['timeout-ms']) && o['timeout-ms'] > 0, 'invalid_timeout');
     }
     if (o.finish !== undefined) result = await finish(o.finish);
     else {
-      const c = config();
+      const c = config(o['work-node'] === 'claude');
       subagent_guard = subagentGuardLabel(c.subagent_policy);
       const t = await stdin();
       validate(t, c);
       task_id = t.task_id; intent = t.intent;
       const pipeline = parsePipeline(o.chain, t?.pipeline);
+      check(!pipeline || (!o['work-node'] && !o['work-model'] && !o['work-effort'] && !o.wish), 'pipeline_conflicts_with_target');
+      const node = o['work-node'], model = o['work-model'];
+      if (o['work-effort'] !== undefined) {
+        check(['agy','claude'].includes(node) && ['low','medium','high','xhigh','max'].includes(o['work-effort']), 'invalid_work_effort');
+        check(node !== 'agy' || model?.endsWith('-'+o['work-effort']), 'model_effort_mismatch');
+        c.nodes[node].effort = o['work-effort'];
+      }
+      if (o.wish) {
+        check(!t.deliver_patch && !t.require_write, 'invalid_wish_route');
+        o.profile = require('./wish.cjs').profile(intent, o.wish);
+      }
+      if (node !== undefined || model !== undefined) {
+        check(['agy', 'claude', 'codex'].includes(node) && typeof model === 'string' &&
+          /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(model), 'invalid_work_lock');
+        check(c.intents[t.intent].includes(node), 'intent_not_authorized');
+        if (node === 'codex') check(o['controller-model'] === model, 'controller_model_mismatch');
+        else c.nodes[node].model = model;
+      }
+      check(!o['check-usage'] || (o.check && node === 'claude'), 'invalid_quota_check');
+      if (o['claude-launch']) {
+        check(node === 'claude' && !o.check && !o['dry-run'] && !t.deliver_patch, 'invalid_claude_request');
+        if (model === 'opus' || o['work-effort']) c.nodes.claude.unknown_quota = 'block';
+      }
+      check(!o['diagnose-inference'] || o['gemini-subscription'], 'invalid_diagnostic_route');
+      if (o['gemini-subscription']) {
+        const tier = /^(?:gemini|claude|gpt)-[a-z0-9.-]+-(low|medium|high|xhigh|max)$/.exec(model);
+        check(node === 'agy' && tier && !o.check && !o['dry-run'] && !t.deliver_patch, 'invalid_gemini_request');
+        c.nodes.agy.effort = tier[1];
+      }
+      check(!o['lead-session'] || (node === 'agy' && !o.check && !o['dry-run'] && !t.deliver_patch), 'invalid_session_request');
+      check(o.conversation === undefined || (o['lead-session'] && idPattern.test(o.conversation)), 'invalid_conversation');
       result = pipeline ? await runChain(t, c, o, decisions, pipeline) : await route(t, c, o, decisions);
+      if (o.profile) {
+        result.wish = o.profile;
+        if (o.profile === 'work' && result.status === 'completed') {
+          result.work_status = require('./wish.cjs').claim(result.output);
+        }
+      }
+      if (node) Object.assign(result, { task_id, work_node: node, work_model: model });
     }
   } catch (e) {
     const reason = /^[a-z_]+$/.test(e.message) ? e.message : 'dispatch_error';
@@ -880,6 +984,7 @@ async function main() {
   const timestamp = new Date().toISOString();
   const row = {
     timestamp, task_id, intent, decisions, fallback_triggered: result.fallback_triggered,
+    ...(result.wish && { wish: result.wish, work_status: result.work_status }),
     duration_ms: Date.now() - start, exit_code: code, status: result.status, exit_reason: result.exit_reason,
     ...(subagent_guard ? { subagent_guard } : {}),
   };
@@ -898,4 +1003,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { allocateTree, diff };
+module.exports = { allocateTree, diff, main };

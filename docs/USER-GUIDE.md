@@ -1,8 +1,8 @@
-# signalbox User Guide
+# Summon User Guide
 
 **English** | [简体中文](USER-GUIDE.zh-CN.md)
 
-signalbox has no graphical interface. You talk to it with one JSON request on `stdin`, and it answers with one JSON receipt on `stdout`. This guide explains how to use it from the terminal, how to read what it says back, and what to do when it refuses.
+This reference covers the legacy `sigbox` command. For the new `summon` command and the Codex plugin, see the [quick start](../README.md). You talk to it with one JSON request on `stdin`, and it answers with one JSON receipt on `stdout`. This guide explains how to use it from the terminal, how to read what it says back, and what to do when it refuses.
 
 For the design rules behind it, see the [collaboration guide](COLLABORATION-GUIDE.example.md).
 
@@ -15,13 +15,13 @@ Three parties are involved:
 | Party | Role |
 | --- | --- |
 | **You or your controller** | Sends the request. Usually a script or a local controller such as Codex, but you can also pipe JSON in by hand. |
-| **signalbox** | Checks the request, picks a node from the routing chain, takes a slot, runs the node, and returns a receipt. It never edits your code itself. |
+| **Summon** | Checks the request, picks a node from the routing chain, takes a slot, runs the node, and returns a receipt. It never edits your code itself. |
 | **Nodes** | `claude` and `agy` (external, read-only) and `codex` (your local controller, the only one allowed to write). |
 
 Two rules explain most of what you will see:
 
 - **External nodes are read-only.** A request with `require_write: true` is never sent to `claude` or `agy`. It is handed back to the local controller in an isolated worktree. To get code out of an external node anyway, ask for a reviewable patch with `deliver_patch` (section 6b).
-- **The default answer is no.** If signalbox cannot confirm that a run is authorized and free of extra billing, it skips that node and says why.
+- **The default answer is no.** If Summon cannot confirm that a run is authorized and free of extra billing, it skips that node and says why.
 
 ---
 
@@ -142,7 +142,7 @@ Skips are recorded per node in the trace. The usual reasons:
 ## 6. Write tasks, step by step
 
 1. Send a request with `"require_write": true` and a non-empty `allowed_paths`.
-2. signalbox creates an isolated detached worktree from your repository's `HEAD` and returns `handoff_required` with a `lease_token` and the worktree path.
+2. Summon creates an isolated detached worktree from your repository's `HEAD` and returns `handoff_required` with a `lease_token` and the worktree path.
 3. Your controller edits **inside that worktree**, not in your main checkout, and tests the result.
 4. Release the lease and audit the scope:
 
@@ -166,7 +166,7 @@ External nodes stay read-only, but they can still hand you code. Send a normal r
 echo '{"task_id":"fix-001","intent":"code_review","allowed_paths":["src/dispatch.cjs"],"context_payload":"Fix the off-by-one in ...","require_write":false,"deliver_patch":true}' | node src/dispatch.cjs --allow-claude --credits-off-confirmed
 ```
 
-signalbox tells the node to reply with one unified diff, then **applies it inside a throwaway detached worktree** and audits what really changed against `allowed_paths`. Nothing is ever applied to your main checkout. The receipt carries the verdict in `artifacts[0]`:
+Summon tells the node to reply with one unified diff, then **applies it inside a throwaway detached worktree** and audits what really changed against `allowed_paths`. Nothing is ever applied to your main checkout. The receipt carries the verdict in `artifacts[0]`:
 
 | Field | Meaning |
 | --- | --- |
@@ -178,7 +178,7 @@ signalbox tells the node to reply with one unified diff, then **applies it insid
 
 When `valid` is `true` the status is `completed`. Otherwise the status is `patch_rejected` (exit code 1) and `exit_reason` says why: `no_patch_found`, `apply_failed`, `outside_scope`, `empty_patch`, `patch_too_large`, `too_many_files`, or an unsupported shape (`unsupported_rename_or_copy`, `unsupported_binary`, `unsupported_file_mode`, `unsupported_path_quoting`). The node's raw answer is still in `output`.
 
-Verifying is your controller's job, not signalbox's: re-run your tests on the candidate patch, then apply it yourself (for example `git apply`). A valid artifact means "applies cleanly and stays in scope", not "correct". Fallback does not re-ask another node after a rejected patch; your controller decides what to do next. Patches that rename, copy, or change binary files, symlinks, or submodules are refused outright, and CRLF-mangled diffs usually fail with `apply_failed`.
+Verifying is your controller's job, not Summon's: re-run your tests on the candidate patch, then apply it yourself (for example `git apply`). A valid artifact means "applies cleanly and stays in scope", not "correct". Fallback does not re-ask another node after a rejected patch; your controller decides what to do next. Patches that rename, copy, or change binary files, symlinks, or submodules are refused outright, and CRLF-mangled diffs usually fail with `apply_failed`.
 
 ---
 
@@ -216,4 +216,4 @@ If a lease is left behind after a crash, check the `pid` in `leases/*.json`, con
 - Send minimum, redacted context. Never put credentials or personal data in `context_payload`.
 - Write tasks happen only in the isolated worktree.
 - Verify every external answer yourself before you act on it.
-- signalbox never bypasses authentication or quotas, and it cannot protect you from violating a provider's terms. That part is yours.
+- Summon never bypasses authentication or quotas, and it cannot protect you from violating a provider's terms. That part is yours.

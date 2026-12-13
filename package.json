@@ -1,19 +1,31 @@
 {
-  "name": "signalbox-cli",
-  "version": "0.1.0",
-  "description": "Local-first CLI router and scheduler that reuses your logged-in subscriptions with fail-closed billing guardrails.",
+  "name": "summon-agent-cli",
+  "version": "0.2.0",
+  "description": "Delegate a text task to a local Claude or AGY CLI from Codex or the terminal. Select the model and effort for each job.",
   "license": "MIT",
   "author": "chthollynotaserious-afk",
-  "homepage": "https://github.com/chthollynotaserious-afk/signalbox#readme",
+  "homepage": "https://github.com/chthollynotaserious-afk/summon#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chthollynotaserious-afk/signalbox.git"
+    "url": "git+https://github.com/chthollynotaserious-afk/summon.git"
   },
   "bugs": {
-    "url": "https://github.com/chthollynotaserious-afk/signalbox/issues"
+    "url": "https://github.com/chthollynotaserious-afk/summon/issues"
   },
-  "keywords": ["cli", "router", "scheduler", "claude-code", "agent", "worktree", "local-first"],
+  "keywords": [
+    "cli",
+    "router",
+    "scheduler",
+    "claude-code",
+    "agent",
+    "worktree",
+    "local-first",
+    "summon",
+    "mcp",
+    "codex-plugin"
+  ],
   "bin": {
+    "summon": "src/summon.cjs",
     "sigbox": "src/dispatch.cjs"
   },
   "files": [
@@ -22,12 +34,20 @@
     "docs/",
     "README.md",
     "README.zh-CN.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/",
+    "plugins/",
+    "server/*.mjs",
+    "server/claude-usage.cjs",
+    "server/package*.json",
+    "README.zh-CN.md",
+    "PROTOCOL.md"
   ],
   "engines": {
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node --test tests/dispatch.test.cjs"
+    "test": "node --test tests/dispatch.test.cjs tests/inference-diagnostic.test.cjs",
+    "plugin:prepare": "node scripts/prepare-plugin.cjs"
   }
 }
