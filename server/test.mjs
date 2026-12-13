@@ -1,62 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
-const here=path.dirname(fileURLToPath(import.meta.url));
-const original=path.resolve(here,'../src');
-test('isolated MCP, real CLI adapters with fake provider processes',async t=>{
- const tmp=fs.mkdtempSync(path.join(here,'.test-'));
- const clients=[];
- t.after(async()=>{await Promise.all(clients.map(c=>c.close()));fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3});});
- const src=path.join(tmp,'src');
- const server=path.join(tmp,'server/index.mjs');
- fs.mkdirSync(path.dirname(server),{recursive:true});
- fs.mkdirSync(path.join(src,'drivers'),{recursive:true});
- fs.copyFileSync(path.join(here,'index.mjs'),server);
- for(const f of ['summon.cjs','dispatch.cjs','wish.cjs','patch.cjs','wire.cjs'])fs.copyFileSync(path.join(original,f),path.join(src,f));
- fs.mkdirSync(path.join(tmp,'config'));
- const routing=JSON.parse(fs.readFileSync(path.join(original,'../config/routing.example.json')));
- fs.writeFileSync(path.join(tmp,'config/routing.json'),JSON.stringify(routing));
- for(const target of ['agy','claude'])fs.writeFileSync(path.join(src,'drivers',target+'-cli.cjs'),[
- "const fs=require('fs');const args=process.argv;const text=fs.readFileSync(0,'utf8');",
- "const launch={model:args[args.indexOf('--model')+1],effort:args[args.indexOf('--effort')+1],pid:process.pid};",
- "fs.appendFileSync('../calls.txt',launch.model+'\\n');",
- "if(text.includes('SLOW'))setTimeout(()=>{},15000);else{",
- "const result=text.includes('handover')?JSON.stringify({s:'OK',result:'2',basis:'test'}):'  poem\\n';",
- "console.log(JSON.stringify({exitCode:0,status:'SUCCESS',launch,response:result,stdoutJson:{type:'result',subtype:'success',is_error:false,result,modelUsage:{[launch.model]:{}}}}));}"
- ].join('\n'));
- const open=async()=>{
-  const client=new Client({name:'fixture',version:'1'});
-  await client.connect(new StdioClientTransport({command:process.execPath,args:[server],cwd:tmp,env:{USERPROFILE:tmp,HOME:tmp}}));
-  clients.push(client);
-  return async(name,args)=>{
-   const r=await client.callTool({name,arguments:args});
-   try{return JSON.parse(r.content[0].text);}catch{return {schemaError:r.isError};}
-  };
- };
- const call=await open();
- const a={id:'alpha001',target:'agy',model:'gemini-4-neon-xhigh',effort:'xhigh',prompt:'T',mode:'creative',authorized:true};
- const b={...a,id:'bravo001',target:'claude',model:'opus',effort:'medium',mode:'engineering'};
- assert.ok((await call('spawn',{...a,model:undefined})).schemaError);
- assert.ok((await call('spawn',{...a,authorized:false})).schemaError);
- assert.equal((await call('spawn',b)).error,'billing_unconfirmed');
- assert.equal((await call('spawn',a)).state,'running');
- assert.equal((await call('spawn',{...a,prompt:'changed'})).error,'id_conflict');
- assert.equal((await call('spawn',{...b,credits_off_confirmed:true})).state,'running');
- const wait=id=>call('status',{id,wait_seconds:7});
- assert.equal((await wait(a.id)).output,'  poem\n');
- assert.equal((await wait(b.id)).work_status,'OK');
- assert.equal((await call('spawn',a)).state,'returned');
- const second=await open();
- assert.equal((await second('spawn',a)).error,'previously_submitted_check_original');
- const c={...a,id:'slow0001',prompt:'SLOW'};
- await call('spawn',c);
- const count=()=>fs.readFileSync(path.join(tmp,'calls.txt'),'utf8').trim().split('\n').length;
- for(let i=0;i<70 && count()<3;i++)await new Promise(r=>setTimeout(r,50));
- assert.equal(count(),3);
- assert.equal((await call('stop',{id:c.id})).state,'stopping');
- assert.equal((await wait(c.id)).state,'stopped');
+for(const target of ['claude','agy']) test(target+' single CLI invocation per turn across restarts',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'relay-mcp-'));
+  const trace=path.join(root,'trace');
+  let checkpoint;
+  for(const id of ['first','second']){
+    const client=new Client({name:'test',version:'1'});
+    try{
+      await client.connect(new StdioClientTransport({command:process.execPath,cwd:import.meta.dirname,
+        args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SUMMON_SESSIONS:root,TRACE_TEST:trace,SIGNALBOX_LOCAL_CONFIG:path.join(root,'none')}}));
+      assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['followup','spawn','status','stop']);
+      const call=async(name,args)=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
+      const q={id,target,model:'future/Model',effort:'tiny',authorized:true,credits_off_confirmed:true,
+        mode:'engineering',prompt:id,...(checkpoint?{checkpoint}:{retain:true})};
+      const op=checkpoint?'followup':'spawn';
+      const direct=await call(op,q);
+      assert.equal(direct.state,'returned',JSON.stringify(direct));
+      assert.equal((await call(op,q)).state,'duplicate');
+      const r=await call('status',{id,wait_seconds:2});
+      assert.deepEqual(r,direct);
+      assert.ok(r.checkpoint);
+      checkpoint=r.checkpoint;
+    }finally{await client.close();}
+  }
+  const calls=fs.readFileSync(trace,'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(calls.map(x=>x.prior),[false,true]);
+  assert.equal(calls[0].cwd,calls[1].cwd);
+  fs.unlinkSync(trace);fs.unlinkSync(path.join(root,checkpoint));fs.rmdirSync(root);
+});
+test('async, bounded wait, stop and CLI failure do not resubmit',async()=>{
+  const client=new Client({name:'test',version:'1'});
+  try {
+    await client.connect(new StdioClientTransport({command:process.execPath,cwd:import.meta.dirname,
+      args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SIGNALBOX_LOCAL_CONFIG:path.join(import.meta.dirname,'none')}}));
+    const call=async(name,args)=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
+    const q={target:'agy',model:'future/Model',effort:'tiny',mode:'creative',authorized:true};
+    for (const wait_seconds of [0,1]) {
+      const id='async'+wait_seconds;
+      assert.equal((await call('spawn',{...q,id,prompt:'hang',wait_seconds})).state,'running');
+      assert.equal((await call('status',{id})).state,'running');
+      await call('stop',{id});
+      assert.equal((await call('status',{id,wait_seconds:2})).state,'stopped');
+    }
+    assert.equal((await call('spawn',{...q,id:'err',prompt:'fail'})).error,'unsupported');
+  } finally { await client.close(); }
 });

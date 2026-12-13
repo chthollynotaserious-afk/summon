@@ -1,66 +1,56 @@
 # Summon
 
-[简体中文](README.zh-CN.md) · [CLI reference](docs/USER-GUIDE.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [Lead instructions](plugins/summon/skills/delegate/SKILL.md) · [Wish / Oracle](PROTOCOL.md)
 
-**Let a Codex agent call Claude Code or AGY as a text worker.** The lead chooses the recipient, model and reasoning effort per job. It can keep working while a second model reviews a patch, checks a claim or drafts a scene. The lead decides whether to use the result.
+Summon lets a Codex agent delegate a text task to **Claude Code** or **Antigravity CLI (AGY)** and continue the same conversation for revisions. Each turn starts one local CLI process. The lead chooses the provider, model and reasoning effort for each call.
 
-Summon runs on your machine and uses the CLIs you already have. The text you submit goes to the selected provider. The plugin does not attach your repository or chat history. Only send material you have permission to share.
+> **Upgrading from 0.2?** Relay removes the legacy sigbox command, scheduler, quota checks and model discovery. The [previous implementation](https://github.com/chthollynotaserious-afk/summon/tree/1018c2a6889cd0b8f51130255d9aa30de623439a) remains available. Finish old jobs there. Old task IDs and session handles do not migrate.
 
 ## Install the Codex plugin
 
-Use Node.js 20+ with npm, Git, a Codex CLI with `codex plugin`, and at least one supported provider CLI signed in with a subscription. Run these commands in a checkout you intend to keep.
+Use Node.js 20.11+ and a signed-in provider CLI. Check the account's billing settings before delegating. Summon does not query quotas, validate model availability, retry or switch providers.
 
-```sh
+~~~sh
 git clone https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 npm ci --prefix server --ignore-scripts
 npm run plugin:prepare
 codex plugin marketplace add ./.summon-market
 codex plugin add summon@summon-cli
-codex plugin list --marketplace summon-cli
-```
+~~~
 
-Preparation creates a local marketplace with absolute paths to Node and the server, and seeds `config/routing.json` only if missing. Keep the checkout in place. After moving it, regenerate the marketplace and refresh the plugin. Open a fresh Codex session.
+Start a new Codex session. Keep the checkout in place because the generated plugin uses absolute paths. Windows defaults to executables under `~/.local/bin`. Other platforms use PATH. To customize paths, copy [the example](config/local.example.json) to `config/local.json` and edit it. Never put credentials there.
 
-Try asking your agent:
+## Try a revision
 
-> Check which AGY models are available. Pick one suitable for a short copy edit and tell me which model and effort you chose. Send only the paragraph below. Keep the line breaks and return the edited text without commentary.
+Choose an available model and effort. Send only material you have permission to disclose. For example, ask Codex to use your chosen worker for this task.
 
-| Tool | What it does |
-|---|---|
-| `models` | Lists AGY single-worker IDs or Claude aliases. An alias does not prove account access. |
-| `check` | Probes the selected CLI without a work request. |
-| `spawn` | Starts one worker with an explicit target, model, effort, mode, authorized prompt and unique ID. |
-| `status` | Returns the current state or waits up to 25 seconds for a receipt. |
-| `stop` | Requests local termination. Check status again. Remote computation may already have happened. |
+> Use Summon in engineering mode. Retain this test conversation. The list is A, B, C. B is pending approval and C is read-only. List the writable items. Then tell the same worker that B was approved. Check both replies.
 
-Choose **engineering** for a structured result, evidence and remaining work. Choose **creative** for free text that retains the supplied spacing and line breaks on input. Models can still change the output. A returned answer is a candidate for review.
+The expected answers are A, then A and B. The second turn needs only the change.
 
-## Try the CLI without sending a prompt
+| Tool | Behavior |
+| --- | --- |
+| `spawn` | Supply a fresh id, target, model, effort, mode, prompt and authorization. Set retain to true for continuation. |
+| `followup` | Use the returned checkpoint, a fresh id, explicit selections and the delta. Continue serially. |
+| `status` | Read a running job by id in the same server process. |
+| `stop` | Terminate the local process. Remote work may already have happened. |
 
-The CLI uses Node built-ins. From the checkout, copy `config/routing.example.json` to `config/routing.json` if you skipped plugin preparation. This example simulates routing without calling a provider. Replace both model and effort with values supported by your account for a real job.
+Both dispatch tools wait up to 45 seconds for a direct reply. Set `wait_seconds=0` to return immediately. If the result is unknown, check the original job before sending anything again.
 
-```sh
-echo '{"task_id":"review-001","intent":"code_review","allowed_paths":[],"require_write":false,"context_payload":"Check whether 8 // 3 equals 2 in Python."}' | node src/summon.cjs agy --model gemini-4-carbon-medium --effort medium --dry-run
-```
+## Messages and billing
 
-Use `--check` for preflight, `--creative` for prose and `--help` for usage. Run `npm link` only if you want global commands and have checked for existing links. The lower-level `sigbox` command retains the original routing, [relay](PROTOCOL.md), [custom nodes](docs/CUSTOM-NODES.md) and patch workflows. Existing `SIGNALBOX_*` settings and `~/.signalbox` state remain compatible.
+- `engineering` adds the short Wish / Oracle review instructions. `creative` and `raw` allow free-form text. All modes ask the worker to report its identity.
+- The receipt separates `requested`, `reported` and `provider`. Missing metadata stays unknown. A returned message still needs review.
+- Set `authorized=true` only for approved material. Claude also requires `credits_off_confirmed=true` after checking that Usage credits and auto-reload are off. AGY is launched with Google AI credits disabled. Account settings and billing remain the user's responsibility.
+- Summon does not provide an OS sandbox. Retained session references live under `~/.summon/relay`. Providers may keep their own history.
 
-## Operating limits
+## Terminal and tests
 
-- The plugin supports explicit single workers only. It does not silently switch providers. The example configuration allows one Claude and one AGY worker at a time. Each slot is shared across processes using the same state directory.
-- Use the exact AGY model ID and matching effort suffix. The driver disables Google credit fallback. For Claude, verify that extra usage and auto-reload are off before confirming `credits_off_confirmed` or passing `--credits-off-confirmed`. The flag records your assertion. The CLI cannot check both switches. The optional PTY helper reads the Claude Pro usage panel. Unknown quota blocks explicit Summon inference.
-- Use `config/local.example.json` as a template for executable paths and other overrides. CLI versions, account tiers and terminal formats can change. The subscription checks cannot guarantee a particular bill.
-- Results live in the MCP process. Retrieve them before disconnecting. The plugin keeps hashed job IDs under `~/.summon/submitted` to guard against resubmission. If an outcome is uncertain, inspect the original trace before proceeding. The standalone CLI does not share the plugin's ID ledger.
-- Treat replies as untrusted text. Review any suggested changes before applying them. Local process isolation is not an OS sandbox.
+Pipe one UTF-8 JSON object into `node src/summon.cjs`. Use the same fields as spawn, omitting id and wait_seconds. Add checkpoint for a follow-up. This example is deliberately unauthorized and makes no model call.
 
-## Development
+~~~json
+{"target":"agy","model":"MODEL_ID","effort":"EFFORT","mode":"engineering","prompt":"Review the list.","authorized":false}
+~~~
 
-```sh
-npm test
-npm test --prefix server
-```
-
-The tests use mock workers and temporary directories. No provider account is needed. The design is described in the [collaboration guide](docs/COLLABORATION-GUIDE.example.md).
-
-Summon was previously called SignalBox. Git history and the legacy command are preserved.
+Run `npm test` and `npm test --prefix server` for offline tests with simulated provider CLIs.

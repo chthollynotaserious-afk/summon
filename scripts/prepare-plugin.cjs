@@ -13,8 +13,6 @@ function json(file, data) {
 for (const dependency of ['@modelcontextprotocol/sdk/server/mcp.js','zod']) {
   require.resolve(dependency,{paths:[server]});
 }
-const routing = path.join(root,'config','routing.json');
-if (!fs.existsSync(routing)) fs.copyFileSync(path.join(root,'config','routing.example.json'),routing,fs.constants.COPYFILE_EXCL);
 fs.mkdirSync(plugin,{recursive:true});
 for(const part of ['.codex-plugin','skills']) {
   fs.cpSync(path.join(root,'plugins','summon',part),path.join(plugin,part),{recursive:true});

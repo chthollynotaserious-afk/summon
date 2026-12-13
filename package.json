@@ -1,6 +1,6 @@
 {
   "name": "summon-agent-cli",
-  "version": "0.2.0",
+  "version": "0.3.0-relay.1",
   "description": "Delegate a text task to a local Claude or AGY CLI from Codex or the terminal. Select the model and effort for each job.",
   "license": "MIT",
   "author": "chthollynotaserious-afk",
@@ -14,40 +14,32 @@
   },
   "keywords": [
     "cli",
-    "router",
-    "scheduler",
     "claude-code",
-    "agent",
-    "worktree",
-    "local-first",
+    "agy",
     "summon",
     "mcp",
     "codex-plugin"
   ],
   "bin": {
-    "summon": "src/summon.cjs",
-    "sigbox": "src/dispatch.cjs"
+    "summon": "src/summon.cjs"
   },
   "files": [
     "src/",
     "config/*.example.json",
-    "docs/",
     "README.md",
     "README.zh-CN.md",
     "LICENSE",
     "scripts/",
     "plugins/",
-    "server/*.mjs",
-    "server/claude-usage.cjs",
     "server/package*.json",
-    "README.zh-CN.md",
-    "PROTOCOL.md"
+    "PROTOCOL.md",
+    "server/index.mjs"
   ],
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.11.0"
   },
   "scripts": {
-    "test": "node --test tests/dispatch.test.cjs tests/inference-diagnostic.test.cjs",
+    "test": "node --test tests/relay.test.cjs",
     "plugin:prepare": "node scripts/prepare-plugin.cjs"
   }
 }

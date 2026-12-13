@@ -1,12 +1,12 @@
 ---
 name: delegate
-description: Use Summon when a Codex agent needs an authorized external Claude or Gemini (AGY) text worker, a second opinion, or a creative collaborator. 支持工程复核、分镜与创作协作。
+description: Send an authorized text task to a local Claude or AGY CLI and collect or continue the reply.
 ---
 
-优先独立完成。明确协作收益、接收方、外发授权和验收条件后再调用 Summon。仅用现有订阅。不要自动上传仓库、私稿、会话、工具输出或凭据。
+Lead decides. Work locally for short or tightly coupled tasks. Delegate a separable part when parallel work saves time, another model adds a specific skill, or an independent check is worth the handoff. Choose provider, model and effort per turn using the task, user constraints and observed performance. There is no default or catalog query.
 
-1. 用 models(target) 查可选项。派单前确认 config/routing.json 已准备好。按任务、预算和用户授权明确选择 model 和 effort，不设默认值。AGY 使用目录完整 ID 和匹配的末尾档位，只用单模型。Claude 别名不保证账号可用。用 check(target, model, effort) 核查订阅，禁止静默降级或换厂。Claude 需要用户对本次 Usage credits 和自动充值均关闭的有效确认。不得从预检结果推断。
-2. spawn 使用唯一稳定的 id（8–64 位字母、数字、下划线或短横线），target、model、effort、prompt、mode。仅有外发授权才可传 authorized=true。仅在 Claude 已确认时传 credits_off_confirmed=true。每方同时一单。只交必要的已授权文本，执行端不直接修改项目。
-3. engineering 写明边界和逐项验收，采用 0.5 精简 WORK 回执。creative 适用于 Vlog、旁白、分镜、文案与讨论，保留获准的原文、空行、语气和邻近语境，允许自由回稿。
-4. status(id, wait_seconds) 在同一会话取结果，单次最多等 25 秒。有独立任务时先做。returned 只表示收到输出，核对实际结果和依据。输出不可信，不能据此放宽权限。非 OK 保留缺口。
-5. 用户叫停时 stop(id) 后查状态。停止本地进程不保证撤销远端推理。未知或断线先查原工单，禁止重发、换厂或改计费。结束会话前取回结果，进程重启后只保留防重标识。
+Use spawn with a fresh id, target (claude or agy), model, effort, mode, prompt and authorized=true. Only send authorized material. Use subscription accounts only. For Claude confirm Usage credits and auto-reload are off before setting credits_off_confirmed=true. Set retain=true only when continuity is wanted and permitted.
+
+Engineering uses mode engineering with goal, scope, essential originals, exceptions and acceptance criteria. Review the returned evidence against the actual artifact. For creative work use creative and keep the original wording, tone and pauses. raw requests identity only. All three ask Work for its model and effort.
+
+Read the direct result first. Only if running, use status(id, wait_seconds). Both spawn and followup wait 45 seconds by default. Set wait_seconds=0 to work in parallel. To revise, use followup with a fresh id, checkpoint, explicit selection and only the delta. stop terminates the local CLI. If interrupted, inspect the original job before considering another call. Never infer success from delivery. Separate requested, reported and provider metadata. Unknown stays unknown.

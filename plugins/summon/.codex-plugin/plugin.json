@@ -1,6 +1,6 @@
 {
   "name": "summon",
-  "version": "0.2.0",
+  "version": "0.3.0-relay.1",
   "description": "Delegate authorized text tasks to local Claude and Gemini CLI workers, collect replies and stop jobs.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
@@ -9,7 +9,7 @@
     "shortDescription": "按需调用 Claude 和 Gemini 外部子代理",
     "category": "Productivity",
     "defaultPrompt": [
-      "用 Summon 检查 Claude 和 AGY 能否接单"
+      "按任务需要选择 Claude 或 AGY 并指定模型和思考档位"
     ]
   }
 }

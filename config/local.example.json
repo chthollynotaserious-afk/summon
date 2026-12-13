@@ -1,18 +1,4 @@
 {
-  "state_dir": "~/.signalbox/state",
-  "worktree_root": "~/.signalbox/worktrees",
-  "claude": {
-    "executable": "claude",
-    "config_dir": "~/.claude",
-    "usage_helper": null
-  },
-  "agy": {
-    "executable": "agy",
-    "settings_dir": "~/.gemini"
-  },
-  "browser": {
-    "profile_dir": "~/.signalbox/browser-profile",
-    "debug_port": 9222,
-    "target_url": "https://example.com"
-  }
+  "claude": {"executable":"claude","config_dir":"~/.claude"},
+  "agy": {"executable":"agy"}
 }
