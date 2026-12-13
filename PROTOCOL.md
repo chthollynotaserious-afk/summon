@@ -1,4 +1,4 @@
-# 《祈愿与神谕》通讯协议 · 0.5 WORK 精简版
+# Summon 跨模型通讯协议 · 0.5 WORK 精简版
 
 工程模式 engineering 的实际注入文本见 [wish.cjs](src/wish.cjs)。状态评估本单，正确识别某项待授权不妨碍复核本身完成。正文为短 JSON，非 OK 时附 handover。Lead 核对证据、缺口和验收项，返工只发受影响部分。creative 和 raw 保留自由正文，不加工程规则。所有模式都附身份要求，raw 并非零提示。
 

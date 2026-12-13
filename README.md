@@ -1,6 +1,6 @@
 # Summon
 
-[简体中文](README.zh-CN.md) · [Lead instructions](plugins/summon/skills/delegate/SKILL.md) · [Wish / Oracle](PROTOCOL.md)
+[简体中文](README.zh-CN.md) · [Lead instructions](plugins/summon/skills/delegate/SKILL.md) · [Summon Cross-Model Communication Protocol](PROTOCOL.md)
 
 Summon lets a Codex agent delegate a text task to **Claude Code** or **Antigravity CLI (AGY)** and continue the same conversation for revisions. Each turn starts one local CLI process. The lead chooses the provider, model and reasoning effort for each call.
 
@@ -40,7 +40,7 @@ Both dispatch tools wait up to 45 seconds for a direct reply. Set `wait_seconds=
 
 ## Messages and billing
 
-- `engineering` adds the short Wish / Oracle review instructions. `creative` and `raw` allow free-form text. All modes ask the worker to report its identity.
+- `engineering` uses the short review instructions from the Summon Cross-Model Communication Protocol. `creative` and `raw` allow free-form text. All modes ask the worker to report its identity.
 - The receipt separates `requested`, `reported` and `provider`. Missing metadata stays unknown. A returned message still needs review.
 - Set `authorized=true` only for approved material. Claude also requires `credits_off_confirmed=true` after checking that Usage credits and auto-reload are off. AGY is launched with Google AI credits disabled. Account settings and billing remain the user's responsibility.
 - Summon does not provide an OS sandbox. Retained session references live under `~/.summon/relay`. Providers may keep their own history.

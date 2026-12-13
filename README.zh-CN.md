@@ -1,6 +1,6 @@
 # Summon
 
-[English](README.md) · [派单指南](plugins/summon/skills/delegate/SKILL.md) · [《祈愿与神谕》通讯协议](PROTOCOL.md)
+[English](README.md) · [派单指南](plugins/summon/skills/delegate/SKILL.md) · [Summon 跨模型通讯协议](PROTOCOL.md)
 
 Lead 决定何时派单、派给谁、用什么档位、如何验收。Summon 每轮启动一次 Claude 或 AGY CLI，传入文本并取回结果。没有额度查询、型号目录、档位探测、路由、自动重试或降级。
 
@@ -33,4 +33,4 @@ codex plugin add summon@summon-cli
 - 首轮 retain=true 后用 followup 传 checkpoint、新 id、完整选择及增量。串行续接。保留会话会用到厂商历史。本机 ~/.summon/relay 只存厂商和会话编号。未要求保留时不返回续接凭据，厂商仍可能记录历史。
 - 终端用 `node src/summon.cjs` 从 stdin 读单个 JSON，字段同派单，省略 id，续接加 checkpoint。旧 sigbox 参数不兼容。
 
-工程模式的回执规则和字段来源见 [《祈愿与神谕》通讯协议](PROTOCOL.md)。CLI 是文本协作入口，工具限制来自 CLI，自身不提供沙箱。不要将未获准的材料交给外部模型。离线验证用 `npm test` 和 `npm test --prefix server`。
+工程模式的回执规则和字段来源见 [Summon 跨模型通讯协议](PROTOCOL.md)。CLI 是文本协作入口，工具限制来自 CLI，自身不提供沙箱。不要将未获准的材料交给外部模型。离线验证用 `npm test` 和 `npm test --prefix server`。
