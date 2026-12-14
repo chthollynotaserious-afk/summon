@@ -1,6 +1,6 @@
 # Summon
 
-[简体中文](README.zh-CN.md) · [Lead instructions](plugins/summon/skills/delegate/SKILL.md) · [Summon Cross-Model Communication Protocol](PROTOCOL.md)
+[简体中文](README.zh-CN.md) · [Lead instructions](plugins/summon/skills/delegate/SKILL.md) · [Summon Cross-Model Communication Protocol](PROTOCOL.md) · [Delegation, handoff and protocol experiments](experiments/relay-studies/)
 
 Summon lets a Codex agent delegate a text task to **Claude Code** or **Antigravity CLI (AGY)** and continue the same conversation for revisions. Each turn starts one local CLI process. The lead chooses the provider, model and reasoning effort for each call.
 

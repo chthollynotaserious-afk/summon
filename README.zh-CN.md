@@ -1,6 +1,6 @@
 # Summon
 
-[English](README.md) · [派单指南](plugins/summon/skills/delegate/SKILL.md) · [Summon 跨模型通讯协议](PROTOCOL.md)
+[English](README.md) · [派单指南](plugins/summon/skills/delegate/SKILL.md) · [Summon 跨模型通讯协议](PROTOCOL.md) · [派单成本、交接完整性与协议遵循实验](experiments/relay-studies/README.zh-CN.md)
 
 Lead 决定何时派单、派给谁、用什么档位、如何验收。Summon 每轮启动一次 Claude 或 AGY CLI，传入文本并取回结果。没有额度查询、型号目录、档位探测、路由、自动重试或降级。
 
