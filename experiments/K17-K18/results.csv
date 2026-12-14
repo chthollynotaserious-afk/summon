@@ -1,0 +1,7 @@
+run,ms,tools,work,lead,output,cached,worker,wout,wcache,total,context,noncached,work_ms,correct,comparison
+agy-relay,26969,1,0,45370,825,42368,0,0,0,45370,44545,3002,0,2,excluded_no_worker
+claude-native,25668,1,0,59774,830,54272,0,0,0,59774,58944,5502,0,2,excluded_no_worker
+r1-agy-native,49129,2,2,86478,1160,74880,41590,2620,15826,128068,124288,37362,18100,2,included
+r1-agy-relay,43007,4,2,93695,1056,86784,41711,3185,17586,135406,131165,31036,16450,2,included
+r1-claude-native,70777,5,2,132780,1814,115712,8583,1952,4243,141363,137597,21408,19334,2,excluded_encoding_affected_pair
+r1-claude-relay,44954,4,2,103552,1089,97024,8972,1839,4420,112524,109596,11080,17904,2,excluded_encoding_affected_pair

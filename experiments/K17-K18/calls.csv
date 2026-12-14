@@ -1,0 +1,7 @@
+run,call,tool,characters,step_updates_in_native_stream
+r1-agy-native,1,powershell,12867,57
+r1-agy-native,2,powershell,12188,52
+r1-agy-relay,1,spawn,19,
+r1-agy-relay,2,status,738,
+r1-agy-relay,3,followup,19,
+r1-agy-relay,4,status,640,
