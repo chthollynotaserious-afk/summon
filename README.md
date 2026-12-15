@@ -68,11 +68,13 @@ On Windows, Claude and AGY default to executables under `~/.local/bin`. For cust
 | Control | Restrict one level of child calls by model, effort, input scope and count. Inspect an interrupted task before retrying. Stopping the local CLI cannot guarantee remote cancellation. |
 | Local history | Closing a task removes temporary message bodies and input copies from the room ledger. Decisions, rationale and fingerprints remain in `~/.summon/rooms/room.sqlite` by default. |
 
-Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. This build has no paid generation or provider room tools. Requests for them are refused. Earlier generation records stay readable and revocable, and unconfirmed ones cannot be adopted.
+Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. This build has no paid generation or provider room tools.
 
 ## Terminal and tests
 
 Use `node src/background.cjs <action>` with one UTF-8 JSON object on stdin except for `list`. The original text relay (`node src/summon.cjs`) and MCP tools remain available.
+
+**Upgrading a ledger from an earlier build.** Open tasks keep working, and ordinary turns, including AGY Neon models, are unaffected. Generation approvals, generation turns and tool tickets left by an earlier build are refused before they start. `status` and `trace` still show them. `revoke` with `room`, `revision` and `operation_id` cancels an approval that was never handed off. A record that was handed off stays unconfirmed: it cannot be adopted or cited, and `refresh` reports `unavailable` without contacting a provider. Restart running MCP hosts to load the new code.
 
 Run `npm test` and `npm test --prefix server` for offline tests with mock providers. Set `FFMPEG` or supply a local runtime path configuration to include the video tests.
 
