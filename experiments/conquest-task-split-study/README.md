@@ -1,0 +1,11 @@
+# Conquest (攻城略地) Task-Split & Reasoning Study (8 Groups)
+
+Sanitized study materials examining how a single static `gpt-6.3-astra` (medium) task decomposition (`BLUEPRINT.md`) shapes implementation behavior, self-test iteration, fallback decisions, and final strength across 8 model/effort configurations on the *Conquest* (`攻城略地`) C++ two-player strategy benchmark (9,216 official + pairwise games; 0 missing games, 0 CPU timeouts, 0 forfeits).
+
+- **Main analysis report**: [攻城略地-任务拆分对AI决策的影响.md](攻城略地-任务拆分对AI决策的影响.md)
+- **8-group scoreboard & pairwise matrix**: [summary8.md](summary8.md) / [summary8.csv](summary8.csv) / [summary8.json](summary8.json)
+- **Shared blueprint & prompts**: [BLUEPRINT.md](BLUEPRINT.md), [prompts/step0_lead_blueprint.md](prompts/step0_lead_blueprint.md), [prompts/step1_work_execution.md](prompts/step1_work_execution.md)
+- **Submissions**: `submissions/<01..08>/bot.cpp` (plus `submissions/05_qwen4_35b_think/intermediate/` V1–V5)
+- **Sanitized execution & reasoning traces**: `cot_traces/` (local Qwen4-35B think/no-think & cloud MiniMax-M3 runs 1–2)
+
+Run `python check.py` with Python 3 to verify `summary8.csv` arithmetic, `bot.cpp` SHA-256 checksums, and offline sanitization checks.

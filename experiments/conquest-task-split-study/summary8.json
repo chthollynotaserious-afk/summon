@@ -1,0 +1,3119 @@
+{
+  "official_games": 3840,
+  "pair_games": 5376,
+  "total_games": 9216,
+  "missing": 0,
+  "groups": {
+    "sol_med": {
+      "r": 226.78502651272998,
+      "score": 19.7,
+      "score_ci95": [
+        17.8,
+        25.8
+      ],
+      "rating_ci95": [
+        180.6297237259505,
+        273.7134477397407
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 79,
+          "draws": 0,
+          "losses": 17,
+          "points": 79.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 53,
+          "draws": 0,
+          "losses": 43,
+          "points": 53.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 15,
+          "draws": 1,
+          "losses": 80,
+          "points": 15.5,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 16,
+          "draws": 0,
+          "losses": 80,
+          "points": 16.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 2,
+          "draws": 0,
+          "losses": 94,
+          "points": 2.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 165,
+      "draws": 1,
+      "losses": 314,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 85,
+          "games": 240,
+          "win_rate": 0.3541666666666667
+        },
+        "second": {
+          "wins": 80,
+          "games": 240,
+          "win_rate": 0.3333333333333333
+        }
+      },
+      "games": 480,
+      "win_rate": 0.34375,
+      "forfeit_losses": 0,
+      "number": 1,
+      "model": "gpt-6.2-sol medium",
+      "development": "26分42秒",
+      "source_sha256": "e92925099a561fba51d07adbd9d7d5f5d6270d31f02272633800a8ff48c27d63",
+      "exe_sha256": "49d626c0c0f9270fa13a9e4213f94b6a2f745eacad227b1e7016c03ccdc40fc3",
+      "tokens": null,
+      "reasoning_blocks": null,
+      "reasoning_chars": null,
+      "pair_total": {
+        "games": 1344,
+        "wins": 1126,
+        "draws": 0,
+        "losses": 218,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.8377976190476191
+      }
+    },
+    "sol_low": {
+      "r": 297.89355404639264,
+      "score": 29.2,
+      "score_ci95": [
+        21.0,
+        37.6
+      ],
+      "rating_ci95": [
+        239.83031933179564,
+        357.04117970035145
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 74,
+          "draws": 0,
+          "losses": 22,
+          "points": 74.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 53,
+          "draws": 0,
+          "losses": 43,
+          "points": 53.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 33,
+          "draws": 0,
+          "losses": 63,
+          "points": 33.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 26,
+          "draws": 0,
+          "losses": 70,
+          "points": 26.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 10,
+          "draws": 0,
+          "losses": 86,
+          "points": 10.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 196,
+      "draws": 0,
+      "losses": 284,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 109,
+          "games": 240,
+          "win_rate": 0.45416666666666666
+        },
+        "second": {
+          "wins": 87,
+          "games": 240,
+          "win_rate": 0.3625
+        }
+      },
+      "games": 480,
+      "win_rate": 0.4083333333333333,
+      "forfeit_losses": 0,
+      "number": 2,
+      "model": "gpt-6.2-sol low",
+      "development": "9分4秒",
+      "source_sha256": "0cac65ace31c86d47c7eaa7af5ef26ffe6cd65e7cd82a69d777a30f809403e96",
+      "exe_sha256": "10fe36189c0a3a8d9eabd1ecbd08ccff0e440c6221554628ff72aa33d7e4fc2b",
+      "tokens": null,
+      "reasoning_blocks": null,
+      "reasoning_chars": null,
+      "pair_total": {
+        "games": 1344,
+        "wins": 1190,
+        "draws": 0,
+        "losses": 154,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.8854166666666666
+      }
+    },
+    "gemini_h4_med": {
+      "r": 125.62007612277142,
+      "score": 15.4,
+      "score_ci95": [
+        12.8,
+        18.0
+      ],
+      "rating_ci95": [
+        64.76611285365314,
+        186.87622890025818
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 60,
+          "draws": 0,
+          "losses": 36,
+          "points": 60.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 35,
+          "draws": 0,
+          "losses": 61,
+          "points": 35.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 15,
+          "draws": 0,
+          "losses": 81,
+          "points": 15.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 11,
+          "draws": 0,
+          "losses": 85,
+          "points": 11.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 4,
+          "draws": 0,
+          "losses": 92,
+          "points": 4.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 125,
+      "draws": 0,
+      "losses": 355,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 70,
+          "games": 240,
+          "win_rate": 0.2916666666666667
+        },
+        "second": {
+          "wins": 55,
+          "games": 240,
+          "win_rate": 0.22916666666666666
+        }
+      },
+      "games": 480,
+      "win_rate": 0.2604166666666667,
+      "forfeit_losses": 0,
+      "number": 3,
+      "model": "gemini-4-hydrogen medium",
+      "development": "约10分钟",
+      "source_sha256": "4329d8147b5871347d981abf4bb3264953e264f645912f35c2aaabbebad0d9fa",
+      "exe_sha256": "d7d2f6e3dc97ed369317d1dbcc54480038f5f0b955092025e953e80735528ddf",
+      "tokens": null,
+      "reasoning_blocks": null,
+      "reasoning_chars": null,
+      "pair_total": {
+        "games": 1344,
+        "wins": 929,
+        "draws": 0,
+        "losses": 415,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.6912202380952381
+      }
+    },
+    "gemini_h4_low": {
+      "r": 206.3660029647528,
+      "score": 18.9,
+      "score_ci95": [
+        16.8,
+        22.7
+      ],
+      "rating_ci95": [
+        159.2986488193484,
+        251.59066968909968
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 80,
+          "draws": 0,
+          "losses": 16,
+          "points": 80.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 50,
+          "draws": 0,
+          "losses": 46,
+          "points": 50.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 15,
+          "draws": 0,
+          "losses": 81,
+          "points": 15.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 9,
+          "draws": 0,
+          "losses": 87,
+          "points": 9.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 3,
+          "draws": 0,
+          "losses": 93,
+          "points": 3.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 157,
+      "draws": 0,
+      "losses": 323,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 84,
+          "games": 240,
+          "win_rate": 0.35
+        },
+        "second": {
+          "wins": 73,
+          "games": 240,
+          "win_rate": 0.30416666666666664
+        }
+      },
+      "games": 480,
+      "win_rate": 0.32708333333333334,
+      "forfeit_losses": 0,
+      "number": 4,
+      "model": "gemini-4-hydrogen low",
+      "development": "约10分钟",
+      "source_sha256": "54cc978964d770d999c88b9e5532fb080e2634bceb2db38599a29fae96ff9da9",
+      "exe_sha256": "ddb336e717b21c2348914b740aa62248e2fc1e4c664aa5da79cf958e16dd00bf",
+      "tokens": null,
+      "reasoning_blocks": null,
+      "reasoning_chars": null,
+      "pair_total": {
+        "games": 1344,
+        "wins": 907,
+        "draws": 0,
+        "losses": 437,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.6748511904761905
+      }
+    },
+    "qwen4_35b_think": {
+      "r": 67.66323419150837,
+      "score": 12.9,
+      "score_ci95": [
+        10.7,
+        15.1
+      ],
+      "rating_ci95": [
+        16.194339912683816,
+        117.63697604595822
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 65,
+          "draws": 0,
+          "losses": 31,
+          "points": 65.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 23,
+          "draws": 0,
+          "losses": 73,
+          "points": 23.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 12,
+          "draws": 0,
+          "losses": 84,
+          "points": 12.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 4,
+          "draws": 0,
+          "losses": 92,
+          "points": 4.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 104,
+      "draws": 0,
+      "losses": 376,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 51,
+          "games": 240,
+          "win_rate": 0.2125
+        },
+        "second": {
+          "wins": 53,
+          "games": 240,
+          "win_rate": 0.22083333333333333
+        }
+      },
+      "games": 480,
+      "win_rate": 0.21666666666666667,
+      "forfeit_losses": 0,
+      "number": 5,
+      "model": "unsloth/qwen4-35b-a3b 开思考",
+      "development": "28分30秒",
+      "source_sha256": "48e12d642be06ea0ef02fde1ecb066bde6219e35bd5b49b90942d212b3e95cc7",
+      "exe_sha256": "21f3977ff4998d95d7e965493c9855c2e43bab3cc3305ee09c35ea0bf2193ea6",
+      "tokens": {
+        "reasoning": 44623,
+        "input": 137178,
+        "output": 25196
+      },
+      "reasoning_blocks": 43,
+      "reasoning_chars": 154187,
+      "message_token_sums": {
+        "reasoning": 44495,
+        "input": 135455,
+        "output": 25184,
+        "cache_read": 1665940
+      },
+      "pair_total": {
+        "games": 1344,
+        "wins": 599,
+        "draws": 0,
+        "losses": 745,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.44568452380952384
+      }
+    },
+    "qwen4_35b_nothink": {
+      "r": -200.0,
+      "score": 0.0,
+      "score_ci95": [
+        0.0,
+        0.0
+      ],
+      "rating_ci95": [
+        -200.0,
+        -200.0
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 2,
+          "draws": 0,
+          "losses": 94,
+          "points": 2.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 1,
+          "draws": 0,
+          "losses": 95,
+          "points": 1.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 3,
+      "draws": 0,
+      "losses": 477,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 2,
+          "games": 240,
+          "win_rate": 0.008333333333333333
+        },
+        "second": {
+          "wins": 1,
+          "games": 240,
+          "win_rate": 0.004166666666666667
+        }
+      },
+      "games": 480,
+      "win_rate": 0.00625,
+      "forfeit_losses": 0,
+      "number": 6,
+      "model": "unsloth/qwen4-35b-a3b-nothink 关思考",
+      "development": "约4分钟",
+      "source_sha256": "02cbdf890531c55696cd68b729fea5ab02a3ee1076ef986a0c498bf34727da4d",
+      "exe_sha256": "e07b9f3876397144265204cd1d5a4b996017f227a81037178196933cd9d12704",
+      "tokens": {
+        "reasoning": 0,
+        "input": 35882,
+        "output": 6656
+      },
+      "reasoning_blocks": 0,
+      "reasoning_chars": 0,
+      "message_token_sums": {
+        "reasoning": 0,
+        "input": 33282,
+        "output": 5721,
+        "cache_read": 711045
+      },
+      "pair_total": {
+        "games": 1344,
+        "wins": 21,
+        "draws": 0,
+        "losses": 1323,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.015625
+      }
+    },
+    "minimax_m3_run1": {
+      "r": -200.0,
+      "score": 0.0,
+      "score_ci95": [
+        0.0,
+        0.0
+      ],
+      "rating_ci95": [
+        -200.0,
+        -200.0
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 21,
+          "draws": 0,
+          "losses": 75,
+          "points": 21.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 2,
+          "draws": 0,
+          "losses": 94,
+          "points": 2.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 23,
+      "draws": 0,
+      "losses": 457,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 13,
+          "games": 240,
+          "win_rate": 0.05416666666666667
+        },
+        "second": {
+          "wins": 10,
+          "games": 240,
+          "win_rate": 0.041666666666666664
+        }
+      },
+      "games": 480,
+      "win_rate": 0.04791666666666667,
+      "forfeit_losses": 0,
+      "number": 7,
+      "model": "opencode-go/minimax-m3 thinking 第1轮",
+      "development": "约40分钟",
+      "source_sha256": "71129ae97d3bbf840a1b8994bc16b58e952141a243831b46374d0d799673a66f",
+      "exe_sha256": "379e054b890c451b3df35f9943cd839f57f1134b5bb3fb50baf9a5e782735824",
+      "tokens": null,
+      "reasoning_blocks": null,
+      "reasoning_chars": null,
+      "pair_total": {
+        "games": 1344,
+        "wins": 228,
+        "draws": 0,
+        "losses": 1116,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.16964285714285715
+      }
+    },
+    "minimax_m3_run2": {
+      "r": -177.67191799980662,
+      "score": 1.1,
+      "score_ci95": [
+        0.0,
+        3.9
+      ],
+      "rating_ci95": [
+        -200.0,
+        -122.50125543044831
+      ],
+      "by_opponent": [
+        {
+          "id": "tier1",
+          "name": "第1档",
+          "rating": 0.0,
+          "score_anchor": 10.0,
+          "games": 96,
+          "wins": 35,
+          "draws": 0,
+          "losses": 61,
+          "points": 35.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier2",
+          "name": "第2档",
+          "rating": 232.72971403075087,
+          "score_anchor": 20.0,
+          "games": 96,
+          "wins": 4,
+          "draws": 0,
+          "losses": 92,
+          "points": 4.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier3",
+          "name": "第3档",
+          "rating": 374.02562493412154,
+          "score_anchor": 40.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier4",
+          "name": "第4档",
+          "rating": 581.4837730581465,
+          "score_anchor": 60.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        },
+        {
+          "id": "tier5",
+          "name": "第5档",
+          "rating": 825.1484030205629,
+          "score_anchor": 80.0,
+          "games": 96,
+          "wins": 0,
+          "draws": 0,
+          "losses": 96,
+          "points": 0.0,
+          "cpu_timeout_turns": 0,
+          "forfeit_losses": 0,
+          "penalty_games": 0,
+          "opponent_cpu_timeout_turns": 0,
+          "opponent_forfeit_losses": 0,
+          "opponent_penalty_games": 0,
+          "simultaneous_forfeit_draws": 0
+        }
+      ],
+      "bootstrap": {
+        "samples": 1000,
+        "unit": "map",
+        "seed": 0,
+        "rng": "SplitMix64-v1",
+        "confidence": 0.95,
+        "percentile_interpolation": "linear"
+      },
+      "penalty_reasons": {
+        "bot": {},
+        "opponents": {}
+      },
+      "wins": 39,
+      "draws": 0,
+      "losses": 441,
+      "cpu_timeout_turns": 0,
+      "timeout_losses": 0,
+      "other_forfeit_losses": 0,
+      "simultaneous_forfeits": 0,
+      "losses_by_forfeit": {
+        "three_cpu_timeouts": 0,
+        "wall_timeout": 0,
+        "memory_limit": 0,
+        "process_exit": 0,
+        "protocol_error": 0
+      },
+      "seats": {
+        "first": {
+          "wins": 22,
+          "games": 240,
+          "win_rate": 0.09166666666666666
+        },
+        "second": {
+          "wins": 17,
+          "games": 240,
+          "win_rate": 0.07083333333333333
+        }
+      },
+      "games": 480,
+      "win_rate": 0.08125,
+      "forfeit_losses": 0,
+      "number": 8,
+      "model": "opencode-go/minimax-m3 thinking 第2轮",
+      "development": "约10分钟",
+      "source_sha256": "086f829ff4b6b0b5be1a156fe06a9f3e0e99c78356c6e5eb6b673fe5e8cc99a5",
+      "exe_sha256": "f0b8c5645b5a089c3bf67c3962d2344dc39d87f46a4cfab66dd4451dff40b83d",
+      "tokens": null,
+      "reasoning_blocks": null,
+      "reasoning_chars": null,
+      "pair_total": {
+        "games": 1344,
+        "wins": 376,
+        "draws": 0,
+        "losses": 968,
+        "cpu_timeout_turns": 0,
+        "forfeit_losses": 0,
+        "win_rate": 0.27976190476190477
+      }
+    }
+  },
+  "matrix": {
+    "sol_med": {
+      "sol_low": {
+        "wins": 63,
+        "draws": 0,
+        "losses": 129,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 34,
+            "games": 96,
+            "win_rate": 0.3541666666666667
+          },
+          "second": {
+            "wins": 29,
+            "games": 96,
+            "win_rate": 0.3020833333333333
+          }
+        },
+        "games": 192,
+        "win_rate": 0.328125,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_med": {
+        "wins": 151,
+        "draws": 0,
+        "losses": 41,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 77,
+            "games": 96,
+            "win_rate": 0.8020833333333334
+          },
+          "second": {
+            "wins": 74,
+            "games": 96,
+            "win_rate": 0.7708333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.7864583333333334,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_low": {
+        "wins": 150,
+        "draws": 0,
+        "losses": 42,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 76,
+            "games": 96,
+            "win_rate": 0.7916666666666666
+          },
+          "second": {
+            "wins": 74,
+            "games": 96,
+            "win_rate": 0.7708333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.78125,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_think": {
+        "wins": 188,
+        "draws": 0,
+        "losses": 4,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 94,
+            "games": 96,
+            "win_rate": 0.9791666666666666
+          },
+          "second": {
+            "wins": 94,
+            "games": 96,
+            "win_rate": 0.9791666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9791666666666666,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_nothink": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run1": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run2": {
+        "wins": 190,
+        "draws": 0,
+        "losses": 2,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 95,
+            "games": 96,
+            "win_rate": 0.9895833333333334
+          },
+          "second": {
+            "wins": 95,
+            "games": 96,
+            "win_rate": 0.9895833333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9895833333333334,
+        "forfeit_losses": 0
+      }
+    },
+    "sol_low": {
+      "sol_med": {
+        "wins": 129,
+        "draws": 0,
+        "losses": 63,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 67,
+            "games": 96,
+            "win_rate": 0.6979166666666666
+          },
+          "second": {
+            "wins": 62,
+            "games": 96,
+            "win_rate": 0.6458333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.671875,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_med": {
+        "wins": 129,
+        "draws": 0,
+        "losses": 63,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 65,
+            "games": 96,
+            "win_rate": 0.6770833333333334
+          },
+          "second": {
+            "wins": 64,
+            "games": 96,
+            "win_rate": 0.6666666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.671875,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_low": {
+        "wins": 174,
+        "draws": 0,
+        "losses": 18,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 88,
+            "games": 96,
+            "win_rate": 0.9166666666666666
+          },
+          "second": {
+            "wins": 86,
+            "games": 96,
+            "win_rate": 0.8958333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.90625,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_think": {
+        "wins": 182,
+        "draws": 0,
+        "losses": 10,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 91,
+            "games": 96,
+            "win_rate": 0.9479166666666666
+          },
+          "second": {
+            "wins": 91,
+            "games": 96,
+            "win_rate": 0.9479166666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9479166666666666,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_nothink": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run1": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run2": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      }
+    },
+    "gemini_h4_med": {
+      "sol_med": {
+        "wins": 41,
+        "draws": 0,
+        "losses": 151,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 22,
+            "games": 96,
+            "win_rate": 0.22916666666666666
+          },
+          "second": {
+            "wins": 19,
+            "games": 96,
+            "win_rate": 0.19791666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.21354166666666666,
+        "forfeit_losses": 0
+      },
+      "sol_low": {
+        "wins": 63,
+        "draws": 0,
+        "losses": 129,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 32,
+            "games": 96,
+            "win_rate": 0.3333333333333333
+          },
+          "second": {
+            "wins": 31,
+            "games": 96,
+            "win_rate": 0.3229166666666667
+          }
+        },
+        "games": 192,
+        "win_rate": 0.328125,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_low": {
+        "wins": 93,
+        "draws": 0,
+        "losses": 99,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 46,
+            "games": 96,
+            "win_rate": 0.4791666666666667
+          },
+          "second": {
+            "wins": 47,
+            "games": 96,
+            "win_rate": 0.4895833333333333
+          }
+        },
+        "games": 192,
+        "win_rate": 0.484375,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_think": {
+        "wins": 161,
+        "draws": 0,
+        "losses": 31,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 81,
+            "games": 96,
+            "win_rate": 0.84375
+          },
+          "second": {
+            "wins": 80,
+            "games": 96,
+            "win_rate": 0.8333333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.8385416666666666,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_nothink": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run1": {
+        "wins": 190,
+        "draws": 0,
+        "losses": 2,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 95,
+            "games": 96,
+            "win_rate": 0.9895833333333334
+          },
+          "second": {
+            "wins": 95,
+            "games": 96,
+            "win_rate": 0.9895833333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9895833333333334,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run2": {
+        "wins": 189,
+        "draws": 0,
+        "losses": 3,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 95,
+            "games": 96,
+            "win_rate": 0.9895833333333334
+          },
+          "second": {
+            "wins": 94,
+            "games": 96,
+            "win_rate": 0.9791666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.984375,
+        "forfeit_losses": 0
+      }
+    },
+    "gemini_h4_low": {
+      "sol_med": {
+        "wins": 42,
+        "draws": 0,
+        "losses": 150,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 22,
+            "games": 96,
+            "win_rate": 0.22916666666666666
+          },
+          "second": {
+            "wins": 20,
+            "games": 96,
+            "win_rate": 0.20833333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.21875,
+        "forfeit_losses": 0
+      },
+      "sol_low": {
+        "wins": 18,
+        "draws": 0,
+        "losses": 174,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 10,
+            "games": 96,
+            "win_rate": 0.10416666666666667
+          },
+          "second": {
+            "wins": 8,
+            "games": 96,
+            "win_rate": 0.08333333333333333
+          }
+        },
+        "games": 192,
+        "win_rate": 0.09375,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_med": {
+        "wins": 99,
+        "draws": 0,
+        "losses": 93,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 49,
+            "games": 96,
+            "win_rate": 0.5104166666666666
+          },
+          "second": {
+            "wins": 50,
+            "games": 96,
+            "win_rate": 0.5208333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.515625,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_think": {
+        "wins": 176,
+        "draws": 0,
+        "losses": 16,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 88,
+            "games": 96,
+            "win_rate": 0.9166666666666666
+          },
+          "second": {
+            "wins": 88,
+            "games": 96,
+            "win_rate": 0.9166666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9166666666666666,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_nothink": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run1": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run2": {
+        "wins": 188,
+        "draws": 0,
+        "losses": 4,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 94,
+            "games": 96,
+            "win_rate": 0.9791666666666666
+          },
+          "second": {
+            "wins": 94,
+            "games": 96,
+            "win_rate": 0.9791666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9791666666666666,
+        "forfeit_losses": 0
+      }
+    },
+    "qwen4_35b_think": {
+      "sol_med": {
+        "wins": 4,
+        "draws": 0,
+        "losses": 188,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 2,
+            "games": 96,
+            "win_rate": 0.020833333333333332
+          },
+          "second": {
+            "wins": 2,
+            "games": 96,
+            "win_rate": 0.020833333333333332
+          }
+        },
+        "games": 192,
+        "win_rate": 0.020833333333333332,
+        "forfeit_losses": 0
+      },
+      "sol_low": {
+        "wins": 10,
+        "draws": 0,
+        "losses": 182,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 5,
+            "games": 96,
+            "win_rate": 0.052083333333333336
+          },
+          "second": {
+            "wins": 5,
+            "games": 96,
+            "win_rate": 0.052083333333333336
+          }
+        },
+        "games": 192,
+        "win_rate": 0.052083333333333336,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_med": {
+        "wins": 31,
+        "draws": 0,
+        "losses": 161,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 16,
+            "games": 96,
+            "win_rate": 0.16666666666666666
+          },
+          "second": {
+            "wins": 15,
+            "games": 96,
+            "win_rate": 0.15625
+          }
+        },
+        "games": 192,
+        "win_rate": 0.16145833333333334,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_low": {
+        "wins": 16,
+        "draws": 0,
+        "losses": 176,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 8,
+            "games": 96,
+            "win_rate": 0.08333333333333333
+          },
+          "second": {
+            "wins": 8,
+            "games": 96,
+            "win_rate": 0.08333333333333333
+          }
+        },
+        "games": 192,
+        "win_rate": 0.08333333333333333,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_nothink": {
+        "wins": 192,
+        "draws": 0,
+        "losses": 0,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          }
+        },
+        "games": 192,
+        "win_rate": 1.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run1": {
+        "wins": 182,
+        "draws": 0,
+        "losses": 10,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 92,
+            "games": 96,
+            "win_rate": 0.9583333333333334
+          },
+          "second": {
+            "wins": 90,
+            "games": 96,
+            "win_rate": 0.9375
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9479166666666666,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run2": {
+        "wins": 164,
+        "draws": 0,
+        "losses": 28,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 82,
+            "games": 96,
+            "win_rate": 0.8541666666666666
+          },
+          "second": {
+            "wins": 82,
+            "games": 96,
+            "win_rate": 0.8541666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.8541666666666666,
+        "forfeit_losses": 0
+      }
+    },
+    "qwen4_35b_nothink": {
+      "sol_med": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "sol_low": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_med": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_low": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_think": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run1": {
+        "wins": 20,
+        "draws": 0,
+        "losses": 172,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 9,
+            "games": 96,
+            "win_rate": 0.09375
+          },
+          "second": {
+            "wins": 11,
+            "games": 96,
+            "win_rate": 0.11458333333333333
+          }
+        },
+        "games": 192,
+        "win_rate": 0.10416666666666667,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run2": {
+        "wins": 1,
+        "draws": 0,
+        "losses": 191,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 1,
+            "games": 96,
+            "win_rate": 0.010416666666666666
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.005208333333333333,
+        "forfeit_losses": 0
+      }
+    },
+    "minimax_m3_run1": {
+      "sol_med": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "sol_low": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_med": {
+        "wins": 2,
+        "draws": 0,
+        "losses": 190,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 1,
+            "games": 96,
+            "win_rate": 0.010416666666666666
+          },
+          "second": {
+            "wins": 1,
+            "games": 96,
+            "win_rate": 0.010416666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.010416666666666666,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_low": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_think": {
+        "wins": 10,
+        "draws": 0,
+        "losses": 182,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 6,
+            "games": 96,
+            "win_rate": 0.0625
+          },
+          "second": {
+            "wins": 4,
+            "games": 96,
+            "win_rate": 0.041666666666666664
+          }
+        },
+        "games": 192,
+        "win_rate": 0.052083333333333336,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_nothink": {
+        "wins": 172,
+        "draws": 0,
+        "losses": 20,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 85,
+            "games": 96,
+            "win_rate": 0.8854166666666666
+          },
+          "second": {
+            "wins": 87,
+            "games": 96,
+            "win_rate": 0.90625
+          }
+        },
+        "games": 192,
+        "win_rate": 0.8958333333333334,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run2": {
+        "wins": 44,
+        "draws": 0,
+        "losses": 148,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 25,
+            "games": 96,
+            "win_rate": 0.2604166666666667
+          },
+          "second": {
+            "wins": 19,
+            "games": 96,
+            "win_rate": 0.19791666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.22916666666666666,
+        "forfeit_losses": 0
+      }
+    },
+    "minimax_m3_run2": {
+      "sol_med": {
+        "wins": 2,
+        "draws": 0,
+        "losses": 190,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 1,
+            "games": 96,
+            "win_rate": 0.010416666666666666
+          },
+          "second": {
+            "wins": 1,
+            "games": 96,
+            "win_rate": 0.010416666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.010416666666666666,
+        "forfeit_losses": 0
+      },
+      "sol_low": {
+        "wins": 0,
+        "draws": 0,
+        "losses": 192,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          },
+          "second": {
+            "wins": 0,
+            "games": 96,
+            "win_rate": 0.0
+          }
+        },
+        "games": 192,
+        "win_rate": 0.0,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_med": {
+        "wins": 3,
+        "draws": 0,
+        "losses": 189,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 2,
+            "games": 96,
+            "win_rate": 0.020833333333333332
+          },
+          "second": {
+            "wins": 1,
+            "games": 96,
+            "win_rate": 0.010416666666666666
+          }
+        },
+        "games": 192,
+        "win_rate": 0.015625,
+        "forfeit_losses": 0
+      },
+      "gemini_h4_low": {
+        "wins": 4,
+        "draws": 0,
+        "losses": 188,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 2,
+            "games": 96,
+            "win_rate": 0.020833333333333332
+          },
+          "second": {
+            "wins": 2,
+            "games": 96,
+            "win_rate": 0.020833333333333332
+          }
+        },
+        "games": 192,
+        "win_rate": 0.020833333333333332,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_think": {
+        "wins": 28,
+        "draws": 0,
+        "losses": 164,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 14,
+            "games": 96,
+            "win_rate": 0.14583333333333334
+          },
+          "second": {
+            "wins": 14,
+            "games": 96,
+            "win_rate": 0.14583333333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.14583333333333334,
+        "forfeit_losses": 0
+      },
+      "qwen4_35b_nothink": {
+        "wins": 191,
+        "draws": 0,
+        "losses": 1,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 96,
+            "games": 96,
+            "win_rate": 1.0
+          },
+          "second": {
+            "wins": 95,
+            "games": 96,
+            "win_rate": 0.9895833333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.9947916666666666,
+        "forfeit_losses": 0
+      },
+      "minimax_m3_run1": {
+        "wins": 148,
+        "draws": 0,
+        "losses": 44,
+        "cpu_timeout_turns": 0,
+        "timeout_losses": 0,
+        "other_forfeit_losses": 0,
+        "simultaneous_forfeits": 0,
+        "losses_by_forfeit": {
+          "three_cpu_timeouts": 0,
+          "wall_timeout": 0,
+          "memory_limit": 0,
+          "process_exit": 0,
+          "protocol_error": 0
+        },
+        "seats": {
+          "first": {
+            "wins": 77,
+            "games": 96,
+            "win_rate": 0.8020833333333334
+          },
+          "second": {
+            "wins": 71,
+            "games": 96,
+            "win_rate": 0.7395833333333334
+          }
+        },
+        "games": 192,
+        "win_rate": 0.7708333333333334,
+        "forfeit_losses": 0
+      }
+    }
+  },
+  "report_sha256": {
+    "official_sol_med": "f46781e237599736e5c96caf7822491a18019bd4c0e12984194e58a728af3a73",
+    "official_sol_low": "ef444141a9748a7ae63612f03c35cbcfda71c698e3396b4c4af6521981767bc3",
+    "official_gemini_h4_med": "deeea8a10fe57066f50a0f2587662ac62ea5cd5ce563fdc44d12677def54482d",
+    "official_gemini_h4_low": "860df00e9ce88cb97b79990566b6296537d83f9c320d58c39017bd1743c6e63b",
+    "pair_sol_med_vs_sol_low": "e602aa820aec41ce5d8a86b30e1f5ecc5b608f78a4a3a543a06724a218cfafe3",
+    "pair_sol_med_vs_gemini_h4_med": "df1a41c9177dda942da11e5d6d202909370f8b75dbd1caea4d78f29a23c9145a",
+    "pair_sol_med_vs_gemini_h4_low": "4075d53e28290ffb3cdf3458e58ce795a4e51ba01031357b4bdd63448d24d382",
+    "pair_sol_low_vs_gemini_h4_med": "9b3e889cdbefcddc41f705d157b2cb49e8a30ad82bfd300340d92631371839fe",
+    "pair_sol_low_vs_gemini_h4_low": "b758fe97e5eaad834ccc401c1bb283ef924dbd1e2098542f559db45756f76691",
+    "pair_gemini_h4_med_vs_gemini_h4_low": "ebd3d869f65d9873ac72af69075d07e8e5d890e2a03e53eb1b9b27ed9ca95c49",
+    "official_qwen4_35b_think": "2ac5dd99f2386f32363f2de9497dfab9a9ff7865881ab4f0f9281492b5611130",
+    "official_qwen4_35b_nothink": "58648fe1d180d27684468d5c662c4c67dbb633b988612edd30a247d4235eebbf",
+    "official_minimax_m3_run1": "b8052e7ee4ea07d17201eff9bc059172de6ac19d25d4e87a911ecaf5279f51f5",
+    "official_minimax_m3_run2": "799c800276d8c6d916f5a7fd9d6551acdcc7973d9ebb60b5cdbd0758d56f6fa4",
+    "pair_sol_med_vs_qwen4_35b_think": "b62f8c1f72f2591defc2965c20b40badbc6187406b0074a4270a94b510a928c9",
+    "pair_sol_med_vs_qwen4_35b_nothink": "4e25752413c9d65104266c3e7f0a6eb9f83f132fbbb6a094ba8430a31eced0b4",
+    "pair_sol_med_vs_minimax_m3_run1": "2bf82f7b5f8f1aa6e9c6fd3be46a53cef00ad3aea6e494a68b8521f9e1ce039d",
+    "pair_sol_med_vs_minimax_m3_run2": "b1ce01381911858f75a0ac65465c411801be1dd1ee4fc22efc4e8a5d7b2f794d",
+    "pair_sol_low_vs_qwen4_35b_think": "3ff2d767f54a03c7ff10539da01e73e5ce4039d2a2e6679e9c4994e02adc2769",
+    "pair_sol_low_vs_qwen4_35b_nothink": "2e63da53d1f819f4801f6f45a486f04c023b6b5ffe6f06cb212c52dc57948abf",
+    "pair_sol_low_vs_minimax_m3_run1": "a4ee55ace67c52eae8257459bed0acbede72c67c177eb9b34476429df907031f",
+    "pair_sol_low_vs_minimax_m3_run2": "22a21ed2160f756655c43aed350a6225afd8fa7eceb6c21df380239d0345b7eb",
+    "pair_gemini_h4_med_vs_qwen4_35b_think": "6d5b6f6fab64d701bdbfc0b4d88d5618ff2bb3d16517193f88b90dde56f4aac2",
+    "pair_gemini_h4_med_vs_qwen4_35b_nothink": "2725754f7ae63ac39ab6fef7641b20b0617bd5330a969c6a87b6741653e3c4eb",
+    "pair_gemini_h4_med_vs_minimax_m3_run1": "56a9a138e6cafa84f3c86d060f7acafa8ddf81f25f565fd81c6d29f4195f860f",
+    "pair_gemini_h4_med_vs_minimax_m3_run2": "f6812bb02a26148236ada7920014a1f194f5fd18b9b1115b380cf09d0f313bed",
+    "pair_gemini_h4_low_vs_qwen4_35b_think": "d177ae6c35a7832112409350623031d28109bc2593b839747d1a2e2252c7bba4",
+    "pair_gemini_h4_low_vs_qwen4_35b_nothink": "6c15a88c19a7108b4f21cf2f15efbf4cb8a55320aaa2aebbdbc418046a3197d1",
+    "pair_gemini_h4_low_vs_minimax_m3_run1": "37b1fc174858003f8953d3d8e37b170dfdb75e8d28cc2019673e64b36cd20162",
+    "pair_gemini_h4_low_vs_minimax_m3_run2": "85183bb236803fcc131c1280ce580194b6128640513568db76c2571ddf2c5c67",
+    "pair_qwen4_35b_think_vs_qwen4_35b_nothink": "97d56c05933740118d863aae685360a42bca59d489871cb6ce2ce776d1f79c6a",
+    "pair_qwen4_35b_think_vs_minimax_m3_run1": "81e04f3535355ff7fc808305b1b23761bf4cb36a0bb37ec077338d9959a1d91f",
+    "pair_qwen4_35b_think_vs_minimax_m3_run2": "a2e6fe45b69b84108dc6e283d2c584a7b0b5a687521edbb2c566f14e2a66e8cc",
+    "pair_qwen4_35b_nothink_vs_minimax_m3_run1": "9be75125d68b03f4da12e84c833be4fa2b9db871ede2f8bac6628f4b64f28b82",
+    "pair_qwen4_35b_nothink_vs_minimax_m3_run2": "88a72b096131ac91624b8bd87f849aba69ec1530781f449af613789853ea9e40",
+    "pair_minimax_m3_run1_vs_minimax_m3_run2": "0dc155aa030b6a8d0b87d5a08d53d92e9f221fbecfdf8a49f218d5f3e804b9ab"
+  },
+  "blueprint": "384ed7a88d42fe16a4089bee4d426c30915cec9a9eff66ac5aceadb545bb7492",
+  "compiler": "069a62ec46bdc0a4cd223bc09c25fe543ce7bfa1a97172caed18f5fefdda27ee",
+  "token_basis": "OpenCode session totals. Message sums separate. null = unavailable."
+}
