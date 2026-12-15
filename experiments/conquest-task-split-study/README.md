@@ -8,4 +8,6 @@ Sanitized study materials examining how a single static `gpt-6.3-astra` (medium)
 - **Submissions**: `submissions/<01..08>/bot.cpp` (plus `submissions/05_qwen4_35b_think/intermediate/` V1–V5)
 - **Sanitized execution & reasoning traces**: `cot_traces/` (local Qwen4-35B think/no-think & cloud MiniMax-M3 runs 1–2)
 
+The published Step 0 prompt uses the current project name. See the [original wording](https://github.com/chthollynotaserious-afk/summon/blob/e4d96bf492af53fc67e1ea400ed890a632c9b29a/experiments/conquest-task-split-study/prompts/step0_lead_blueprint.md) for exact reproduction.
+
 Run `python check.py` with Python 3 to verify `summary8.csv` arithmetic, `bot.cpp` SHA-256 checksums, and offline sanitization checks.

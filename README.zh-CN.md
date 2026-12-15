@@ -56,7 +56,7 @@ codex plugin add summon@summon-cli
 
 保留检出目录，插件会引用其绝对路径。新建 Codex 会话后即可使用。可先运行 `node src/background.cjs list` 查看本机任务索引，这一步不调用模型。
 
-- **CLI 路径**　Windows 默认查找 `~/.local/bin` 下的 Claude 和 AGY。其他路径可参考 [配置样例](config/local.example.json) 创建本地 `config/local.json`，建议使用绝对路径。Windows 如需另起 Codex，设置 `CODEX_CLI` 指向可执行文件。
+- **CLI 路径**　Windows 默认查找 `~/.local/bin` 下的 Claude 和 AGY。其他路径可参考 [配置样例](config/local.example.json) 创建本地 `config/local.json`，建议使用绝对路径。可用 `SUMMON_LOCAL_CONFIG` 指定其他本地 JSON 配置文件。Windows 如需另起 Codex，设置 `CODEX_CLI` 指向可执行文件。
 - **共享材料**　按任务选择文件和多张图片。安装 FFmpeg 和 FFprobe 后，可统一抽取最多 20 个视频位置，指定 `fps` 或时间点。可用 `FFMPEG` 和 `FFPROBE` 指定可执行文件路径。抽帧只能证明采样画面可用。原视频和音轨需分别授权，文件已送达也无法证明模型看懂或听懂。
 - **防重与恢复**　相同请求可查原单，近似或跨模型命中供 Lead 判断。可限制一层子任务的模型、档位、材料和次数。中断后先查原单，结果不明时不自动重派。
 - **数据与费用**　任务账本默认在 `~/.summon/rooms/room.sqlite`。结单清理临时正文和材料副本，保留结论、依据和指纹。获准内容会交给所选服务商，服务商可能另存记录。独立工作树不能提供系统级隔离。本地停止也无法保证远端停止计费。

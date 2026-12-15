@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-process.env.SIGNALBOX_LOCAL_CONFIG=path.join(__dirname,'empty.json');
+process.env.SUMMON_LOCAL_CONFIG=path.join(__dirname,'empty.json');
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'once-check-'));
 const db=require('../src/room.cjs');
 const files=['a.png','b.png'].map(n=>({file:path.resolve(n)}));

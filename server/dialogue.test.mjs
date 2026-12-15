@@ -18,7 +18,7 @@ async function host(provider,clients){
   const launch=provider?[path.join(base,'server/peer.mjs'),provider]:[process.env.MCP_ENTRY||path.join(base,'server/index.mjs')];
   await client.connect(new StdioClientTransport({command:process.execPath,
     args:['--require',path.resolve('tests/mock.cjs'),...launch],
-    env:{SUMMON_ROOM_HOME:root,SIGNALBOX_LOCAL_CONFIG:path.join(root,'none')}}));
+    env:{SUMMON_ROOM_HOME:root,SUMMON_LOCAL_CONFIG:path.join(root,'none')}}));
   if(provider)assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['summon_contact','summon_read']);
   const invoke=(name,args)=>client.callTool({name,arguments:args});
   const contact=async(args,name=provider?'summon_contact':'dialogue')=>{

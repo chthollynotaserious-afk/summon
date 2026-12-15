@@ -10,7 +10,7 @@ const bg=require(path.join(base,'src/background.cjs'));
 const db=require(path.join(base,'src/room.cjs'));
 const work=require(path.join(base,'src/work.cjs'));
 const env={...process.env,NODE_OPTIONS:'',HOME:root,USERPROFILE:root,TEMP:root,TMP:root,
-  SIGNALBOX_LOCAL_CONFIG:path.join(__dirname,'empty.json'),CODEX_HOME:root,CODEX_CLI:at('unavailable'),
+  SUMMON_LOCAL_CONFIG:path.join(__dirname,'empty.json'),CODEX_HOME:root,CODEX_CLI:at('unavailable'),
   OPENAI_API_KEY:'fixture-for-removal-only'};
 const auth={authorized:true};
 const cli=(action,q)=>{

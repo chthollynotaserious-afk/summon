@@ -17,7 +17,7 @@ async function connect(extra={}){
   const client=new Client({name:'fixture',version:'1'});
   await client.connect(new StdioClientTransport({command:process.execPath,
     args:['--require',path.resolve('tests/mock.cjs'),process.env.MCP_ENTRY||path.join(base,'server/index.mjs')],
-    env:{SUMMON_ROOM_HOME:root,TRACE_TEST:trace,SUMMON_SESSIONS:root,SIGNALBOX_LOCAL_CONFIG:path.join(root,'none'),...extra}}));
+    env:{SUMMON_ROOM_HOME:root,TRACE_TEST:trace,SUMMON_SESSIONS:root,SUMMON_LOCAL_CONFIG:path.join(root,'none'),...extra}}));
   return {close:()=>client.close(),call:async(name,args)=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text)};
 }
 test('MCP replay after restart, conflict, no temporary body, invalidate',async()=>{
@@ -136,7 +136,7 @@ test('CLI and MCP share scoped reuse, read-only lookup and disposable file finge
   const cli=(input,cmd=['summon.cjs'])=>JSON.parse(execFileSync(process.execPath,[
     '--require',path.resolve('tests/mock.cjs'),path.join(base,'src',cmd[0]),...cmd.slice(1)
   ],{input:JSON.stringify(input),encoding:'utf8',windowsHide:true,
-    env:{...process.env,SUMMON_ROOM_HOME:root,TRACE_TEST:trace,SIGNALBOX_LOCAL_CONFIG:path.join(root,'none')}}));
+    env:{...process.env,SUMMON_ROOM_HOME:root,TRACE_TEST:trace,SUMMON_LOCAL_CONFIG:path.join(root,'none')}}));
   try{
     assert.equal((await m.call('spawn',{...req,lookup_only:true})).state,'miss');
     const original=cli(req);
