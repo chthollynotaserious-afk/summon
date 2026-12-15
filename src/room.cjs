@@ -238,7 +238,7 @@ function grant(q,background=false,lookup=false){
   check(q.authorized===true&&(['claude','agy'].includes(q.target)||background&&q.target==='codex')&&typeof q.id==='string'&&/^[\w-]{1,80}$/.test(q.id));
   const ops=q.ops||[];
   check(typeof q.prompt==='string'&&q.prompt.length<=120000&&new Set(ops).size===ops.length);
-  check(Array.isArray(ops)&&ops.every(n=>generation.tools.includes(n))&&(!ops.length||generation.toolsAllowed(q)),'room tools unavailable');
+  check(Array.isArray(ops)&&ops.every(n=>generation.tools.includes(n))&&(!ops.length||generation.toolsAllowed(q)));
   check([q.model,q.effort,q.prompt].every(s=>typeof s==='string'&&s.trim()&&!s.startsWith('-'))&&['raw','creative','engineering'].includes(q.mode));
   check(lookup||q.target!=='claude'||q.credits_off_confirmed===true,'confirm credits first');
   return access(q,(r,get,put,log)=>{

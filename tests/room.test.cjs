@@ -4,8 +4,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'test-rooms-'));
 const db=require('../src/room.cjs');
 const {tx}=require('../src/store.cjs');
-// A build whose generation module ships a tool bridge tests its tools itself.
-const withTools=require('../src/generation.cjs').bridge?'this build offers room tools':false;
+// A build that ships its own generation module sets SUMMON_TOOL_BUILD=1 and tests its tools itself.
+const withTools=process.env.SUMMON_TOOL_BUILD==='1'&&'this build ships its own generation module';
 require('./mock.cjs');
 const {shared,relay}=require('../src/summon.cjs');
 const file=n=>path.join(__dirname,'..',n);
@@ -26,9 +26,9 @@ test('pinned bytes, revocation and scope',()=>{
   assert.throws(()=>db.claim({...token,ticket:'bad'}));
   db.claim(token);
   assert.throws(()=>db.claim(token));
-  assert.throws(()=>db.operation(token,'version'));
+  assert.throws(()=>db.operation(token,'legacy_tool'));
   db.revoke(s);
-  assert.throws(()=>db.operation(token,'simulate_one'));
+  assert.throws(()=>db.operation(token,'legacy_tool'));
   assert.throws(()=>db.read({...s,name}));
 });
 test('Claude two image stream, selective feedback and no tools',async()=>{
@@ -47,25 +47,26 @@ test('single grant cancellation',()=>{
   const t=db.grant({...s,...q,id:'locked'});
   db.cancel(t);
   assert.throws(()=>db.claim(t));
-  assert.throws(()=>db.operation(t,'simulate_one'));
+  assert.throws(()=>db.operation(t,'legacy_tool'));
 });
 test('without room tools, tool grants and older tool tickets are refused before claim',{skip:withTools},()=>{
   const s=publish();
-  for(const ops of [['simulate_one'],['version'],['generate_one']])
-    assert.throws(()=>db.grant({...s,...q,id:'tool-grant',ops}),/room tools unavailable/);
+  assert.equal(require('../src/generation.cjs').bridge,null);
+  for(const ops of [['legacy_tool'],['another_tool','legacy_tool']])
+    assert.throws(()=>db.grant({...s,...q,id:'tool-grant',ops}));
   assert.throws(()=>db.grant({...s,...q,id:'simulated',simulation:{count:1,model:'mock',prompt:'test'}}),/simulation unavailable/);
   const t=db.grant({...s,...q,id:'legacy-tools'});
   // Rewrite the stored job as an earlier build would have saved it.
-  tx((get,put)=>{const j=get('job:'+t.id);j.ops=['version','simulate_one'];put('job:'+t.id,j);});
+  tx((get,put)=>{const j=get('job:'+t.id);j.ops=['legacy_tool'];put('job:'+t.id,j);});
   assert.throws(()=>db.claim(t),/room tools unavailable/);
   assert.equal(db.roomStatus(t),null);
-  for(const name of ['version','simulate_one'])assert.throws(()=>db.operation(t,name));
+  assert.throws(()=>db.operation(t,'legacy_tool'));
   assert.equal(db.cancel(t).previous,'ready');
   assert.throws(()=>db.claim(t));
-  assert.ok(!db.inspect(s).events.some(e=>e.type==='claimed'||e.type==='simulate_one'));
+  assert.ok(!db.inspect(s).events.some(e=>e.type==='claimed'));
   assert.ok(!fs.existsSync(file('src/bridge.cjs')));
   const media=require('../src/media.cjs'),cmd={settings:null,args:[],input:'{}'};
-  assert.throws(()=>media.prepare({target:'agy',revision:s.revision,share:{files:[],ops:['version'],token:t}},root,cmd,[]),/room tools unavailable/);
+  assert.throws(()=>media.prepare({target:'agy',revision:s.revision,share:{files:[],ops:['legacy_tool'],token:t}},root,cmd,[]),/room tools unavailable/);
 });
 const missingFFmpeg=!process.env.FFMPEG&&!fs.existsSync(file('runtime-paths.json'));
 test('frame timestamps and source binding',{skip:missingFFmpeg},()=>{

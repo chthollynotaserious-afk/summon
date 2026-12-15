@@ -10,12 +10,13 @@ const base=path.resolve(process.env.CANDIDATE||'.');
 const src=name=>require(path.join(base,'src',name+'.cjs'));
 const db=src('room'),bg=src('background'),gen=src('generation'),work=src('work');
 const {tx,hash}=src('store');
-// A build that ships paid generation covers these paths with its own tests.
-const paid=gen.bridge?'this build offers paid generation':false;
+// A build that ships its own generation module sets SUMMON_TOOL_BUILD=1 and tests it itself.
+const toolBuild=process.env.SUMMON_TOOL_BUILD==='1';
+const paid=toolBuild&&'this build ships its own generation module';
 const auth={authorized:true},neon='gemini-4-neon-medium';
-const plan={kind:'video',project:'412',node:'99',count:1,model:'fixture-video',prompt:'private-synthetic',
-  params:{duration:5,resolution:'720p',aspect_ratio:'16:9'},ceiling_credits:3,max_credits:4};
-const slot='pending-node:'+hash(JSON.stringify([plan.project,plan.node]));
+// Legacy records are opaque here: only their shape as this build reads it matters.
+const plan={opaque:'legacy-plan'};
+const slot=id=>'legacy-slot:'+id,approval=id=>'legacy-approval:'+id;
 const open=async()=>({...await bg.run('open',auth),...auth});
 const get=k=>tx(g=>g(k),true);
 
@@ -24,24 +25,23 @@ function legacy(s,id,stage){
   const operation_id=randomUUID(),ticket=randomUUID(),at=new Date().toISOString();
   tx((get,put)=>{
     const key='background:'+s.room,r=get(key);
-    const op={room:s.room,revision:s.revision,binding:r.binding,id,neon,effort:'medium',plan,
-      project:plan.project,node:plan.node,kind:plan.kind,model:plan.model,max_credits:4,ceiling_credits:3,
-      digest:hash(id),grant:'charge:'+hash('approval-'+id),state:'ready',operation_id,approved:at,expires:Date.now()+600000};
+    const op={room:s.room,revision:s.revision,binding:r.binding,id,effort:'medium',plan,
+      digest:hash(id),grant:approval(id),state:'ready',operation_id,approved:at,expires:Date.now()+600000};
     put(op.grant,operation_id);
-    const job={ticket,ops:['generate_one'],planHash:hash(id),work:r.binding,generation:operation_id,state:'queued',
+    const job={ticket,ops:['legacy_tool'],planHash:hash(id),work:r.binding,generation:operation_id,state:'queued',
       expires:Date.now()+900000,request:{aliases:[],context:[],room:s.room,revision:s.revision,id,target:'agy',
         model:neon,effort:'medium',prompt:'call approved tool once',mode:'raw',authorized:true,disposable:true}};
     r.events.push({at,type:'grant',id,target:'agy',model:neon,effort:'medium',aliases:[],feedback:[],
-      ops:['generate_one'],work:r.binding,signature:hash('sig-'+id)});
+      ops:['legacy_tool'],work:r.binding,signature:hash('sig-'+id)});
     work.begin(get,put,r.binding,id);
     if(stage!=='approved'){
       job.state='running';
       delete job.request.prompt;delete job.request.context;
-      r.events.push({at,id,type:'claimed'},{at,type:'single_handoff',id,operation_id});
-      put(slot,operation_id);
+      r.events.push({at,id,type:'claimed'});
+      put(slot(id),operation_id);
       delete op.plan;
       Object.assign(op,{state:'unconfirmed',issued:at});
-      if(stage==='completed')Object.assign(op,{state:'completed',task_id:'synth-9',count:1,result_ref_digest:hash('x'),updated:at});
+      if(stage==='completed')Object.assign(op,{state:'completed',task_id:'legacy-task',count:1,updated:at});
     }
     put('generation:'+s.room,op);
     put('job:'+id,job);
@@ -53,11 +53,11 @@ function legacy(s,id,stage){
 test('no approval, forged generation turn or provider call is accepted; ordinary Neon still works',{skip:paid},async()=>{
   const s=await open();
   for(const action of ['preview','approve'])
-    await assert.rejects(bg.run(action,{...s,id:'paid',neon,effort:'medium',plan}),/unavailable in this build/);
+    await assert.rejects(bg.run(action,{...s,id:'paid',model:neon,effort:'medium',plan}),/unavailable in this build/);
   await assert.rejects(bg.run('send',{...s,id:'forged',target:'agy',model:neon,effort:'medium',mode:'raw',
     prompt:'call approved tool once',generation:randomUUID()}),/unavailable in this build/);
   assert.throws(()=>gen.consume({...s,id:'forged',ticket:randomUUID()}),/unavailable in this build/);
-  assert.throws(()=>db.grant({...s,id:'tools',target:'agy',model:neon,effort:'medium',mode:'raw',prompt:'x',ops:['generate_one']},true));
+  assert.throws(()=>db.grant({...s,id:'tools',target:'agy',model:neon,effort:'medium',mode:'raw',prompt:'x',ops:['legacy_tool']},true));
   assert.equal(get('generation:'+s.room),null);
   const ordinary=db.grant({...s,id:'neon-ok',target:'agy',model:neon,effort:'medium',mode:'creative',prompt:'review'},true);
   assert.ok(ordinary.ticket);
@@ -65,7 +65,13 @@ test('no approval, forged generation turn or provider call is accepted; ordinary
   assert.deepEqual(claimed.ops,[]);
   db.finish(ordinary,{state:'returned',output:'fine'},true);
   await bg.run('close',{...s,adopted:['neon-ok'],conclusion:'ok'});
-  for(const f of ['updream.cjs','bridge.cjs'])assert.ok(!fs.existsSync(path.join(base,'src',f)));
+});
+
+test('this build ships no tool bridge or room tools',{skip:paid},()=>{
+  assert.equal(gen.bridge,null);
+  assert.deepEqual(gen.tools,[]);
+  assert.equal(gen.toolsAllowed({target:'agy',model:neon}),false);
+  assert.ok(!fs.existsSync(path.join(base,'src','bridge.cjs')),'no tool bridge');
 });
 
 test('an approved but unsent legacy turn cannot start and its approval can be revoked',{skip:paid},async()=>{
@@ -84,7 +90,7 @@ test('an approved but unsent legacy turn cannot start and its approval can be re
   await bg.run('close',{...s,conclusion:'nothing adopted'});
   const trace=await bg.run('trace',s);
   assert.equal(trace.generation.state,'revoked');
-  assert.ok(get('charge:'+hash('approval-old-approval')),'a spent approval id stays spent');
+  assert.ok(get(approval('old-approval')),'a spent approval id stays spent');
   assert.equal(get('job:'+token.id),null);
 });
 
@@ -104,7 +110,7 @@ test('a handed-off legacy request stays unconfirmed, keeps its slot and is never
   const late=await bg.run('revoke',{...s,operation_id});
   assert.ok(late.revoked_at);assert.equal(late.state,'unconfirmed');
   await bg.run('close',{...s,conclusion:'left unconfirmed'});
-  assert.equal(get(slot),operation_id,'the pending slot is not released');
+  assert.equal(get(slot('old-handoff')),operation_id,'the pending slot is not released');
   const trace=await bg.run('trace',s);
   assert.equal(trace.generation.state,'unconfirmed');
   assert.equal(trace.generation.operation_id,operation_id);
