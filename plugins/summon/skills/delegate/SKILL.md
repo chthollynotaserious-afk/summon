@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Use Summon for authorized background CLI consultation with Codex, Claude or AGY, shared frames, scoped feedback, reuse checks, takeover and local decisions. A single Neon generation requires separate explicit approval.
+description: Use Summon for authorized background CLI consultation with Codex, Claude or AGY, shared frames, scoped feedback, reuse checks, takeover and local decisions.
 ---
 
 Lead 先查可复用的成果，亲自承担实质工作、补缺和集成，独立核对原件并对最终交付负责。用户可随时改向、接管或交还。
@@ -37,4 +37,4 @@ Lead 先查可复用的成果，亲自承担实质工作、补缺和集成，独
 
 仅按有效授权使用指定订阅、模型和档位及最少材料。Codex 限 ChatGPT 登录，AGY 禁用额外积分。Claude 每个 Codex 主对话确认一次 Usage credits 和自动充值均关闭，同一主对话内派单、换模型、续聊和压缩后复用 `credits_off_confirmed=true`，不逐单复查。已知账号、计费路由或设置变化时失效，不带到新主对话。后台通话不授权执行命令、生成、写回或对外发布。
 
-单次 Updream 仅限用户另外明确授权的指定 Neon 单。必须先核对现有项目及节点、公开提示词、模型、参数、单产物和可信价格上界。缺少任一条件均不可 approve。只允许本地 Lead 预览、核准、撤销和查单，Neon 仅能调用绑定该单的零参数工具。提交前用 `revoke`，提交后只按原单 `refresh`，结果不明禁止重发。不得将正常讨论、模拟或模型的回信当成付费授权。
+本版本没有付费生成或房间工具，preview、approve、带 generation 或 ops 的派单都会被拒绝。旧版本遗留的生成记录只能 `revoke` 或在 status、trace 中查看，未确认完成的不能采纳，结果不明禁止重发。

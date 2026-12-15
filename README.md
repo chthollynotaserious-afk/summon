@@ -68,7 +68,7 @@ On Windows, Claude and AGY default to executables under `~/.local/bin`. For cust
 | Control | Restrict one level of child calls by model, effort, input scope and count. Inspect an interrupted task before retrying. Stopping the local CLI cannot guarantee remote cancellation. |
 | Local history | Closing a task removes temporary message bodies and input copies from the room ledger. Decisions, rationale and fingerprints remain in `~/.summon/rooms/room.sqlite` by default. |
 
-Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. Paid generation needs separate approval and has only mock coverage here.
+Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. This build has no paid generation or provider room tools. Requests for them are refused. Earlier generation records stay readable and revocable, and unconfirmed ones cannot be adopted.
 
 ## Terminal and tests
 

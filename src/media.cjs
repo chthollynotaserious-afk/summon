@@ -48,9 +48,12 @@ function prepare(q,cwd,cmd,staged){
     cmd.input=JSON.stringify({type:'user',message:{role:'user',content}})+'\n';
   }else{
     if(ops.length){
+      // Only a build whose generation module ships a tool bridge grants ops.
+      const bridge=require('./generation.cjs').bridge;
+      if(!bridge)throw Error('room tools unavailable');
       const dir=path.join(cwd,'.agents'),file=path.join(dir,'mcp_config.json');
       fs.mkdirSync(dir);
-      const server={command:process.execPath,args:[path.join(__dirname,'bridge.cjs')],
+      const server={command:process.execPath,args:[bridge],
         env:{SUMMON_BRIDGE_GRANT:JSON.stringify(token)},tools:Object.fromEntries(ops.map(n=>[n,{eager:true}]))};
       if(process.env.SUMMON_ROOM_HOME)server.env.SUMMON_ROOM_HOME=process.env.SUMMON_ROOM_HOME;
       fs.writeFileSync(file,JSON.stringify({mcpServers:{room:server}}),{flag:'wx',mode:0o600});

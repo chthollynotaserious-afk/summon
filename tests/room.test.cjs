@@ -3,12 +3,15 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'test-rooms-'));
 const db=require('../src/room.cjs');
-const {spawn}=require('node:child_process');
+const {tx}=require('../src/store.cjs');
+// A build whose generation module ships a tool bridge tests its tools itself.
+const withTools=require('../src/generation.cjs').bridge?'this build offers room tools':false;
 require('./mock.cjs');
 const {shared,relay}=require('../src/summon.cjs');
 const file=n=>path.join(__dirname,'..',n);
 const publish=()=>db.publish({authorized:true,files:['a.png','b.png'].map(n=>({file:file(n)}))});
-const q={target:'agy',authorized:true,mode:'creative',model:'gemini-4-neon-high',effort:'high',prompt:'check',ops:['simulate_one']};
+// Ordinary AGY Neon turns stay available. This build grants no room tools.
+const q={target:'agy',authorized:true,mode:'creative',model:'gemini-4-neon-high',effort:'high',prompt:'check'};
 test('blank after header fails',async()=>{
   const r=await relay({...q,prompt:'blank',model:'future/Model',effort:'tiny'});
   assert.equal(r.error,'empty_body');
@@ -19,7 +22,6 @@ test('pinned bytes, revocation and scope',()=>{
   assert.throws(()=>db.read({...s,name:'../a.png'}));
   assert.throws(()=>db.read({...s,name,revision:'stale'}));
   assert.throws(()=>db.grant({...s,...q,id:'x',ops:['shell']}));
-  assert.throws(()=>db.grant({...s,...q,id:'x',target:'claude',credits_off_confirmed:true}));
   const token=db.grant({...s,...q,id:'x'});
   assert.throws(()=>db.claim({...token,ticket:'bad'}));
   db.claim(token);
@@ -40,45 +42,30 @@ test('Claude two image stream, selective feedback and no tools',async()=>{
   assert.equal(db.inspect(s).events.at(-1).result.output,r.output);
   await assert.rejects(shared(t));
 });
-test('single grant cancellation and locked count',()=>{
+test('single grant cancellation',()=>{
   const s=publish();
-  const a={...s,...q,id:'locked',simulation:{count:2,model:'mock',prompt:'test'}};
-  assert.throws(()=>db.grant(a));
-  a.simulation.count=1;
-  const t=db.grant(a);
+  const t=db.grant({...s,...q,id:'locked'});
   db.cancel(t);
   assert.throws(()=>db.claim(t));
-  const b=db.grant({...a,id:'other'});
-  db.claim(b);
-  assert.equal(db.operation(b,'simulate_one').count,1);
-  db.cancel(b);
-  assert.throws(()=>db.operation(b,'simulate_one'));
-});
-test('cross process simulation race and restart',async()=>{
-  const s=publish(),t=db.grant({...s,...q,id:'race'});
-  db.claim(t);
-  const invoke=()=>new Promise((resolve,reject)=>{
-    const cmd="const db=require('./src/room.cjs');console.log(JSON.stringify(db.operation(JSON.parse(process.argv[1]),'simulate_one')))";
-    const p=spawn(process.execPath,['-e',cmd,JSON.stringify(t)],{cwd:file('.'),windowsHide:true});
-    let out='';p.stdout.on('data',x=>out+=x);p.stderr.pipe(process.stderr);
-    p.on('close',code=>code?reject(Error('child')):resolve(JSON.parse(out)));
-  });
-  const results=await Promise.all(Array.from({length:8},invoke));
-  results.push(await invoke());
-  assert.equal(new Set(results.map(x=>x.operation_id)).size,1);
-  assert.equal(results[0].submitted,false);
-  const calls=[['version',{}],['simulate_one',{count:2}],['simulate_one',{}]];
-  const child=require('node:child_process').spawnSync(process.execPath,[file('src/bridge.cjs')],{
-    encoding:'utf8',windowsHide:true,env:{...process.env,SUMMON_ROOM_HOME:root,SUMMON_BRIDGE_GRANT:JSON.stringify(t)},
-    input:calls.map(([name,args],id)=>JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:args}})).join('\n')+'\n'
-  });
-  assert.equal(child.status,0);
-  const [denied,oversized,same]=child.stdout.trim().split(/\r?\n/).map(JSON.parse);
-  assert.ok(denied.error&&oversized.error);
-  assert.equal(JSON.parse(same.result.content[0].text).operation_id,results[0].operation_id);
-  assert.equal(db.inspect(s).events.filter(e=>e.type==='simulate_one').length,1);
-  db.finish(t,{state:'unknown'});
   assert.throws(()=>db.operation(t,'simulate_one'));
+});
+test('without room tools, tool grants and older tool tickets are refused before claim',{skip:withTools},()=>{
+  const s=publish();
+  for(const ops of [['simulate_one'],['version'],['generate_one']])
+    assert.throws(()=>db.grant({...s,...q,id:'tool-grant',ops}),/room tools unavailable/);
+  assert.throws(()=>db.grant({...s,...q,id:'simulated',simulation:{count:1,model:'mock',prompt:'test'}}),/simulation unavailable/);
+  const t=db.grant({...s,...q,id:'legacy-tools'});
+  // Rewrite the stored job as an earlier build would have saved it.
+  tx((get,put)=>{const j=get('job:'+t.id);j.ops=['version','simulate_one'];put('job:'+t.id,j);});
+  assert.throws(()=>db.claim(t),/room tools unavailable/);
+  assert.equal(db.roomStatus(t),null);
+  for(const name of ['version','simulate_one'])assert.throws(()=>db.operation(t,name));
+  assert.equal(db.cancel(t).previous,'ready');
+  assert.throws(()=>db.claim(t));
+  assert.ok(!db.inspect(s).events.some(e=>e.type==='claimed'||e.type==='simulate_one'));
+  assert.ok(!fs.existsSync(file('src/bridge.cjs')));
+  const media=require('../src/media.cjs'),cmd={settings:null,args:[],input:'{}'};
+  assert.throws(()=>media.prepare({target:'agy',revision:s.revision,share:{files:[],ops:['version'],token:t}},root,cmd,[]),/room tools unavailable/);
 });
 const missingFFmpeg=!process.env.FFMPEG&&!fs.existsSync(file('runtime-paths.json'));
 test('frame timestamps and source binding',{skip:missingFFmpeg},()=>{

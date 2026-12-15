@@ -47,12 +47,6 @@
 - 回执分别标注附件传递、抽帧时间、工具读取线索及未验证的理解能力。供应方没有提供的模型、档位或用量不能推定。停止本地进程或清理本地记录都无法证明供应方已停止或删除。
 - 只走授权的订阅。Codex 要求 ChatGPT 登录，Claude 要求同一主对话确认 Usage credits 和自动充值均关闭并传 `credits_off_confirmed=true`，AGY 设置 `useG1Credits=false`。不开放终端、生成权限或默认转发。Claude、Codex 请求临时会话，AGY 只对本单目录与会话 ID 均吻合的记录尝试清理。
 
-## Neon 单次 Updream 授权
+## 付费生成
 
-日常后台对话无生成权。该功能会写入已有节点并可能消耗积分，本轮仅模拟提交。需要另外获得用户对具体请求的明确付费授权，核实授权账号、已有项目、已有节点、公开提示词、单产物模型、参数、可信价格上界及预算。不能确定费用上界或产物数量时停止。Updream CLI 0.2.0 缺少服务端硬限价参数，Summon 只核对本地已确认的上界。提示词会出现在 Updream 子进程参数中，禁止传入隐私信息。本版本不上传文件、不创建节点、不允许任意附加参数。
-
-1. Lead 用 `preview` 做本地预览。传 `authorized`、`room`、`revision`、未来的任务 `id`、Neon 模型名 `neon`、`effort`、`plan`。计划包含 `project` 和 `node`（十进制字符串）、`kind`、Updream 的 `model`、`prompt`、`count=1`、`params`、`ceiling_credits` 和 `max_credits`。视频 `video` 只允许 duration、resolution、aspect_ratio。图片 `image` 只允许 image_resolution、ratio。
-2. 用户核准后由 Lead 在本机 `approve`。在相同内容上增加 `approval`，包含全局唯一审批 `id`（8 至 100 位字母、数字、下划线或短横线）、预览的 `digest`、15 分钟以内的到期毫秒时间戳 `expires`。只有已取得付费授权并核实所有条件，才能确认 `authorize_charge`、`public_prompt`、`one_output_verified` 和 `ceiling_verified`。这些字段记录 Lead 的核实，不提供平台价格担保。每单至多一份授权。
-3. 向同一 `id` 和同一 Neon 模型档位执行普通 `send`，用 `mode=raw`，`generation` 指定刚返回的 `operation_id`，不带文件和反馈。仅能调用零参数的 `generate_one`。审批、授权与平台请求不由模型填写。账本先锁定该操作，CLI 使用该操作号作为幂等键。
-4. Lead 在本机用 `status` 查独立的 `generation` 字段。带 `room`、`revision`、`operation_id` 和授权执行 `revoke` 或 `refresh`。交给 CLI 前可撤销，之后撤销仅留痕和阻止后续采纳，无法远程取消。查单仅执行只读的 `task get`。回执缺任务号时，只能在人工找到候选任务后附 `reconcile=true` 和 `verify_task_id`，查询返回的幂等键必须完全一致，否则继续待核。禁止因超时、失败或重启自动补发。
-5. 成功回执须包含一个结果地址，本地保存地址指纹。只有本地确认 `completed` 且未撤权，才允许将该轮加入 `adopted`。内容质量仍需 Lead 核验。结单后用 `trace` 查询，必要时仍能按原编号只读查单。
+本版本不提供付费生成、生成审批或模型可调用的房间工具。`preview`、`approve`、带 `generation` 的 `send` 和带 `ops` 的派单都会被拒绝，普通 AGY 对话（含 Neon 模型）不受影响。旧版本留下的生成记录仍可在 `status` 和 `trace` 的 `generation` 字段查看。带 `room`、`revision`、`operation_id` 和授权可执行 `revoke`：尚未交出的授权随即作废，已交出的记录只留撤销痕迹，无法远程取消。`refresh` 只返回本地记录并标注 `refresh: unavailable`，不联系供应方，不关联任务号。未确认完成的记录不能采纳或引用，也不释放已占用的名额。

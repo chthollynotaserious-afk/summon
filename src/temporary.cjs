@@ -7,6 +7,8 @@ function clean(dir){
   if(path.dirname(dir)!==root()||!pattern.test(path.basename(dir))||
     !fs.lstatSync(root()).isDirectory()||!fs.lstatSync(dir).isDirectory())throw Error('unexpected temporary path');
   const errors=[];
+  // Remove only a tool bridge config written by this build's own media.cjs,
+  // including one left behind by a build that offered room tools.
   const agentDir=path.join(dir,'.agents');
   try{
     if(fs.lstatSync(agentDir).isDirectory()){

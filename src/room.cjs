@@ -5,7 +5,9 @@ const {hash,check,tx}=require('./store.cjs');
 const work=require('./work.cjs');
 const candidates=require('./candidates.cjs');
 const scope=require('./scope.cjs');
-const names=['version','models','video_help','simulate_one'];
+// Room tools, simulation and paid generation are build-specific and live only
+// in this fixed sibling module. Its public form offers none of them.
+const generation=require('./generation.cjs');
 const sourceText=new Set(['.txt','.md','.py','.js','.mjs','.cjs','.ts','.tsx','.jsx','.css','.go','.rs','.java','.c','.cpp','.h','.diff','.patch']);
 // MCP text requests share the same transaction and ID namespace as room grants.
 // A crash leaves an unresolved reservation. Never infer that a retry is safe.
@@ -236,7 +238,7 @@ function grant(q,background=false,lookup=false){
   check(q.authorized===true&&(['claude','agy'].includes(q.target)||background&&q.target==='codex')&&typeof q.id==='string'&&/^[\w-]{1,80}$/.test(q.id));
   const ops=q.ops||[];
   check(typeof q.prompt==='string'&&q.prompt.length<=120000&&new Set(ops).size===ops.length);
-  check(Array.isArray(ops)&&ops.every(n=>names.includes(n))&&(!ops.length||q.target==='agy'&&/^gemini-4-neon-/.test(q.model)));
+  check(Array.isArray(ops)&&ops.every(n=>generation.tools.includes(n))&&(!ops.length||generation.toolsAllowed(q)),'room tools unavailable');
   check([q.model,q.effort,q.prompt].every(s=>typeof s==='string'&&s.trim()&&!s.startsWith('-'))&&['raw','creative','engineering'].includes(q.mode));
   check(lookup||q.target!=='claude'||q.credits_off_confirmed===true,'confirm credits first');
   return access(q,(r,get,put,log)=>{
@@ -259,17 +261,12 @@ function grant(q,background=false,lookup=false){
     const context=feedback.map(id=>{
       const e=r.events.find(x=>x.id===id&&(x.type==='note'||x.type==='receipt'&&x.result.state==='returned'));
       check(e&&!stale.has(id),'feedback unavailable');
-      if(background&&get('job:'+id)?.generation)check(require('./generation.cjs').completed(get,q.room,id),'generation not verified');
+      if(background&&get('job:'+id)?.generation)check(generation.completed(get,q.room,id),'generation not verified');
       return {id,target:e.target,text:e.text||e.result.output};
     });
     check(JSON.stringify(context).length<=64000);
     const ticket=randomUUID();
-    const plan=q.simulation;
-    if(plan!==undefined){
-      check(ops.includes('simulate_one')&&plan.count===1&&typeof plan.model==='string'&&/^[a-zA-Z0-9_.-]{1,100}$/.test(plan.model)&&
-        typeof plan.prompt==='string'&&plan.prompt.trim()&&plan.prompt.length<=8000&&
-        Object.keys(plan).every(k=>['count','model','prompt'].includes(k)),'invalid simulation');
-    }
+    const plan=generation.simulation(q,ops);
     const planHash=hash(JSON.stringify([q.revision,plan?.model||'mock',plan?.prompt||q.prompt,1,...(background&&q.generation?[q.generation]:[])]));
     const {room,revision,id,target,model,effort,prompt,mode,credits_off_confirmed}=q;
     const ref=background?r.binding:work.bind(get,q);
@@ -296,10 +293,8 @@ function grant(q,background=false,lookup=false){
       const note=scope.validate(q,r,get,aliases,feedback,stale);
       if(note)context.push(note);
       check(JSON.stringify(context).length<=64000,'context too long');
-      if(q.generation){
-        require('./generation.cjs').bind(get,q,r);
-        tools=['generate_one'];
-      }else{
+      if(q.generation)tools=generation.bind(get,q,r);
+      else{
         hint=candidates.prepare(q,ref,aliases,feedback);
         const review=candidates.review(get,q,r,hint,staleIds,lookup);
         if(review)return review;
@@ -374,7 +369,10 @@ function roomActive(q,background=false){
 }
 function claim(q,background=false){return job(q,(j,r,get,log,put)=>{
   check(!staleIds(r,get).has(q.id)&&!r.closed&&!j.cancelled&&j.state===(background?'queued':'ready')&&j.expires>Date.now(),'spent, expired or revoked');
-  if(j.generation)require('./generation.cjs').bind(get,{...j.request,generation:j.generation},r);
+  // A ticket from another build may name tools this build lacks. Refuse before
+  // the job is marked running, so it stays cancellable and nothing is consumed.
+  check(j.generation||j.ops.every(n=>generation.tools.includes(n)),'room tools unavailable');
+  if(j.generation)generation.bind(get,{...j.request,generation:j.generation},r);
   const files=get('files:'+q.room).filter(f=>!j.request.aliases||j.request.aliases.includes(f.name));
   check(files.every(f=>hash(Buffer.from(f.data,'base64'))===f.sha256));
   j.state='running';
@@ -392,7 +390,7 @@ function finish(q,result,background=false,unclaimed=false){return job(q,(j,r,get
   check(unclaimed?background&&j.state==='queued'&&result.local==='not_started':j.state==='running');
   j.state='finished';
   work.end(get,put,j.work,q.id,result.state,result.local);
-  if(j.generation&&get('generation:'+q.room)?.state==='ready')require('./generation.cjs').revoke(get,put,q.room,q.id);
+  if(j.generation&&get('generation:'+q.room)?.state==='ready')generation.revoke(get,put,q.room,q.id);
   if(r.closed||j.cancelled||staleIds(r,get).has(q.id))result={...result,state:'stale',...(background?{output:undefined}:{})};
   if(background){
     delete j.request.prompt;
@@ -403,20 +401,7 @@ function finish(q,result,background=false,unclaimed=false){return job(q,(j,r,get
 },background)}
 function operation(q,name){return job(q,(j,r,get,log,put)=>{
   check(!r.closed&&!j.cancelled&&!staleIds(r,get).has(q.id)&&j.state==='running'&&j.expires>Date.now()&&j.ops.includes(name),'denied');
-  if(name==='simulate_one'){
-    const key='simulation:'+q.room;
-    const old=get(key);
-    if(old){
-      check(old.planHash===j.planHash,'room allowance already used');
-      return old;
-    }
-    const receipt={planHash:j.planHash,simulated:true,submitted:false,count:1,id:q.id,revision:q.revision,operation_id:randomUUID()};
-    put(key,receipt);
-    log({type:name,receipt});
-    return receipt;
-  }
-  log({type:'cli_requested',id:q.id,name});
-  return null;
+  return generation.operation(name,q,j,get,put,log);
 })}
 async function once(q,signal){
   check(q.authorized===true&&!q.retain&&!q.checkpoint&&!q.share&&!q.cache_result&&!q.ops?.length,'temporary jobs cannot resume or operate');
