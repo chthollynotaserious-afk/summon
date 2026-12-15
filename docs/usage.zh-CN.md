@@ -1,3 +1,7 @@
+# Summon 后台 CLI 手册
+
+在仓库根目录运行 `node src/background.cjs <动作>`。
+
 ## Lead 的工作方式
 
 除 `list` 外，每次从标准输入传一个 UTF-8 JSON 对象。先核对已有成果和有效授权。新通话先 `open`，后续动作均带返回的 `room` 和 `revision`。只在当前任务确有权限时传 `authorized=true`。

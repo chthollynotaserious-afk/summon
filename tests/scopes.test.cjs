@@ -4,7 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 // Windows runners may expose an 8.3 alias. Use a canonical temp root for the fixture and its drafts.
 if(process.platform==='win32')process.env.TEMP=process.env.TMP=fs.realpathSync.native(os.tmpdir());
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-08-'));
-const base=path.resolve(process.env.CANDIDATE||'.');
+const base=path.resolve(process.env.CANDIDATE||path.join(__dirname,'..'));
 const src=name=>require(path.join(base,'src',name+'.cjs'));
 const db=src('room'),bg=src('background');
 const auth={authorized:true};

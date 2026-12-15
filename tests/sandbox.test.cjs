@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 // Windows runners may expose an 8.3 alias. Use a canonical temp root for the fixture and its drafts.
 if(process.platform==='win32')process.env.TEMP=process.env.TMP=fs.realpathSync.native(os.tmpdir());
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'summon-workspace-test-'));
-const source=path.join(home,'repo'),baseDir=path.resolve(process.env.CANDIDATE||'.');
+const source=path.join(home,'repo'),baseDir=path.resolve(process.env.CANDIDATE||path.join(__dirname,'..'));
 process.env.SUMMON_ROOM_HOME=path.join(home,'ledger');
 process.env.CODEX_HOME=path.join(home,'codex');
 const trees=path.join(process.env.CODEX_HOME,'worktrees');

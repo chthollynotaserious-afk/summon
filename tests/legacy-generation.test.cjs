@@ -6,7 +6,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-legacy-'));
 process.env.SUMMON_LOCAL_CONFIG=path.join(__dirname,'empty.json');
-const base=path.resolve(process.env.CANDIDATE||'.');
+const base=path.resolve(process.env.CANDIDATE||path.join(__dirname,'..'));
 const src=name=>require(path.join(base,'src',name+'.cjs'));
 const db=src('room'),bg=src('background'),gen=src('generation'),work=src('work');
 const {tx,hash}=src('store');

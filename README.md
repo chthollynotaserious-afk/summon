@@ -43,10 +43,10 @@ Calls run through local CLIs. No other IDE window needs to open. The lead can fi
 
 ## Install the Codex plugin
 
-Use Node.js 22.13+, npm and a signed-in CLI for each provider you plan to call. To try the RC branch, run
+Use Node.js 22.13+, npm and a signed-in CLI for each provider you plan to call. Then run
 
 ~~~sh
-git clone --branch release/summon-090-rc1 https://github.com/chthollynotaserious-afk/summon.git
+git clone https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 npm ci --prefix server --ignore-scripts
 npm run plugin:prepare
@@ -56,7 +56,7 @@ codex plugin add summon@summon-cli
 
 Keep the checkout in place. The generated plugin points to absolute paths. Start a new Codex session. To inspect the local task index without calling a model, run `node src/background.cjs list`.
 
-On Windows, Claude and AGY default to executables under `~/.local/bin`. For custom paths, copy [the example](config/local.example.json) to `config/local.json` and use absolute paths. Use `SUMMON_LOCAL_CONFIG` to point to a different local JSON file. Set `CODEX_CLI` to the executable if you want to dispatch a separate Codex worker on Windows.
+On Windows, Claude and AGY default to executables under `~/.local/bin`. For custom paths, copy [the example](config/local.example.json) to `config/local.json` and use absolute paths (a leading `~/` is expanded). Use `SUMMON_LOCAL_CONFIG` to point to a different local JSON file. Set `CODEX_CLI` to the executable if you want to dispatch a separate Codex worker on Windows.
 
 ## What travels with a task
 
@@ -68,14 +68,14 @@ On Windows, Claude and AGY default to executables under `~/.local/bin`. For cust
 | Control | Restrict one level of child calls by model, effort, input scope and count. Inspect an interrupted task before retrying. Stopping the local CLI cannot guarantee remote cancellation. |
 | Local history | Closing a task removes temporary message bodies and input copies from the room ledger. Decisions, rationale and fingerprints remain in `~/.summon/rooms/room.sqlite` by default. |
 
-Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. This build has no paid generation or provider room tools.
+Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. This build has no paid generation.
 
 ## Terminal and tests
 
 Use `node src/background.cjs <action>` with one UTF-8 JSON object on stdin except for `list`. The original text relay (`node src/summon.cjs`) and MCP tools remain available.
 
-**Upgrading a ledger from an earlier build.** Open tasks keep working, and ordinary turns, including AGY Neon models, are unaffected. Generation approvals, generation turns and tool tickets left by an earlier build are refused before they start. `status` and `trace` still show them. `revoke` with `room`, `revision` and `operation_id` cancels an approval that was never handed off. A record that was handed off stays unconfirmed: it cannot be adopted or cited, and `refresh` reports `unavailable` without contacting a provider. Restart running MCP hosts to load the new code.
+**Upgrading from an earlier build.** Open tasks keep working. Generation records left by an earlier build are read-only in `status` and `trace` and can only be revoked; see the [CLI reference](docs/usage.zh-CN.md). Restart running MCP hosts to load new code.
 
-Run `npm test` and `npm test --prefix server` for offline tests with mock providers. Set `FFMPEG` or supply a local runtime path configuration to include the video tests.
+Run `npm test` and `npm test --prefix server` for offline tests with mock providers. To include the video tests, set `FFMPEG` and `FFPROBE`, or create a gitignored `runtime-paths.json` in the repository root, such as `{"ffmpeg":"C:/tools/ffmpeg.exe","ffprobe":"C:/tools/ffprobe.exe"}`. Relative paths resolve from the repository root.
 
-[Communication protocol](PROTOCOL.md) · [Delegation and handoff studies](experiments/relay-studies/) · [Earlier benchmarks](experiments/K17-K18/) · [MIT](LICENSE)
+[Communication protocol (中文)](PROTOCOL.md) · [Delegation and handoff studies](experiments/relay-studies/) · [Task-split study](experiments/conquest-task-split-study/) · [Earlier benchmarks](experiments/K17-K18/) · [MIT](LICENSE)

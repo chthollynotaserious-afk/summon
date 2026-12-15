@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
-const base=path.resolve(process.env.CANDIDATE||'.');
+const base=path.resolve(process.env.CANDIDATE||path.join(import.meta.dirname,'..'));
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-replay-'));
 const db=createRequire(import.meta.url)(path.join(base,'src/room.cjs'));
 const trace=path.join(root,'trace');
@@ -52,7 +52,7 @@ test('MCP replay after restart, conflict, no temporary body, invalidate',async()
   }finally{await other.close()}
 });
 test('room reuse, previously granted feedback, late receipt and unrelated work',()=>{
-  const s=db.publish({authorized:true,files:[{file:'a.png'}]});
+  const s=db.publish({authorized:true,files:[{file:'tests/fixtures/a.png'}]});
   const grant=(id,feedback=[])=>db.grant({...s,...q,id,feedback});
   const ok={state:'returned',output:'verified example'};
   const a=grant('source');db.claim(a);db.finish(a,ok);
@@ -60,12 +60,12 @@ test('room reuse, previously granted feedback, late receipt and unrelated work',
   const evidence=db.grant({...q,...s,id:'from-feedback',include:[],feedback:['source']});
   db.claim(evidence);db.finish(evidence,ok);
   const reuse=file=>db.reuse({...evidence,authorized:true,current:{'asset0.png':file}});
-  assert.deepEqual(reuse('a.png').existing,ok);
-  assert.deepEqual(reuse('b.png'),{state:'baseline_mismatch',unverified:['asset0.png']});
+  assert.deepEqual(reuse('tests/fixtures/a.png').existing,ok);
+  assert.deepEqual(reuse('tests/fixtures/b.png'),{state:'baseline_mismatch',unverified:['asset0.png']});
   const c=grant('waiting',['source']);
   const d=grant('independent');db.claim(d);db.finish(d,ok);
   db.cancel(a);
-  assert.deepEqual(reuse('a.png'),{state:'stale'});
+  assert.deepEqual(reuse('tests/fixtures/a.png'),{state:'stale'});
   assert.equal(db.finish(b,ok).state,'stale');
   assert.throws(()=>db.claim(c));
   assert.throws(()=>grant('bad',['source']),/feedback unavailable/);
@@ -82,7 +82,7 @@ test('two MCP hosts: takeover stops a real local process and freezes only the na
   const id='chapter', work={id,epoch:0};
   const ctl=(action,expected)=>user.call('work_control',{action,id,expected,authorized:true});
   try{
-    const s=db.publish({authorized:true,files:[{file:'a.png'}]});
+    const s=db.publish({authorized:true,files:[{file:'tests/fixtures/a.png'}]});
     const ticket=db.grant({...q,...s,work,id:'scheduled'});
     assert.deepEqual(db.grant({...q,...s,work,id:'mistyped-retry'}),{state:'duplicate',id:'scheduled',previous:'ready'});
     const media=db.grant({...q,...s,work,id:'media',prompt:'inspect a different feature'});
@@ -143,11 +143,11 @@ test('CLI and MCP share scoped reuse, read-only lookup and disposable file finge
     assert.equal(original.state,'returned');
     assert.deepEqual((await m.call('spawn',{...req,id:'cli-2'})).existing,original);
     assert.deepEqual(cli({...req,lookup_only:true}).existing,original);
-    const once={...q,id:'once-cli',files:[{file:'a.png'}]};
+    const once={...q,id:'once-cli',files:[{file:'tests/fixtures/a.png'}]};
     const command=['room.cjs','once'];
     assert.equal(cli(once,command).state,'returned');
     assert.deepEqual(cli(once,command),{state:'duplicate',previous:'returned'});
-    assert.equal(cli({...once,files:[{file:'b.png'}]},command).state,'conflict');
+    assert.equal(cli({...once,files:[{file:'tests/fixtures/b.png'}]},command).state,'conflict');
     assert.equal(lines()-initial,2);
   }finally{await m.close()}
 });

@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
-const base=path.resolve(process.env.CANDIDATE||'.');
+const base=path.resolve(process.env.CANDIDATE||path.join(import.meta.dirname,'..'));
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-chat-'));
 const require=createRequire(import.meta.url);
 const db=require(path.join(base,'src/room.cjs'));
@@ -36,7 +36,7 @@ test('Two opt-in stdio peers: bounded reads, private replies, acknowledgements, 
     const auth={authorized:true}, connect={...auth,action:'connect',minutes:5};
     assert.equal((await l.contact({action:'online'})).peers.length,0);
     const ca=await a.contact({...connect,label:'A'}),cb=await b.contact({...connect,label:'B'});
-    const {room,revision}=db.publish({...auth,files:['a.png','b.png'].map(file=>({file}))});
+    const {room,revision}=db.publish({...auth,files:['a.png','b.png'].map(n=>({file:'tests/fixtures/'+n}))});
     const scope={room,revision};
     const lead=q=>l.contact({...scope,...q});
     const invite={...auth,action:'invite',include:['asset0.png']};
@@ -44,7 +44,7 @@ test('Two opt-in stdio peers: bounded reads, private replies, acknowledgements, 
     await lead({...invite,peer:cb.id,direct:true});
     const get=async(h,name)=>(await h.invoke('summon_read',{name}));
     assert.equal((await get(a,'asset1.png')).isError,true);
-    for(const peer of [a,b])assert.equal((await get(peer,'asset0.png')).content[0].data,fs.readFileSync('a.png','base64'));
+    for(const peer of [a,b])assert.equal((await get(peer,'asset0.png')).content[0].data,fs.readFileSync('tests/fixtures/a.png','base64'));
     assert.equal(db.inspect(scope).events.filter(e=>e.type==='peer_fetch').length,2);
     const send={...auth,action:'send',to:ca.id,id:'q',text:'fixture'};
     await assert.rejects(b.contact(send));

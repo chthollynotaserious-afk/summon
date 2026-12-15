@@ -3,7 +3,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 process.env.SUMMON_LOCAL_CONFIG=path.join(__dirname,'empty.json');
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'once-check-'));
 const db=require('../src/room.cjs');
-const files=['a.png','b.png'].map(n=>({file:path.resolve(n)}));
+const files=['a.png','b.png'].map(n=>({file:path.join(__dirname,'fixtures',n)}));
 const q={authorized:true,target:'agy',mode:'creative',model:'fixture',effort:'low',prompt:'hello'};
 let runs=0,cleaned=0,cwd;
 const id=require('node:crypto').randomUUID();
@@ -63,7 +63,7 @@ test('cleanup reports unexpected files without deleting them',()=>{
 test.after(()=>{fs.rmSync(path.join(root,'room.sqlite'),{force:true});fs.rmdirSync(root)});
 test('next launch removes stale owned artifacts only after owner exit',()=>{
   const temp=require('../src/temporary.cjs');
-  const child=require('node:child_process').spawnSync(process.execPath,['-e',"process.stdout.write(require('./src/temporary.cjs').create())"],{encoding:'utf8'});
+  const child=require('node:child_process').spawnSync(process.execPath,['-e',"process.stdout.write(require('./src/temporary.cjs').create())"],{encoding:'utf8',cwd:path.join(__dirname,'..')});
   assert.equal(child.status,0);
   const dir=child.stdout;
   fs.writeFileSync(path.join(dir,'asset0.wav'),'fixture');

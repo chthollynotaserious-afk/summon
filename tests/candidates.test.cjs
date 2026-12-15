@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const base=path.resolve(process.env.CANDIDATE||'.');
+const base=path.resolve(process.env.CANDIDATE||path.join(__dirname,'..'));
 const tmp=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-hints-'));
 const db=require(path.join(base,'src/room.cjs')),bg=require(path.join(base,'src/background.cjs'));
 const auth={authorized:true};
@@ -37,7 +37,7 @@ test('same work, snapshot and feedback only; review a paraphrase before any disp
   assert.equal(found.candidate.previous,'adopted');
   assert.equal(found.candidate.room,one.room);
   assert.equal((await bg.run('find',{...next,...await open()})).state,'miss');
-  const other=await open(one.work,[{file:path.join(__dirname,'../a.png')}]);
+  const other=await open(one.work,[{file:path.join(__dirname,'fixtures','a.png')}]);
   assert.equal((await bg.run('find',{...next,...other})).state,'miss');
   const bytes=fs.readFileSync(path.join(tmp,'room.sqlite'));
   for(const text of [A,B,'private original'])assert.ok(!bytes.includes(text));

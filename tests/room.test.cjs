@@ -8,7 +8,7 @@ const {tx}=require('../src/store.cjs');
 const withTools=process.env.SUMMON_TOOL_BUILD==='1'&&'this build ships its own generation module';
 require('./mock.cjs');
 const {shared,relay}=require('../src/summon.cjs');
-const file=n=>path.join(__dirname,'..',n);
+const file=n=>path.join(__dirname,'fixtures',n);
 const publish=()=>db.publish({authorized:true,files:['a.png','b.png'].map(n=>({file:file(n)}))});
 // Ordinary AGY Neon turns stay available. This build grants no room tools.
 const q={target:'agy',authorized:true,mode:'creative',model:'gemini-4-neon-high',effort:'high',prompt:'check'};
@@ -64,11 +64,11 @@ test('without room tools, tool grants and older tool tickets are refused before 
   assert.equal(db.cancel(t).previous,'ready');
   assert.throws(()=>db.claim(t));
   assert.ok(!db.inspect(s).events.some(e=>e.type==='claimed'));
-  assert.ok(!fs.existsSync(file('src/bridge.cjs')));
+  assert.ok(!fs.existsSync(path.join(__dirname,'..','src','bridge.cjs')));
   const media=require('../src/media.cjs'),cmd={settings:null,args:[],input:'{}'};
   assert.throws(()=>media.prepare({target:'agy',revision:s.revision,share:{files:[],ops:['legacy_tool'],token:t}},root,cmd,[]),/room tools unavailable/);
 });
-const missingFFmpeg=!process.env.FFMPEG&&!fs.existsSync(file('runtime-paths.json'));
+const missingFFmpeg=!process.env.FFMPEG&&!fs.existsSync(path.join(__dirname,'..','runtime-paths.json'));
 test('frame timestamps and source binding',{skip:missingFFmpeg},()=>{
   const s=require('../src/frames.cjs')({authorized:true,file:file('sample.mp4'),seconds:[0,1]});
   assert.equal(s.manifest[0].source,require('node:crypto').createHash('sha256').update(fs.readFileSync(file('sample.mp4'))).digest('hex'));

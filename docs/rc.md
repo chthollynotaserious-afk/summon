@@ -1,5 +1,7 @@
 # Summon 0.9.0-rc.1
 
+[English](../README.md) · [简体中文](../README.zh-CN.md)
+
 Feature freeze began on 2026-12-15. Keep the RC designation while gathering evidence from ordinary use. Fix observed defects with focused regression tests. No scheduled calls or telemetry are required.
 
 ## Local acceptance with synthetic inputs
@@ -11,13 +13,11 @@ Feature freeze began on 2026-12-15. Keep the RC designation while gathering evid
 | Scoped dispatch | Two clients submitted the same child step. One queued and one returned duplicate. One child allowance was consumed. Scope and budget checks rejected ineligible requests. | Lead-issued child step. Native provider subagents are outside the ledger. |
 | Recovery and takeover | A new process recovered a committed handoff after abnormal exit. A takeover closed the running local child CLI. After handback all three results stayed stale and none was adopted. | Remote cancellation and power loss were unverified. |
 
-Both providers were requested at medium effort. Provider metadata was incomplete. Two replies completed and one local call was interrupted. Cost is unknown. No live paid generation was attempted.
+Both providers were requested at medium effort. Provider metadata was incomplete. Two replies completed and one local call was interrupted. Cost is unknown. This build has no paid generation.
 
 ## Reporting an issue
 
 Share the version, OS, Node version, a minimal synthetic reproduction, expected result and observed state. Omit credentials, private files, raw transcripts and local databases. If a request is unresolved, check the original task before sending it again.
-
-[English](../README.md) · [简体中文](../README.zh-CN.md)
 
 ## Windows paths
 

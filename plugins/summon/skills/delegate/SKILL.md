@@ -29,7 +29,7 @@ Lead 先查可复用的成果，亲自承担实质工作、补缺和集成，独
 
 ## 子任务、交接与候选
 
-- 可在 open 设置 `budget` 限制本单启动次数。父单用 `children={limit,allow:[{target,model,effort}]}` 预设允许范围。由 Lead 核对请求后用新 id、`parent` 和稳定的 `step` 逐单 send。子任务仅一层，文件和反馈不得越权，不能继承生成权限。原生子代理和外部终端不属于这套授权链，不要另开途径绕过。
+- 可在 open 设置 `budget` 限制本单启动次数。父单用 `children={limit,allow:[{target,model,effort}]}` 预设允许范围。由 Lead 核对请求后用新 id、`parent` 和稳定的 `step` 逐单 send。子任务仅一层，文件和反馈不得越权。原生子代理和外部终端不属于这套授权链，不要另开途径绕过。
 - 中断或换人用 `handoff` 保存 `expected`（首次 0）、`done`、`verified`（已核验 ID 数组）、`remaining`、`avoid`。用 `recover` 查原单，等待未决操作核清。仅在 ready 后用新任务 id 和 `resume` 序号 send 一次。交接摘要会发给指定接手者，必须先脱敏。接管或版本变化后重新检查原件。
 - 需要实施时用 raw，要求模型只回 JSON `{"edits":[{"name":"asset0.js","text":"完整候选文本"}]}`。Lead 核对后用 `stage`，传 id、status 返回的 digest、本机 source 根目录及 `paths:[{name,path}]`。新文件要求 new- 开头别名和 create=true。模型不能决定落盘路径。用 `draft` 查目录，`verify` 复核，附 candidate 编号和 digest。Git 候选按宿主规则关联工作树。只自动检查结构、哈希和部分语法，不跑不可信代码、不自动合入。保留待审候选，明确授权后才用 `discard` 清理未变化的副本。上述本机操作均需 room、revision 和对应授权。
 

@@ -1,31 +1,16 @@
-# Local configuration (contains machine-specific paths and settings)
-config/routing.json
+# Machine-specific settings and paths
 config/local.json
-config/nodes.custom.json
-docs/COLLABORATION-GUIDE.md
-
-# Runtime state, leases, and traces
-node-health.json
-traces/
-leases/
-.state-lock/
-*.jsonl
-*.zip
-
-# Test artifacts
-.test-*/
-coverage/
-
-# OS & Editor
-.DS_Store
-Thumbs.db
-
-node_modules/
-.summon-market/
-server/.test-*/
-*.tgz
-
-# Local runtime paths and room ledgers
 runtime-paths.json
+
+# Local ledgers and secrets
 *.sqlite*
 .env*
+
+# Dependencies and generated plugin
+node_modules/
+.summon-market/
+*.tgz
+
+# OS
+.DS_Store
+Thumbs.db

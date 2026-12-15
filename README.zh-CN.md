@@ -43,10 +43,10 @@
 
 ## 安装 Codex 插件
 
-准备 Node.js 22.13+、npm 和已登录的目标 CLI。以下命令使用 RC 分支。
+准备 Node.js 22.13+、npm 和已登录的目标 CLI，然后运行：
 
 ~~~sh
-git clone --branch release/summon-090-rc1 https://github.com/chthollynotaserious-afk/summon.git
+git clone https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 npm ci --prefix server --ignore-scripts
 npm run plugin:prepare
@@ -61,12 +61,12 @@ codex plugin add summon@summon-cli
 - **防重与恢复**　相同请求可查原单，近似或跨模型命中供 Lead 判断。可限制一层子任务的模型、档位、材料和次数。中断后先查原单，结果不明时不自动重派。
 - **数据与费用**　任务账本默认在 `~/.summon/rooms/room.sqlite`。结单清理临时正文和材料副本，保留结论、依据和指纹。获准内容会交给所选服务商，服务商可能另存记录。独立工作树不能提供系统级隔离。本地停止也无法保证远端停止计费。
 
-派发前核对订阅和授权。Claude 需确认 Usage credits 和自动充值关闭。AGY 禁用额外积分。调用次数上限无法保证费用上限。本版本不提供付费生成或供应方房间工具。
+派发前核对订阅和授权。Claude 需确认 Usage credits 和自动充值关闭。AGY 禁用额外积分。调用次数上限无法保证费用上限。本版本不提供付费生成。
 
 ## 开发与兼容
 
-后台入口为 `node src/background.cjs <动作>`，除 `list` 外从标准输入读取 UTF-8 JSON。原文字入口 `node src/summon.cjs` 和 MCP 接口仍可用。从旧版本升级时，未结任务照常可用，普通对话（含 AGY 的 Neon 模型）不受影响。旧版本留下的生成授权、生成轮次和工具票据会在启动前被拒绝，仍可在 `status` 和 `trace` 中查看。带 `room`、`revision` 和 `operation_id` 执行 `revoke` 可作废尚未交出的授权。已交出的记录保持未确认，不能采纳或引用，`refresh` 只返回 `unavailable`，不联系服务商。正在运行的 MCP 宿主需重启才会加载新代码。
+后台入口为 `node src/background.cjs <动作>`，除 `list` 外从标准输入读取 UTF-8 JSON。原文字入口 `node src/summon.cjs` 和 MCP 接口仍可用。从旧版本升级时，未结任务照常可用。旧版留下的生成记录只能在 `status`、`trace` 中查看或撤销，详见 [CLI 手册](docs/usage.zh-CN.md)。正在运行的 MCP 宿主需重启才会加载新代码。
 
-离线测试运行 `npm test` 和 `npm test --prefix server`。视频测试需设置 `FFMPEG` 或本机路径配置。
+离线测试运行 `npm test` 和 `npm test --prefix server`。视频测试需设置 `FFMPEG` 和 `FFPROBE`，或在仓库根目录创建已忽略的 `runtime-paths.json`，例如 `{"ffmpeg":"C:/tools/ffmpeg.exe","ffprobe":"C:/tools/ffprobe.exe"}`，相对路径从仓库根目录解析。
 
-[通讯协议](PROTOCOL.md) · [协作实验](experiments/relay-studies/README.zh-CN.md) · [历史基准](experiments/K17-K18/) · [MIT](LICENSE)
+[通讯协议](PROTOCOL.md) · [协作实验](experiments/relay-studies/README.zh-CN.md) · [任务拆分实验](experiments/conquest-task-split-study/) · [历史基准](experiments/K17-K18/) · [MIT](LICENSE)

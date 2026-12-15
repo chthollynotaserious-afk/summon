@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {spawnSync}=require('node:child_process');
 const {setTimeout:delay}=require('node:timers/promises');
-const base=path.resolve(process.env.CANDIDATE||'.');
+const base=path.resolve(process.env.CANDIDATE||path.join(__dirname,'..'));
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-bg-fixture-'));
 const at=n=>path.join(root,n);
 const bg=require(path.join(base,'src/background.cjs'));
@@ -22,7 +22,7 @@ const cli=(action,q)=>{
   return JSON.parse(r.stdout);
 };
 function open(){
-  const {room,revision}=cli('open',{...auth,files:[{file:path.resolve('a.png')}]});
+  const {room,revision}=cli('open',{...auth,files:[{file:path.join(__dirname,'fixtures','a.png')}]});
   return {room,revision};
 }
 const send=(s,id,target,extra={})=>cli('send',{...auth,...s,id,target,model:'fixture',effort:'low',
@@ -68,7 +68,7 @@ test('Hidden CLI survives its sender; only selected replies travel; close leaves
   assert.deepEqual(trace.turns[2].feedback,['b']);
   assert.equal((await bg.run('result',{...s,...auth,id:'c'})).state,'closed');
   const bytes=fs.readFileSync(at('room.sqlite'));
-  assert.ok(!bytes.includes('private-')&&!bytes.includes(fs.readFileSync('a.png','base64')));
+  assert.ok(!bytes.includes('private-')&&!bytes.includes(fs.readFileSync(path.join(__dirname,'fixtures','a.png'),'base64')));
 });
 test('Unverified subscription blocks Codex. Takeover interrupts a hidden worker without adopting a late answer',async()=>{
   const s=open();

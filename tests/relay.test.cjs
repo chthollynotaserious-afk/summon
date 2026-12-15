@@ -4,7 +4,6 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'relay-test-'));
 process.env.SUMMON_SESSIONS=root;
-process.env.SUMMON_LOCAL_CONFIG=path.join(root,'none');
 require('./mock.cjs');
 const {relay}=require('../src/summon.cjs');
 test('Summon config wins over the legacy launcher setting',()=>{

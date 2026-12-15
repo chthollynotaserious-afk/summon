@@ -39,7 +39,7 @@ cp.execFile=(exe,args,opts,done)=>{
       assert.equal(arg('--sandbox'),'read-only');
       for(const x of ['approval_policy="never"','forced_login_method="chatgpt"','model_reasoning_effort="low"','shell_tool','unified_exec','apps','hooks','multi_agent'])assert.ok(args.includes(x));
       assert.equal(args.at(-1),'-');
-      assert.deepEqual(fs.readFileSync(arg('--image')),fs.readFileSync(path.join(__dirname,'../a.png')));
+      assert.deepEqual(fs.readFileSync(arg('--image')),fs.readFileSync(path.join(__dirname,'fixtures','a.png')));
       assert.match(input,/private-question/);
     }else if(claude){
       assert.ok(args.includes('--no-session-persistence')&&args.includes('--strict-mcp-config'));

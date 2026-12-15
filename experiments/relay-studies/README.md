@@ -19,7 +19,7 @@ Run `python experiments/relay-studies/check.py` from the repository root with Py
 
 [Eight submissions](delegation/runs.csv) use [CooperBench task 43](https://github.com/cooperbench/CooperBench/tree/5dc92519f5970f441063af6370fd46c52fc7cb6f/dataset/samuelcolvin_dirty_equals_task/task43) at dirty_equals revision `593bcccf738ab8b724d7cb860881d74344171f5f`. Task 23 combines features 2 and 3, task 37 combines 3 and 7. Each submission had to pass both feature test patches on tests/test_other.py. The initial required-run grading path was corrected without regenerating submissions.
 
-Free runs came first. Both roles received full source in required runs. Repeated input, cache state, provider overhead and load limit comparisons. These are local text integration tasks with one submission per condition. They do not measure concurrent branch merges or establish an official benchmark score.
+Free runs came first. Both roles received full source in required runs. Repeated input, cache state, provider overhead and load may all affect the comparison. These are local text integration tasks with one submission per condition. They do not measure concurrent branch merges or establish an official benchmark score.
 
 ### Shared methods for the two coding studies
 
