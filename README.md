@@ -1,10 +1,34 @@
 # Summon
 
+**More minds. Less overhead.**
+
 [简体中文](README.zh-CN.md) · [Lead guide (中文)](plugins/summon/skills/delegate/SKILL.md) · [CLI reference (中文)](docs/usage.zh-CN.md) · [RC checks](docs/rc.md)
 
 **Bring Codex, Claude Code and Antigravity CLI (AGY) into the same task from the background.** Give the lead a goal. The lead does the work it can, asks another model for a specific contribution when useful, and verifies the final result. You can change direction or take over at any time.
 
 **0.9.0-rc.1 is feature-frozen.** During the observation period, maintenance focuses on problems found in real use. Remote and mobile controls stay with your IDE.
+
+## How light is Summon?
+
+Summon checks for reusable work before starting a new worker. When idle, the MCP server can stay connected without calling a model.
+
+| Measured on Windows · 0.9.0-rc.1 | Result |
+| --- | ---: |
+| One idle MCP server | 72.69 MiB working set · 40.88 MiB private bytes |
+| 20 seconds idle | 0 ms recorded CPU time · 0 MiB working set change · 0 model calls |
+| Plain text (`raw`) | 137 input tokens **(+119)** |
+| Engineering review (`engineering`) | 360 input tokens **(+342)** |
+
+The token counts compare one 18-token message with the same message prepared for a Codex worker. We counted locally with `o200k_base`. Actual provider usage varies.
+
+<details>
+<summary>Measurement method and limits</summary>
+
+We started one MCP process with Node.js 26.13.0, connected a client, listed the tools and waited three seconds. We sampled the process five times at five-second intervals. The two memory counters overlap and should not be added. This short observation excludes the IDE and model workers and cannot establish long-term memory stability.
+
+The test message was “请核对 7 加 5 是否等于 12，只给结论。” Both modes included the shared revision and reporting instructions, with no files or prior feedback. The counts exclude provider prompts, replies and host context. Separately, the serialized names, descriptions and input schemas of all 10 MCP tools totaled 2,596 tokens. Host loading and caching determine how much of that enters a given turn. No provider was called.
+
+</details>
 
 ## One task, one accountable lead
 
