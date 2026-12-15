@@ -1,12 +1,12 @@
 {
   "name": "summon",
-  "version": "0.3.0-relay.1",
-  "description": "Delegate authorized text tasks to local Claude and Gemini CLI workers, collect replies and stop jobs.",
+  "version": "0.9.0-rc.1",
+  "description": "Work with Codex, Claude Code and Antigravity CLI in the background. Share selected inputs, reuse reviewed work and keep decisions locally.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Summon",
-    "shortDescription": "按需调用 Claude 和 Gemini 外部子代理",
+    "shortDescription": "按需协作、复用成果，随时接管",
     "category": "Productivity",
     "defaultPrompt": [
       "按任务需要选择 Claude 或 AGY 并指定模型和思考档位"

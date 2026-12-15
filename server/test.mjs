@@ -13,8 +13,8 @@ for(const target of ['claude','agy']) test(target+' single CLI invocation per tu
     const client=new Client({name:'test',version:'1'});
     try{
       await client.connect(new StdioClientTransport({command:process.execPath,cwd:import.meta.dirname,
-        args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SUMMON_SESSIONS:root,TRACE_TEST:trace,SIGNALBOX_LOCAL_CONFIG:path.join(root,'none')}}));
-      assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['followup','spawn','status','stop']);
+        args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SUMMON_ROOM_HOME:root,SUMMON_SESSIONS:root,TRACE_TEST:trace,SIGNALBOX_LOCAL_CONFIG:path.join(root,'none')}}));
+      assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['dialogue','followup','room_read','room_revoke','room_run','room_status','spawn','status','stop','work_control']);
       const call=async(name,args)=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
       const q={id,target,model:'future/Model',effort:'tiny',authorized:true,credits_off_confirmed:true,
         mode:'engineering',prompt:id,...(checkpoint?{checkpoint}:{retain:true})};
@@ -31,13 +31,14 @@ for(const target of ['claude','agy']) test(target+' single CLI invocation per tu
   const calls=fs.readFileSync(trace,'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual(calls.map(x=>x.prior),[false,true]);
   assert.equal(calls[0].cwd,calls[1].cwd);
-  fs.unlinkSync(trace);fs.unlinkSync(path.join(root,checkpoint));fs.rmdirSync(root);
+  fs.unlinkSync(trace);fs.unlinkSync(path.join(root,checkpoint));fs.unlinkSync(path.join(root,'room.sqlite'));fs.rmdirSync(root);
 });
 test('async, bounded wait, stop and CLI failure do not resubmit',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'relay-stop-'));
   const client=new Client({name:'test',version:'1'});
   try {
     await client.connect(new StdioClientTransport({command:process.execPath,cwd:import.meta.dirname,
-      args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SIGNALBOX_LOCAL_CONFIG:path.join(import.meta.dirname,'none')}}));
+      args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SUMMON_ROOM_HOME:root,SIGNALBOX_LOCAL_CONFIG:path.join(import.meta.dirname,'none')}}));
     const call=async(name,args)=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
     const q={target:'agy',model:'future/Model',effort:'tiny',mode:'creative',authorized:true};
     for (const wait_seconds of [0,1]) {
@@ -48,5 +49,5 @@ test('async, bounded wait, stop and CLI failure do not resubmit',async()=>{
       assert.equal((await call('status',{id,wait_seconds:2})).state,'stopped');
     }
     assert.equal((await call('spawn',{...q,id:'err',prompt:'fail'})).error,'unsupported');
-  } finally { await client.close(); }
+  } finally { await client.close(); fs.unlinkSync(path.join(root,'room.sqlite'));fs.rmdirSync(root); }
 });

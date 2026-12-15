@@ -24,3 +24,8 @@ node_modules/
 .summon-market/
 server/.test-*/
 *.tgz
+
+# Local runtime paths and room ledgers
+runtime-paths.json
+*.sqlite*
+.env*

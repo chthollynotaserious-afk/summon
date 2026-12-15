@@ -1,17 +1,52 @@
 # Summon
 
-[简体中文](README.zh-CN.md) · [Lead instructions](plugins/summon/skills/delegate/SKILL.md) · [Summon Cross-Model Communication Protocol](PROTOCOL.md) · [Delegation, handoff and protocol experiments](experiments/relay-studies/)
+**More minds. Less overhead.**
 
-Summon lets a Codex agent delegate a text task to **Claude Code** or **Antigravity CLI (AGY)** and continue the same conversation for revisions. Each turn starts one local CLI process. The lead chooses the provider, model and reasoning effort for each call.
+[简体中文](README.zh-CN.md) · [Lead guide (中文)](plugins/summon/skills/delegate/SKILL.md) · [CLI reference (中文)](docs/usage.zh-CN.md) · [RC checks](docs/rc.md)
 
-> **Upgrading from 0.2?** Relay removes the legacy sigbox command, scheduler, quota checks and model discovery. The [previous implementation](https://github.com/chthollynotaserious-afk/summon/tree/1018c2a6889cd0b8f51130255d9aa30de623439a) remains available. Finish old jobs there. Old task IDs and session handles do not migrate.
+**Bring Codex, Claude Code and Antigravity CLI (AGY) into the same task from the background.** Give the lead a goal. The lead does the work it can, asks another model for a specific contribution when useful, and verifies the final result. You can change direction or take over at any time.
+
+**0.9.0-rc.1 is feature-frozen.** During the observation period, maintenance focuses on problems found in real use. Remote and mobile controls stay with your IDE.
+
+## How light is Summon?
+
+Summon checks for reusable work before starting a new worker. When idle, the MCP server can stay connected without calling a model.
+
+| Measured on Windows · 0.9.0-rc.1 | Result |
+| --- | ---: |
+| One idle MCP server | 72.69 MiB working set · 40.88 MiB private bytes |
+| 20 seconds idle | 0 ms recorded CPU time · 0 MiB working set change · 0 model calls |
+| Plain text (`raw`) | 137 input tokens **(+119)** |
+| Engineering review (`engineering`) | 360 input tokens **(+342)** |
+
+The token counts compare one 18-token message with the same message prepared for a Codex worker. We counted locally with `o200k_base`. Actual provider usage varies.
+
+<details>
+<summary>Measurement method and limits</summary>
+
+We started one MCP process with Node.js 26.13.0, connected a client, listed the tools and waited three seconds. We sampled the process five times at five-second intervals. The two memory counters overlap and should not be added. This short observation excludes the IDE and model workers and cannot establish long-term memory stability.
+
+The test message was “请核对 7 加 5 是否等于 12，只给结论。” Both modes included the shared revision and reporting instructions, with no files or prior feedback. The counts exclude provider prompts, replies and host context. Separately, the serialized names, descriptions and input schemas of all 10 MCP tools totaled 2,596 tokens. Host loading and caching determine how much of that enters a given turn. No provider was called.
+
+</details>
+
+## One task, one accountable lead
+
+> Fix the totals in this report. Leave the original files alone.
+
+1. Codex checks the source and looks for reusable work. A suitable existing fix may save a call.
+2. If a change is needed, the lead can share selected files with Claude. Claude returns edits. The lead stages them in a separate Git worktree or draft directory.
+3. If a second opinion would help, AGY can check the same inputs and Claude’s result. For a blind review, share only the inputs.
+4. The lead recomputes the totals and records what it accepted and why. Taking over or revising the task invalidates earlier results.
+
+Calls run through local CLIs. No other IDE window needs to open. The lead can finish alone or consult one model at a time.
 
 ## Install the Codex plugin
 
-Use Node.js 20.11+ and a signed-in provider CLI. Check the account's billing settings before delegating. Summon does not query quotas, validate model availability, retry or switch providers.
+Use Node.js 22.13+, npm and a signed-in CLI for each provider you plan to call. To try the RC branch, run
 
 ~~~sh
-git clone https://github.com/chthollynotaserious-afk/summon.git
+git clone --branch release/summon-090-rc1 https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 npm ci --prefix server --ignore-scripts
 npm run plugin:prepare
@@ -19,38 +54,26 @@ codex plugin marketplace add ./.summon-market
 codex plugin add summon@summon-cli
 ~~~
 
-Start a new Codex session. Keep the checkout in place because the generated plugin uses absolute paths. Windows defaults to executables under `~/.local/bin`. Other platforms use PATH. To customize paths, copy [the example](config/local.example.json) to `config/local.json` and edit it. Never put credentials there.
+Keep the checkout in place. The generated plugin points to absolute paths. Start a new Codex session. To inspect the local task index without calling a model, run `node src/background.cjs list`.
 
-## Try a revision
+On Windows, Claude and AGY default to executables under `~/.local/bin`. For custom paths, copy [the example](config/local.example.json) to `config/local.json` and use absolute paths. Set `CODEX_CLI` to the executable if you want to dispatch a separate Codex worker on Windows.
 
-Choose an available model and effort. Send only material you have permission to disclose. For example, ask Codex to use your chosen worker for this task.
+## What travels with a task
 
-> Use Summon in engineering mode. Retain this test conversation. The list is A, B, C. B is pending approval and C is read-only. List the writable items. Then tell the same worker that B was approved. Check both replies.
-
-The expected answers are A, then A and B. The second turn needs only the change.
-
-| Tool | Behavior |
+| Concern | Behavior |
 | --- | --- |
-| `spawn` | Supply a fresh id, target, model, effort, mode, prompt and authorization. Set retain to true for continuation. |
-| `followup` | Use the returned checkpoint, a fresh id, explicit selections and the delta. Continue serially. |
-| `status` | Read a running job by id in the same server process. |
-| `stop` | Terminate the local process. Remote work may already have happened. |
+| Shared inputs | Select files, multiple images or up to 20 sampled video positions. FFmpeg and FFprobe support automatic sampling, a chosen frame rate or explicit timestamps. Set `FFMPEG` and `FFPROBE` to override executable paths. |
+| Evidence | File fingerprints and receipts track what was supplied. Video originals and audio require separate authorization. Delivery alone cannot establish what a model saw or heard. |
+| Reuse | Check exact repeats and review matches across models. Similarity is heuristic. The lead decides whether a prior result still fits. |
+| Control | Restrict one level of child calls by model, effort, input scope and count. Inspect an interrupted task before retrying. Stopping the local CLI cannot guarantee remote cancellation. |
+| Local history | Closing a task removes temporary message bodies and input copies from the room ledger. Decisions, rationale and fingerprints remain in `~/.summon/rooms/room.sqlite` by default. |
 
-Both dispatch tools wait up to 45 seconds for a direct reply. Set `wait_seconds=0` to return immediately. If the result is unknown, check the original job before sending anything again.
-
-## Messages and billing
-
-- `engineering` uses the short review instructions from the Summon Cross-Model Communication Protocol. `creative` and `raw` allow free-form text. All modes ask the worker to report its identity.
-- The receipt separates `requested`, `reported` and `provider`. Missing metadata stays unknown. A returned message still needs review.
-- Set `authorized=true` only for approved material. Claude also requires `credits_off_confirmed=true` after checking that Usage credits and auto-reload are off. AGY is launched with Google AI credits disabled. Account settings and billing remain the user's responsibility.
-- Summon does not provide an OS sandbox. Retained session references live under `~/.summon/relay`. Providers may keep their own history.
+Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. Paid generation needs separate approval and has only mock coverage here.
 
 ## Terminal and tests
 
-Pipe one UTF-8 JSON object into `node src/summon.cjs`. Use the same fields as spawn, omitting id and wait_seconds. Add checkpoint for a follow-up. This example is deliberately unauthorized and makes no model call.
+Use `node src/background.cjs <action>` with one UTF-8 JSON object on stdin except for `list`. The original text relay (`node src/summon.cjs`) and MCP tools remain available.
 
-~~~json
-{"target":"agy","model":"MODEL_ID","effort":"EFFORT","mode":"engineering","prompt":"Review the list.","authorized":false}
-~~~
+Run `npm test` and `npm test --prefix server` for offline tests with mock providers. Set `FFMPEG` or supply a local runtime path configuration to include the video tests.
 
-Run `npm test` and `npm test --prefix server` for offline tests with simulated provider CLIs.
+[Communication protocol](PROTOCOL.md) · [Delegation and handoff studies](experiments/relay-studies/) · [Earlier benchmarks](experiments/K17-K18/) · [MIT](LICENSE)

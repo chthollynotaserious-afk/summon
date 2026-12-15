@@ -7,7 +7,8 @@ const work = [
 ].join('\n');
 const header = '请在答复首行单独写 @work {"model":"自身模型名","effort":"自身思考档位"}，仅填自己能确认的实际值，未知填 UNKNOWN，不猜测。下一行起写正文。';
 function prompt(q) {
-  return [header, ...(q.mode==='engineering' ? [work] : []), q.prompt].join('\n');
+  const note=q.children?['可向 Lead 请求受限子任务，给出 step、目标与最小问题。由 Lead 审核并通过 Summon 发出，禁止自行调用其他工具。可选范围 '+JSON.stringify(q.children)]:[];
+  return [header, ...(q.mode==='engineering' ? [work] : []),...note,q.prompt].join('\n');
 }
 function receipt(text) {
   const match = text.match(/^@work\s*(\{[^\r\n]*\})[ \t]*(?:\r?\n|$)/);
