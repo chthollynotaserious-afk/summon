@@ -5,7 +5,7 @@ const {spawn}=require('node:child_process');
 const base=path.resolve(process.env.CANDIDATE||'.');
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-approval-'));
 process.env.USERPROFILE=process.env.HOME=root;
-process.env.SIGNALBOX_LOCAL_CONFIG=path.join(__dirname,'empty.json');
+process.env.SUMMON_LOCAL_CONFIG=path.join(__dirname,'empty.json');
 require('./updream-fixture.cjs');
 const src=name=>require(path.join(base,'src',name+'.cjs'));
 const db=src('room'),bg=src('background'),gen=src('generation');

@@ -1,6 +1,6 @@
 const {EventEmitter}=require('node:events');
 const fs=require('node:fs');
-process.env.SIGNALBOX_LOCAL_CONFIG=require('node:path').join(__dirname,'empty.json');
+process.env.SUMMON_LOCAL_CONFIG=require('node:path').join(__dirname,'empty.json');
 const assert=require('node:assert/strict');
 const realExec=require('node:child_process').execFile;
 require('node:child_process').execFile=(exe,args,opts,callback)=>{

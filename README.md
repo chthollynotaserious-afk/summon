@@ -56,7 +56,7 @@ codex plugin add summon@summon-cli
 
 Keep the checkout in place. The generated plugin points to absolute paths. Start a new Codex session. To inspect the local task index without calling a model, run `node src/background.cjs list`.
 
-On Windows, Claude and AGY default to executables under `~/.local/bin`. For custom paths, copy [the example](config/local.example.json) to `config/local.json` and use absolute paths. Set `CODEX_CLI` to the executable if you want to dispatch a separate Codex worker on Windows.
+On Windows, Claude and AGY default to executables under `~/.local/bin`. For custom paths, copy [the example](config/local.example.json) to `config/local.json` and use absolute paths. Use `SUMMON_LOCAL_CONFIG` to point to a different local JSON file. Set `CODEX_CLI` to the executable if you want to dispatch a separate Codex worker on Windows.
 
 ## What travels with a task
 

@@ -34,7 +34,9 @@ async function worker(){
 }
 function launch(token){
   const env={...relay.systemEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
-  for(const name of ['CODEX_HOME','CODEX_CLI','SIGNALBOX_LOCAL_CONFIG'])
+  const config=require('./paths.cjs').localConfigEnv();
+  if(config)env.SUMMON_LOCAL_CONFIG=path.resolve(config);
+  for(const name of ['CODEX_HOME','CODEX_CLI'])
     if(process.env[name])env[name]=path.resolve(process.env[name]);
   return new Promise(resolve=>{
     let child;
