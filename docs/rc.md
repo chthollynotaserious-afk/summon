@@ -18,3 +18,7 @@ Both providers were requested at medium effort. Provider metadata was incomplete
 Share the version, OS, Node version, a minimal synthetic reproduction, expected result and observed state. Omit credentials, private files, raw transcripts and local databases. If a request is unresolved, check the original task before sending it again.
 
 [English](../README.md) · [简体中文](../README.zh-CN.md)
+
+## Windows paths
+
+Staging requires canonical directories. If Windows supplies an 8.3 short name in TEMP or TMP, the directory check can reject it with `linked directory`. Use the full path to a trusted temporary directory for the current process. On Windows, Git drafts also require an existing `worktrees` directory under `CODEX_HOME`. Keep the directory checks enabled.
