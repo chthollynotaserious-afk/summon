@@ -1,17 +1,28 @@
 # Summon
 
-[English](README.md) · [派单指南](plugins/summon/skills/delegate/SKILL.md) · [Summon 跨模型通讯协议](PROTOCOL.md) · [派单成本、交接完整性与协议遵循实验](experiments/relay-studies/README.zh-CN.md)
+[English](README.md) · [操作手册](docs/usage.zh-CN.md) · [Lead 指南](plugins/summon/skills/delegate/SKILL.md) · [验收范围](docs/rc.md)
 
-Lead 决定何时派单、派给谁、用什么档位、如何验收。Summon 每轮启动一次 Claude 或 AGY CLI，传入文本并取回结果。没有额度查询、型号目录、档位探测、路由、自动重试或降级。
+**让 Codex、Claude Code 和 Antigravity CLI（AGY）在后台按需合作。** 你提出目标，Lead 自己动手，遇到具体缺口再请另一家补充或独立复核。你随时可以改方向或接管，最后拿到一份由 Lead 核验过的结果。
 
-> **从 0.2 升级**　Relay 移除了 sigbox 命令、调度器和预检接口。旧任务和会话凭据不能自动迁移，请在[旧版本](https://github.com/chthollynotaserious-afk/summon/tree/1018c2a6889cd0b8f51130255d9aa30de623439a)收尾。
+**0.9.0-rc.1 · 功能冻结，进入稳定性观察期。** 接下来根据实际使用中发现的问题修复。远程和移动端管理交给 IDE。
 
-## 使用
+## 一次协作是什么样的
 
-需要 Node 20.11+ 和已登录的厂商 CLI。使用订阅前自行确认计费设置。Windows 默认在用户目录的 .local/bin 查找 exe，其他平台使用 PATH。自定义路径可复制 config/local.example.json 为 config/local.json，或用 SIGNALBOX_LOCAL_CONFIG 指向本机路径配置。不要放入密钥。
+假设你说「这个汇总不对，帮我修好，别动原文件。」
+
+1. Codex 先检查原件和已有成果。已有合适的修改就直接验证，省掉一次调用。
+2. 需要补写时，Lead 只把获准的文件发给 Claude。Claude 返回修改内容，Lead 在独立 Git 工作树或候选目录里检查。
+3. 如果还有疑点，AGY 可以沿用同一版输入和 Claude 的结果核算。需要盲审时，只给原件。
+4. Lead 自己复算，说明采纳了什么、依据是什么。中途你接管或改要求，旧答复随即失效。
+
+整个过程走本机后台 CLI，无需打开其他 IDE 窗口。一次任务可以只找一家，也可以由 Lead 独立完成。
+
+## 安装 Codex 插件
+
+准备 Node.js 22.13+、npm 和已登录的目标 CLI。以下命令使用 RC 分支。
 
 ~~~sh
-git clone https://github.com/chthollynotaserious-afk/summon.git
+git clone --branch release/summon-090-rc1 https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 npm ci --prefix server --ignore-scripts
 npm run plugin:prepare
@@ -19,18 +30,17 @@ codex plugin marketplace add ./.summon-market
 codex plugin add summon@summon-cli
 ~~~
 
-新开 Codex 会话试用。生成的插件使用绝对路径，请保留仓库目录。试用时指定可用型号与档位，确认仅发送获准材料。Claude 需确认 Usage credits 和自动充值均已关闭。AGY 以关闭 Google AI 积分的设置启动。
+保留检出目录，插件会引用其绝对路径。新建 Codex 会话后即可使用。可先运行 `node src/background.cjs list` 查看本机任务索引，这一步不调用模型。
 
-> 请用工程模式复核虚构清单 A、B、C。B 待授权，C 只读，列出可写项。保留本次会话，第二轮只补充 B 已获授权，核验新名单。
+- **CLI 路径**　Windows 默认查找 `~/.local/bin` 下的 Claude 和 AGY。其他路径可参考 [配置样例](config/local.example.json) 创建本地 `config/local.json`，建议使用绝对路径。Windows 如需另起 Codex，设置 `CODEX_CLI` 指向可执行文件。
+- **共享材料**　按任务选择文件和多张图片。安装 FFmpeg 和 FFprobe 后，可统一抽取最多 20 个视频位置，指定 `fps` 或时间点。可用 `FFMPEG` 和 `FFPROBE` 指定可执行文件路径。抽帧只能证明采样画面可用。原视频和音轨需分别授权，文件已送达也无法证明模型看懂或听懂。
+- **防重与恢复**　相同请求可查原单，近似或跨模型命中供 Lead 判断。可限制一层子任务的模型、档位、材料和次数。中断后先查原单，结果不明时不自动重派。
+- **数据与费用**　任务账本默认在 `~/.summon/rooms/room.sqlite`。结单清理临时正文和材料副本，保留结论、依据和指纹。获准内容会交给所选服务商，服务商可能另存记录。独立工作树不能提供系统级隔离。本地停止也无法保证远端停止计费。
 
-预期首轮为 A，第二轮为 A、B。核对两轮内容，收到回执本身不等于验收通过。
+派发前核对订阅和授权。Claude 需确认 Usage credits 和自动充值关闭。AGY 禁用额外积分。调用次数上限无法保证费用上限。付费生成需要单独授权，RC 只做过模拟验证。
 
-## 调用方式
+## 开发与兼容
 
-- spawn 每轮显式传 id、target、model、effort、prompt、mode 和 authorized。Claude 还需 credits_off_confirmed。只有当次授权和计费条件已满足才能填 true。
-- spawn 和 followup 默认等 45 秒，收到回稿直接返回。并行时设 wait_seconds=0。仅在 running 时用 status 等待原单。
-- status 用 id 取回结果，可带 wait_seconds。stop 只终止本地进程。任务记录仅在当前 MCP 进程有效。
-- 首轮 retain=true 后用 followup 传 checkpoint、新 id、完整选择及增量。串行续接。保留会话会用到厂商历史。本机 ~/.summon/relay 只存厂商和会话编号。未要求保留时不返回续接凭据，厂商仍可能记录历史。
-- 终端用 `node src/summon.cjs` 从 stdin 读单个 JSON，字段同派单，省略 id，续接加 checkpoint。旧 sigbox 参数不兼容。
+后台入口为 `node src/background.cjs <动作>`，除 `list` 外从标准输入读取 UTF-8 JSON。原文字入口 `node src/summon.cjs` 和 MCP 接口仍可用。离线测试运行 `npm test` 和 `npm test --prefix server`。视频测试需设置 `FFMPEG` 或本机路径配置。
 
-工程模式的回执规则和字段来源见 [Summon 跨模型通讯协议](PROTOCOL.md)。CLI 是文本协作入口，工具限制来自 CLI，自身不提供沙箱。不要将未获准的材料交给外部模型。离线验证用 `npm test` 和 `npm test --prefix server`。
+[通讯协议](PROTOCOL.md) · [协作实验](experiments/relay-studies/README.zh-CN.md) · [历史基准](experiments/K17-K18/) · [MIT](LICENSE)

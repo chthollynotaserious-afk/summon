@@ -1,7 +1,7 @@
 {
   "name": "summon-agent-cli",
-  "version": "0.3.0-relay.1",
-  "description": "Delegate a text task to a local Claude or AGY CLI from Codex or the terminal. Select the model and effort for each job.",
+  "version": "0.9.0-rc.1",
+  "description": "Work with Codex, Claude Code and Antigravity CLI in the background. Share selected inputs, reuse reviewed work and keep decisions locally.",
   "license": "MIT",
   "author": "chthollynotaserious-afk",
   "homepage": "https://github.com/chthollynotaserious-afk/summon#readme",
@@ -33,13 +33,16 @@
     "plugins/",
     "server/package*.json",
     "PROTOCOL.md",
-    "server/index.mjs"
+    "server/index.mjs",
+    "server/channel.mjs",
+    "server/peer.mjs",
+    "docs/"
   ],
   "engines": {
-    "node": ">=20.11.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test tests/relay.test.cjs",
+    "test": "node --test tests/*.test.cjs",
     "plugin:prepare": "node scripts/prepare-plugin.cjs"
   }
 }
