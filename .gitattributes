@@ -4,3 +4,6 @@
 *.md text eol=lf
 
 *.mjs text eol=lf
+
+# Archived submissions are hashed byte for byte, including mixed line endings.
+experiments/conquest-task-split-study/submissions/*/bot.cpp -text

@@ -10,4 +10,6 @@ Sanitized study materials examining how a single static `gpt-6.3-astra` (medium)
 
 The published Step 0 prompt uses the current project name. See the [original wording](https://github.com/chthollynotaserious-afk/summon/blob/e4d96bf492af53fc67e1ea400ed890a632c9b29a/experiments/conquest-task-split-study/prompts/step0_lead_blueprint.md) for exact reproduction.
 
-Run `python check.py` with Python 3 to verify `summary8.csv` arithmetic, `bot.cpp` SHA-256 checksums, and offline sanitization checks.
+Run `python check.py` with Python 3 to verify the arithmetic in `summary8.csv`, the SHA-256 of each submitted `bot.cpp` and the totals in `summary8.json`.
+
+The checksums cover the original bytes, including mixed line endings. Git now preserves these files even with `core.autocrlf=true`. If an older checkout still reports a SHA mismatch, compare it with a fresh checkout of the same revision before changing any local files. Keep the published checksums intact.

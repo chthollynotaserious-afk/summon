@@ -43,8 +43,15 @@ for row, sdir in zip(rows, sub_dirs):
     assert sum(int(row[f"tier{k}_wins"]) for k in range(1, 6)) == ow
 
     bot_path = root / "submissions" / sdir / "bot.cpp"
-    actual_sha = hashlib.sha256(bot_path.read_bytes()).hexdigest()
-    assert actual_sha == row["source_sha256"], f"SHA mismatch for {sdir}"
+    source = bot_path.read_bytes()
+    expected_sha = row["source_sha256"]
+    actual_sha = hashlib.sha256(source).hexdigest()
+    if actual_sha != expected_sha:
+        message = f"SHA mismatch for {sdir}"
+        # Diagnose old checkouts without accepting normalized bytes as evidence.
+        if b"\r\n" in source and hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() == expected_sha:
+            message += ": CRLF conversion detected. Verify a fresh checkout of the same revision."
+        raise AssertionError(message)
     print(f"Group {row['group']} ({row['id']}): score={row['score']} r={float(row['r']):.3f} pair_wr={float(row['pair_win_rate']):.4f} sha={actual_sha[:12]}")
 
 assert total_official == 3840
