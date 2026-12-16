@@ -2,6 +2,7 @@
 // Models produce data only. The local Lead supplies paths separately. No project
 // command, configuration, hook or model-provided script is executed for checks.
 const {hash,tx,check}=require('./store.cjs');
+const {parseStrictJson}=require('./strict-json.cjs');
 const sandbox=require('./sandbox.cjs'),db=require('./room.cjs'),scope=require('./scope.cjs');
 const key=(room,id)=>'draft:'+hash(JSON.stringify([room,id]));
 function valid(get,q){
@@ -11,10 +12,18 @@ function valid(get,q){
   check(grant&&!grant.ops.length&&reply?.state==='returned'&&hash(reply.output)===q.digest,'verify output digest first');
   return {r,grant,reply};
 }
+function verifyArchived(get,archive,q){
+  check(archive.room===q.room&&archive.revision===q.revision&&
+    require('./work.cjs').current(get,archive.binding)&&archive.decision.adopted.includes(q.id),'invalidated');
+  // Closing removes the raw output. Only this turn's saved digest can identify it.
+  const turn=archive.turns.find(entry=>entry.id===q.id);
+  check(turn?.state==='returned'&&turn.digest,'archived output digest unavailable');
+  check(turn.digest===q.digest,'verify output digest first');
+}
 function files(q,ctx){
   const {r,grant,reply}=ctx;
   check(Array.isArray(q.paths)&&q.paths.length&&q.paths.length<=24,'explicit paths required');
-  const edits=JSON.parse(reply.output).edits;
+  const edits=parseStrictJson(reply.output).edits;
   check(Array.isArray(edits)&&edits.length===q.paths.length,'unexpected edits');
   const seen=new Set();
   return edits.map(e=>{
@@ -98,9 +107,10 @@ function run(action,q){
   if(action==='verify'){
     sandbox.verify(item.record);
     return tx(get=>{
-      check(get(k)?.state==='staged','draft unavailable');
+      const current=get(k);
+      check(current?.state==='staged'&&current.revision===q.revision&&current.record.id===q.candidate,'draft unavailable');
       const archived=get('trace:'+q.room);
-      if(archived)check(require('./work.cjs').current(get,archived.binding)&&archived.decision.adopted.includes(q.id),'invalidated');
+      if(archived)verifyArchived(get,archived,q);
       else valid(get,q);
       return {verified:true,checks:item.checks,hash:item.hash};
     },true);
