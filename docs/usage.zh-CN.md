@@ -41,7 +41,7 @@
 
 1. 用 `raw` 给执行者提供获准的文本文件，要求只回 `{"edits":[{"name":"asset0.js","text":"完整文件内容"}]}`。执行者只交付内容，Lead 核验并指定路径。
 2. 用 `stage` 指定任务 `id`、从 `status` 取得的结果 `digest`、工程绝对根目录 `source` 和 `paths`。例如 `[{"name":"asset0.js","path":"src/main.js"}]`。新增文件用 `new-` 开头别名和 `create=true`。最多 24 项，每项 64,000 字节，总计 512 KiB。只自动检查 JSON 和 JS 系列文件的语法，其他类型标为 unchecked。
-3. Git 工程用独立的 detached worktree，仅写入选中文件，不检出整仓。按宿主要求关联到当前对话。非 Git 使用本地临时目录。使用 `draft` 加任务 ID 取目录，不能依赖临时目录永久存在。用 `verify` 加 ID、结果 digest、`candidate` 候选编号复核原件和候选。仅验内容一致性，功能验收由 Lead 在获准环境完成。不会执行模型提供的命令或自动合入。
+3. Git 工程用独立的 detached worktree，仅写入选中文件，不检出整仓。按宿主要求关联到当前对话。非 Git 使用本地临时目录。使用 `draft` 加任务 ID 取目录，不能依赖临时目录永久存在。用 `verify` 加 ID、结果 digest、`candidate` 候选编号复核原件和候选。结单后也必须提供同一回执的输出摘要。归档缺少该摘要时仍可查看 `trace`，但无法通过复核。仅验内容一致性，功能验收由 Lead 在获准环境完成。不会执行模型提供的命令或自动合入。
 4. 候选写入中断时先核实原进程已停止，`recover_draft` 加任务及候选编号、`verified_idle=true` 可恢复完整回执。没有回执时必须先检查残留，`inspected_partial=true` 仅解除占用，不清理残留。结单保留候选供复核。另行确认清理范围后，用 `discard` 加任务及候选编号清理未变化的副本。原件和用户改动不自动删除。
 
 ## 接管和留痕
