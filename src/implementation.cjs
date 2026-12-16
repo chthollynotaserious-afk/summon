@@ -2,6 +2,7 @@
 // Models produce data only. The local Lead supplies paths separately. No project
 // command, configuration, hook or model-provided script is executed for checks.
 const {hash,tx,check}=require('./store.cjs');
+const {parseStrictJson}=require('./strict-json.cjs');
 const sandbox=require('./sandbox.cjs'),db=require('./room.cjs'),scope=require('./scope.cjs');
 const key=(room,id)=>'draft:'+hash(JSON.stringify([room,id]));
 function valid(get,q){
@@ -22,7 +23,7 @@ function verifyArchived(get,archive,q){
 function files(q,ctx){
   const {r,grant,reply}=ctx;
   check(Array.isArray(q.paths)&&q.paths.length&&q.paths.length<=24,'explicit paths required');
-  const edits=JSON.parse(reply.output).edits;
+  const edits=parseStrictJson(reply.output).edits;
   check(Array.isArray(edits)&&edits.length===q.paths.length,'unexpected edits');
   const seen=new Set();
   return edits.map(e=>{
