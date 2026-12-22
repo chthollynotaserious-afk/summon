@@ -8,6 +8,32 @@
 
 **0.9.0-rc.1 is feature-frozen.** During the observation period, maintenance focuses on problems found in real use. Remote and mobile controls stay with your IDE.
 
+## Cloud collaboration and reliability
+
+**Development preview · [`37d532c`](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b)** adds cloud routing for Claude, AGY and Codex, checks pinned commits in running GitHub Codespaces, and shows tracked jobs in a three-column local dashboard. These changes are separate from the 0.9.0-rc.1 installation below.
+
+| What we checked | Result |
+| --- | --- |
+| Operational handoff | In one lead-supervised batch, all 135 archived work orders matched a receipt (133 Claude, 2 AGY). We verified 622 file digests across 38 review archives. These counts measure record integrity. They do not establish a task success rate. |
+| Repeatability | Three consecutive offline runs of the same 117 tests passed on Windows, with zero failures or skips in each run. Each run used a fresh ledger and mock providers. |
+| Failure handling | Tests covered concurrent duplicate submissions, restart recovery and uncertain delivery. An unknown outcome holds the route for verification. The dispatcher does not automatically retry or switch to local execution. Recollecting a verified file preserves its bytes. |
+
+**Live limits.** In a separate Claude Cloud trial, an existing session continued after the sending CLI exited. Desktop stayed open and was needed to read the final reply on the tested account. Automatic browser status sync for Claude and AGY remains unverified. These checks cannot establish long-term uptime.
+
+<details>
+<summary>Reproduce the 117 offline checks</summary>
+
+Use a [clean checkout](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b) of the preview with Node.js 26.13.0, Python 3.14.8, and `FFMPEG` and `FFPROBE` set to the respective executable paths. Install dependencies first. The Node suites cover 91 tests and the Python archive verifier covers 26.
+
+~~~sh
+npm ci --prefix server --ignore-scripts
+npm test
+npm test --prefix server
+python -B -m unittest discover -s server -p test_verify_delivery.py
+~~~
+
+</details>
+
 ## How light is Summon?
 
 Summon checks for reusable work before starting a new worker. When idle, the MCP server can stay connected without calling a model.

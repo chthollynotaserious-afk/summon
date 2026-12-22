@@ -8,6 +8,32 @@
 
 **0.9.0-rc.1 · 功能冻结，进入稳定性观察期。** 接下来根据实际使用中发现的问题修复。远程和移动端管理交给 IDE。
 
+## 云端协作成果与稳定性
+
+**开发预览版 [`37d532c`](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b)** 支持向 Claude、AGY 和 Codex 云端派单，在已运行的 GitHub Codespaces 中核对指定提交，并用本机三列面板跟踪任务。下方安装步骤对应的 0.9.0-rc.1 尚未包含这些功能。
+
+| 核验项目 | 结果 |
+| --- | --- |
+| 实际交接 | 在一次由主控协调的协作中，135 份已归档工单均找到对应回执，其中 Claude 133 份、AGY 2 份。另核对了 38 个验收包内的 622 项文件摘要。这些数字反映交接记录的完整性，不能据此计算任务成功率。 |
+| 重复运行 | 在 Windows 上连续跑了三轮相同的 117 项离线测试，每轮全部通过，零失败、零跳过。每轮使用独立账本和模拟服务。 |
+| 异常处理 | 测试覆盖并发重复提交、重启恢复和投递不明。结果不明时保留占位，等待核实原单，不自动重发或转本机。重复回收同一份已验证文件时，文件内容保持一致。 |
+
+**真实环境的限制**　在另一次 Claude Cloud 实测中，派单 CLI 退出后，已有会话仍能继续执行。Desktop 全程开着，测试账号仍需通过 Desktop 查看最终回复。Claude 和 AGY 的网页状态自动同步尚未完成端到端验证。现有测试也不足以判断长期可用性。
+
+<details>
+<summary>复跑 117 项离线测试</summary>
+
+使用[开发预览版的干净副本](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b)，准备 Node.js 26.13.0 和 Python 3.14.8，并将 `FFMPEG`、`FFPROBE` 分别设为对应可执行文件的路径。先安装依赖，再运行 91 项 Node 测试和 26 项 Python 归档校验测试。
+
+~~~sh
+npm ci --prefix server --ignore-scripts
+npm test
+npm test --prefix server
+python -B -m unittest discover -s server -p test_verify_delivery.py
+~~~
+
+</details>
+
 ## Summon 有多轻？
 
 派单前先查已有成果，能复用就省下一次调用。空闲时，MCP 服务可以保持连接，无需调用模型。
