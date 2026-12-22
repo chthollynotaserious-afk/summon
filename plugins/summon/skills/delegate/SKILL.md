@@ -11,7 +11,13 @@ Lead 先查可复用的成果，亲自承担实质工作、补缺和集成，独
 - 优先分派边界清晰、输入输出明确、可独立实施和验收的完整任务，例如独立模块、测试套件或脚本。说明交付物和验收方法。零碎修改直接做，高风险改动可单独请另一家复核。按需一对一沟通或转交选定反馈。
 - 实施派单前先估算整文件回传量。`stage` 要求完整候选文本，不接受增量补丁。单文件最多 64,000 字节（UTF-8），每批最多 24 个文件，候选文本合计最多 512 KiB。即使在限额内，也要考虑模型输出截断风险。大文件的小改动由 Lead 局部处理，可请另一家审查相关片段。不要为派单强拆工程或提交截断的候选。
 
-## 默认走后台 CLI
+## 云端优先
+
+优先用 MCP 的 dispatch 或同版后台 CLI 的 dispatch。先显式传 action=plan 检查，只有目的地、材料、订阅和授权均已核实时才传 action=send。核实后传 remote.verified=true、authorized=true 和 no_extra_cost_confirmed=true。Claude 还需 credits_off_confirmed=true。状态未知先用原 id 与 target 查 action=status，不自动重发或切换环境。监控可用 monitor，Claude 已有云端会话可用 claude_cloud。网页指示与已入队状态不能替代最终回执。
+
+## 需要本机环境时使用后台 CLI
+
+房间发送、续聊和本机派单均须提供真实的 local_reason（local_files、local_runtime、hardware、local_session 或 offline_only）和 no_extra_cost_confirmed=true。云端不可用本身不构成本机依赖。
 
 在本技能目录上两级的 `.mcp.json` 读取 `mcpServers.summon.args[0]`，该路径直接指向 `server/index.mjs`。从该版本根目录运行 `node src/background.cjs <动作>`，除 `list` 外用 UTF-8 标准输入传 JSON。无需用户接入。不要打开、唤醒、扫描、绑定或向 IDE 会话发消息，不在进度里转贴内部对话。保留的旧文字和窗口接口仅供用户明确另选时使用。后台不可用时报告原因，禁止自动转到 IDE、换模型或重派。
 

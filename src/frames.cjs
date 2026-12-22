@@ -90,7 +90,7 @@ function frames(q,background=false){
       check(fs.statSync(audio).size<maxBytes,'audio exceeds byte budget');
       files.push({file:audio});
     }
-    return require('./room.cjs').publish({authorized,files,work:q.work,budget:q.budget},{...meta,source},background);
+    return require('./room.cjs').publish({authorized,files,work:q.work,budget:q.budget,required_rules:q.required_rules,project:q.project,project_pin:q.project_pin},{...meta,source},background);
   }finally{
     for(const f of [input,audio,...Array.from({length:cap},(_,i)=>path.join(dir,i+'.png'))])
       fs.rmSync(f,{force:true});

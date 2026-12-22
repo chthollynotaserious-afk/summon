@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Summon Cloud Watch",
+  "version": "1.0.0",
+  "description": "Sync visible status indicators to the local Summon panel only.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApX/uWR4PjtsL6uJKRf7gUyXOEB4yaxArkEi1HMGb3cwg2svM9sZPceZduwnwSVH4s4XeUCNPeuFMa+Ub56VcIyhWb+IdhqhGkZd+6RQ4wt4DMibvK4o2AzIh1ab9kcN8yuscLLwOZIav4MgT3v/S9ts0QdbN81KNFg1TvCJrpRTa6Zd00QuGP64Ml9dXeLqb16xiEbxS8AbfE4SWp1xaUM7PnI3KbBZhFKzAE9xh+N+Vn8D7TxqwWJ5KE1UtcV5U2orN6UkWLAf74QO/6fXSIDu46P1aA93PIlcSwdYHEbCsW919BLhu7VWXiERZUpaQQ9BlE98HfFnoxkS+/upbRwIDAQAB",
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://claude.ai/code*",
+        "https://antigravity.google.com/*"
+      ],
+      "js": [
+        "read.js"
+      ]
+    }
+  ]
+}

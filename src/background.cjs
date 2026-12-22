@@ -71,7 +71,7 @@ function summarize(r,get){
       parent:e.parent,step:e.step,resume:e.resume,depends:e.depends,
       draft:implementation.inspect(get,job.request.room,e.id),
       children:e.children?{...e.children,used:r.events.filter(x=>x.type==='grant'&&x.parent===e.id).length}:undefined,
-      files:e.aliases,state,queued:e.at,finished:receipt?.at,
+      files:e.aliases,project:result?.project??e.project,state,queued:e.at,finished:receipt?.at,
       provider:result?.provider,tokens:result?.tokens,cleanup:result?.localSession,
       local:result?.local,remote:result?.remote,error:result?.error,
       digest:result?.output?hash(result.output):undefined,
@@ -103,7 +103,7 @@ function local(action,q){
     check(r&&r.revision===revision,'unknown exchange or wrong revision');
     const turns=summarize(r,get);
     if(action==='handoff'||action==='recover')return scope.handoff(action,q,r,get,put,turns);
-    if(action==='status')return {room,revision,state:work.current(get,r.binding)?'open':'stale',turns,
+    if(action==='status')return {room,revision,state:work.current(get,r.binding)?'open':'stale',turns,required_rules:r.required_rules,
       budget:r.budget?{limit:r.budget,used:turns.length}:undefined,handoff:scope.status(r,get),generation:generation.status(get,room)};
     if(action==='trace')return {room,state:'open'};
     const selected=turns.find(t=>t.id===id);
@@ -170,11 +170,18 @@ function recent(){
     ORDER BY rowid DESC LIMIT 25`).all(),true);
 }
 async function run(action,q){
+  if(action==='project_preview')return db.project_preview(q,true);
+  if(action==='dispatch'||action==='send'&&!q.room&&!q.local_reason)return (await import('../server/route.mjs')).dispatch(q);
+  if(action==='send'&&!q.lookup_only){
+    const blocked=require('./policy.cjs').local(q);
+    if(blocked)return blocked;
+  }
   if(action==='list')return recent();
   if(['stage','draft','verify','discard','recover_draft'].includes(action))return implementation.run(action,q);
   if(['preview','approve','revoke','refresh'].includes(action))return generation.local(action,q);
   if(action==='open'){
     check(q.authorized===true&&!(q.file&&q.files),'choose a single media source or a file list');
+    check(q.project===undefined&&q.project_pin===undefined,'declare project on turn');
     if(q.file)return require('./frames.cjs')(q,true);
     return db.publish({...q,files:q.files??[]},undefined,true);
   }

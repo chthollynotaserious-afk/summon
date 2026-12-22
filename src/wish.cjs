@@ -11,7 +11,7 @@ function prompt(q) {
   return [header, ...(q.mode==='engineering' ? [work] : []),...note,q.prompt].join('\n');
 }
 function receipt(text) {
-  const match = text.match(/^@work\s*(\{[^\r\n]*\})[ \t]*(?:\r?\n|$)/);
+  const match = text.match(/^@work[ \t]*(\{[^\r\n]*\})[ \t]*(?:\r?\n|$)/);
   let meta;
   if (match) {
     try { meta = JSON.parse(match[1]); } catch {} // Keep malformed replies intact.

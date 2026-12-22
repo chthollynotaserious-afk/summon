@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const {hash,check,tx}=require('./store.cjs');
 const work=require('./work.cjs');
+const project=require('./project.cjs');
 const candidates=require('./candidates.cjs');
 const scope=require('./scope.cjs');
 // Room tools, simulation and paid generation are build-specific and live only
@@ -26,8 +27,8 @@ function reserveText(q,assets){
   const key=textKey(q.id);
   const fingerprint=hash(JSON.stringify([q.target,q.model,q.effort,q.mode,q.prompt,
     !!q.retain,!!q.disposable,q.checkpoint??null,!!q.credits_off_confirmed,!!q.cache_result,
-    ...(q.work?[[q.work.id,q.work.epoch]]:[]),...(assets?[assets]:[])]));
-  return tx((get,put)=>{
+    ...(q.work?[[q.work.id,q.work.epoch]]:[]),...(assets?[assets]:[]),...(q.allocation?[q.allocation]:[])]));
+  return tx((get,put,del,db)=>{
     // An explicitly shared work scope also catches exact replays with a new ID.
     // Unrelated work and distinct models are intentionally independent.
     const link=q.work&&!q.checkpoint?'same:'+fingerprint:null;
@@ -48,12 +49,18 @@ function reserveText(q,assets){
       if(q.work&&(previous.work.key!=='work:'+hash(q.work.id)||previous.work.epoch!==q.work.epoch))
         return {state:'conflict'};
     }
+    if(q.local_reason&&['claude','agy'].includes(q.target)){
+      const policy=require('./policy.cjs');
+      try{policy.capacity(db,q.target,q.allocation)}
+      catch(e){if(!policy.isCapacity(e))throw e;return {state:'blocked',error:e.message,local:'not_started',fallback:false}}
+    }
     const ref=previous?.work||work.bind(get,q);
     work.begin(get,put,ref,q.id);
     const session=q.checkpoint?sessionKey(q.checkpoint):undefined;
     const turn=session?(previous?.turn??0)+1:q.retain?0:undefined;
     if(session)put(session,{work:ref,busy:true,turn});
     put(key,{fingerprint,state:'unresolved',work:ref,session,turn});
+    if(q.local_reason)require('./monitor.cjs').mark(put,q,'running');
     if(link)put(link,key);
     return null;
   });
@@ -72,6 +79,8 @@ function finishText(id,result,cache){
     }
     if(stale)result={state:'stale'};
     entry.state=result.state;
+    const tracked=get('monitor:'+hash(id));
+    if(tracked)require('./monitor.cjs').mark(put,tracked,result.state);
     if(cache&&result.state==='returned'&&result.output?.trim())entry.result=result;
     put(key,entry);
     return result;
@@ -108,6 +117,8 @@ function textActive(id){
   },true);
 }
 async function runText(q,signal,assets){
+  const denied=require('./policy.cjs').local(q);
+  if(denied)return denied;
   const relay=require('./summon.cjs').relay;
   if(q.id===undefined){
     check(!q.work&&!q.cache_result&&!q.lookup_only&&!q.checkpoint,'task id required');
@@ -146,6 +157,8 @@ const roomKey=(id,background)=> (background?'background:':'room:')+id;
 function publish(q,media,background=false){
   check(q.authorized===true);
   if(background&&q.budget!==undefined)check(Number.isSafeInteger(q.budget)&&q.budget>0&&q.budget<=1000,'invalid call limit');
+  check(q.project===undefined&&q.project_pin===undefined,'declare project on turn');
+  const required=project.required(q.required_rules);
   const files=snapshot(q.files);
   if(media)for(const [i,f] of files.entries()){
     if(f.kind==='frame'){
@@ -155,8 +168,10 @@ function publish(q,media,background=false){
     if(f.kind==='audio')Object.assign(f,{source:media.source,conversion:'mono 16000 Hz PCM'});
   }
   const manifest=files.map(({data,...m})=>m);
-  const revision=hash(JSON.stringify(media?{manifest,media}:manifest)),room=randomUUID();
-  const header={revision,manifest,...(media?{media}:{})};
+  const declaration=required.length?{required_rules:required}:{};
+  const header={manifest,...(media?{media}:{}),...declaration};
+  const revision=hash(JSON.stringify(media||required.length?header:manifest)),room=randomUUID();
+  header.revision=revision;
   return tx((get,put)=>{
     put('files:'+room,files);
     const binding=background?work.bind(get,{id:room,work:q.work}):undefined;
@@ -233,7 +248,31 @@ function purge(q){
     return {purged:true};
   });
 }
+function selectedFiles(q,r,background){
+  const aliases=q.include===undefined?(background?[]:r.manifest.map(f=>f.name)):q.include;
+  check(Array.isArray(aliases)&&new Set(aliases).size===aliases.length&&aliases.every(n=>r.manifest.some(f=>f.name===n)),'invalid file selection');
+  return aliases;
+}
+function project_preview(raw,background=false){
+  check(raw.authorized===true,'explicit local read required');
+  const q=project.task(raw);
+  if(q.room!==undefined){
+    check(q.files===undefined&&q.file===undefined,'invalid project source');
+    return tx(get=>{
+      const r=get(roomKey(q.room,background));
+      check(r&&r.revision===q.revision&&!r.closed&&(!background||work.current(get,r.binding)),'unknown room or stale revision');
+      const aliases=selectedFiles(q,r,background);
+      return project.build(q,r.manifest.filter(f=>aliases.includes(f.name)),r.revision,r.required_rules,true);
+    },true);
+  }
+  check(!background&&q.include===undefined&&q.revision===undefined&&q.file===undefined,'invalid project source');
+  const files=onceFiles(q);
+  return project.build(q,files,onceRevision(files),[],true);
+}
 function grant(q,background=false,lookup=false){
+  check(!Object.hasOwn(q,'projectInfo'),'invalid project source');
+  q=project.task(q);
+  if(!lookup){const denied=require('./policy.cjs').local({...q,lookup_only:false});check(!denied,denied?.error)}
   check(!lookup||background&&!q.generation,'invalid lookup');
   check(q.authorized===true&&(['claude','agy'].includes(q.target)||background&&q.target==='codex')&&typeof q.id==='string'&&/^[\w-]{1,80}$/.test(q.id));
   const ops=q.ops||[];
@@ -245,7 +284,7 @@ function grant(q,background=false,lookup=false){
     check(!r.closed&&!get('spent:'+hash(q.id))&&!get(textKey(q.id)),'closed or duplicate');
     const taken=get('job:'+q.id);
     if(!background)check(!taken,'closed or duplicate');
-    const aliases=q.include===undefined?(background?[]:r.manifest.map(f=>f.name)):q.include;
+    const aliases=selectedFiles(q,r,background);
     if(background){
       check(!ops.length&&r.binding&&work.current(get,r.binding),'work taken over or superseded');
       if(!q.generation)check(get('generation:'+q.room)?.id!==q.id,'reserved generation turn');
@@ -254,7 +293,10 @@ function grant(q,background=false,lookup=false){
         check(ref.key===r.binding.key&&ref.epoch===r.binding.epoch,'wrong work scope');
       }
     }
-    check(Array.isArray(aliases)&&new Set(aliases).size===aliases.length&&aliases.every(n=>r.manifest.some(f=>f.name===n)),'invalid file selection');
+    if(project.active(q)||r.required_rules?.length){
+      check(q.files===undefined&&q.file===undefined,'invalid project source');
+      q=project.build(q,r.manifest.filter(f=>aliases.includes(f.name)),r.revision,r.required_rules);
+    }
     const feedback=q.feedback||[];
     check(Array.isArray(feedback)&&feedback.length<=8);
     const stale=staleIds(r,get);
@@ -272,7 +314,7 @@ function grant(q,background=false,lookup=false){
     const ref=background?r.binding:work.bind(get,q);
     const children=background?scope.policy(q):undefined;
     const signature=(q.work||background)?hash(JSON.stringify([ref,target,model,effort,mode,prompt,
-      [...aliases].sort(),feedback,[...ops].sort(),planHash,
+      [...aliases].sort(),feedback,[...ops].sort(),planHash,...(q.projectInfo?[q.projectInfo.pin]:[]),...(q.allocation?[q.allocation]:[]),
       ...(background&&(children||q.parent!==undefined||q.resume!==undefined)?[children,q.parent,q.step,q.resume]:[])])):undefined;
     if(background&&taken&&!r.events.some(e=>e.type==='grant'&&e.id===id&&e.signature===signature))
       return {state:'conflict',id};
@@ -295,7 +337,7 @@ function grant(q,background=false,lookup=false){
       check(JSON.stringify(context).length<=64000,'context too long');
       if(q.generation)tools=generation.bind(get,q,r);
       else{
-        hint=candidates.prepare(q,ref,aliases,feedback);
+        hint=q.projectInfo?null:candidates.prepare(q,ref,aliases,feedback);
         const review=candidates.review(get,q,r,hint,staleIds,lookup);
         if(review)return review;
         candidates.add(get,put,hint,room,id);
@@ -307,8 +349,9 @@ function grant(q,background=false,lookup=false){
     put('job:'+id,{ticket,ops:tools,planHash,plan,work:ref,hintKey:hint?.key,peerHintKey:hint?.peerKey,
       generation:background?q.generation:undefined,state:background?'queued':'ready',
       expires:background&&q.parent?Math.min(get('job:'+q.parent).expires,Date.now()+900000):Date.now()+900000,
-      request:{aliases,context,room,revision,id,target,model,effort,prompt,mode,children,credits_off_confirmed,authorized:true,disposable:background}});
-    log({type:'grant',id,target,model,effort,aliases,feedback,ops:tools,work:ref,signature,
+      request:{projectInfo:q.projectInfo,allocation:q.allocation,local_reason:q.local_reason,no_extra_cost_confirmed:q.no_extra_cost_confirmed,aliases,context,room,revision,id,target,model,effort,prompt,mode,children,credits_off_confirmed,authorized:true,disposable:background}});
+    require('./monitor.cjs').mark(put,q,background?'queued':'ready');
+    log({type:'grant',id,target,model,effort,project:q.projectInfo,aliases,feedback,ops:tools,work:ref,signature,
       ...(background?{children,parent:q.parent,step:q.step,resume:q.resume,depends:q.resume?r.handoff.verified:undefined}:{})});
     return {room,revision,id,ticket};
   },background);
@@ -379,7 +422,7 @@ function claim(q,background=false){return job(q,(j,r,get,log,put)=>{
   j.work??=work.original(q.id);
   if(!background)work.begin(get,put,j.work,q.id);
   log({id:q.id,type:'claimed'});
-  const request={...j.request};
+  const request={...j.request};require('./monitor.cjs').mark(put,request,'running');
   if(background){
     delete j.request.prompt;
     delete j.request.context;
@@ -396,6 +439,9 @@ function finish(q,result,background=false,unclaimed=false){return job(q,(j,r,get
     delete j.request.prompt;
     delete j.request.context;
   }
+  require('./monitor.cjs').mark(put,j.request,result.state);
+  if(j.request.projectInfo)result={...result,project:{...j.request.projectInfo,
+    transmission:result.state==='returned'?'provider_returned':result.local==='not_started'?'not_started':'unverified'}};
   log({id:q.id,type:'receipt',target:j.request.target,result});
   return result.state==='stale'?{state:'stale'}:result;
 },background)}
@@ -403,25 +449,36 @@ function operation(q,name){return job(q,(j,r,get,log,put)=>{
   check(!r.closed&&!j.cancelled&&!staleIds(r,get).has(q.id)&&j.state==='running'&&j.expires>Date.now()&&j.ops.includes(name),'denied');
   return generation.operation(name,q,j,get,put,log);
 })}
-async function once(q,signal){
-  check(q.authorized===true&&!q.retain&&!q.checkpoint&&!q.share&&!q.cache_result&&!q.ops?.length,'temporary jobs cannot resume or operate');
-  const {target,model,effort,mode,prompt,authorized,credits_off_confirmed,id,work,lookup_only}=q;
+function onceFiles(q){
   const seen=new Set();
-  const files=(q.files===undefined?[]:snapshot(q.files)).filter(f=>{
+  return (q.files===undefined?[]:snapshot(q.files)).filter(f=>{
     if(f.kind==='frame')return true;
     const k=f.mime+':'+f.sha256;
     if(seen.has(k))return false;
     seen.add(k);
     return true;
   });
-  const request={target,model,effort,mode,prompt,authorized,credits_off_confirmed,id,work,lookup_only,disposable:true};
-  if(files.length)Object.assign(request,{revision:hash(JSON.stringify(files.map(({data,...meta})=>meta))),share:{files,ops:[]}});
-  return runText(request,signal,request.revision);
 }
-module.exports={reserveText,finishText,textStatus,textActive,runText,roomStatus,roomActive,reuse,once,purge,cancel,note,publish,inspect,revoke,read,grant,claim,finish,operation,job,staleIds,roomKey};
+const onceRevision=files=>files.length?hash(JSON.stringify(files.map(({data,...meta})=>meta))):undefined;
+async function once(q,signal){
+  check(q.authorized===true&&!q.retain&&!q.checkpoint&&!q.share&&!q.cache_result&&!q.ops?.length,'temporary jobs cannot resume or operate');
+  const files=onceFiles(q),revision=onceRevision(files);
+  const opted=project.active(q);
+  if(opted){
+    check(q.include===undefined&&q.room===undefined&&q.revision===undefined&&q.file===undefined,'invalid project source');
+    q=project.build(project.task(q),files,revision);
+  }
+  const {target,model,effort,mode,prompt,authorized,credits_off_confirmed,id,work,lookup_only}=q;
+  const request={allocation:q.allocation,local_reason:q.local_reason,no_extra_cost_confirmed:q.no_extra_cost_confirmed,target,model,effort,mode,prompt,authorized,credits_off_confirmed,id,work,lookup_only,disposable:true};
+  if(files.length)Object.assign(request,{revision,share:{files,ops:[]}});
+  const result=await runText(request,signal,request.revision);
+  return !opted?result:{...result,project:{...q.projectInfo,transmission:result.state==='returned'?'provider_returned':
+    result.local==='not_started'||result.state==='miss'?'not_started':'unverified'}};
+}
+module.exports={project_preview,reserveText,finishText,textStatus,textActive,runText,roomStatus,roomActive,reuse,once,purge,cancel,note,publish,inspect,revoke,read,grant,claim,finish,operation,job,staleIds,roomKey};
 if(require.main===module){
   const cmd=process.argv[2];
-  check(['once','purge','cancel','note','publish','inspect','revoke','grant','read','run','reuse'].includes(cmd));
+  check(['project_preview','once','purge','cancel','note','publish','inspect','revoke','grant','read','run','reuse'].includes(cmd));
   const q=JSON.parse(fs.readFileSync(0,'utf8').replace(/^\uFEFF/,''));
   Promise.resolve(cmd==='run'?(roomStatus(q)??require('./summon.cjs').shared(q)):module.exports[cmd](q))
     .then(v=>console.log(JSON.stringify(v))).catch(e=>{console.error(e.message);process.exitCode=1});

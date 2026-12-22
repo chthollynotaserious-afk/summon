@@ -2,6 +2,34 @@
 
 在仓库根目录运行 `node src/background.cjs <动作>`。
 
+## 云端派单与本机迁移
+
+先运行 `npm ci --prefix server --ignore-scripts`。MCP 的 `dispatch` 和 `node src/background.cjs dispatch` 使用同一组字段。每次显式指定 `action`。从标准输入传入下面一行即可离线检查，不会启动 CLI 工作进程。
+
+```json
+{"action":"plan","id":"review-01","target":"claude"}
+```
+
+返回 `blocked_by: "verify_cloud_destination"` 表明缺少已核实的目标。补全目的地后继续用 `plan` 检查。它只检查输入和本地占位，无法确认实际计费。使用稳定的 `id` 和下表对应的 `remote` 字段。
+
+| target | remote 中需要核实的内容 |
+| --- | --- |
+| claude | 已有云端会话的 `session`。追加消息可能无法读取历史，实际模型和档位以服务端为准。 |
+| agy | `project`，可选已有的 `conversation`。模型用 `gemini-4-neon-<effort>`，后缀与档位一致。 |
+| codex | `environment` 和 `branch`，需要 ChatGPT 登录。 |
+| codespaces | 已运行的 `codespace`、`repository`、40 位 `commit`、`suite`（head、node、python 或 npm）。需要 gh、已有 SSH 配置和支出硬限制，分别核实 `existing_ssh` 和 `spending_blocked`。仅对可信提交运行已授权的测试。 |
+
+模型任务另传 `prompt`、`model`、`effort`、`mode`。仅在授权、目标和费用均已核实时设置 `authorized=true`、`remote.verified=true`、`no_extra_cost_confirmed=true`。Claude 还要确认额外用量和自动充值关闭，设置 `credits_off_confirmed=true`。确认后用 `action=send` 发送一次。省略动作也可能发送。用原 `id`、`target` 和 `action=status` 查本地记录。状态未知先核实原单，不自动转本机。
+
+本机房间发送、临时任务和续聊也需要费用确认。省略 `remote`，按实际依赖指定 `local_reason` 为 `local_files`、`local_runtime`、`hardware`、`local_session` 或 `offline_only`。项目规则可先用 `project_preview` 预览，再把返回的 `pin` 作为 `project_pin` 与原规则一起发送。
+
+### 监控与回收
+
+- 运行 `node server/monitor.mjs`，打开 http://127.0.0.1:47631/ 。面板仅监听回环地址，约 30 分钟无人刷新后退出。MCP 的 `monitor` 读取本机账本，`monitor_observe` 记录经核实的元数据。Claude 上限 5（Goal 1、Team 2），AGY 上限 2（Goal 1、Swarm 1）。`allocation` 预留名额，不会开启供应商模式，其他设备独立运行的任务需另行核对。
+- 可用 `SUMMON_QUOTA_DIR` 指向独立采集器输出的 `quota.json` 和 `fetch-state.json` 所在目录。默认读取账本目录下的 `quota`。缺失或过期时不要推算可用额度。
+- 可选扩展需要在 Chromium 浏览器中手动加载仓库的 `CloudWatch` 目录。它读取已打开的 Claude Code 和 Antigravity 页面的可见指示信息，把会话标识摘要与状态元数据发到本机面板。页面结构或权限变化会影响显示，不能据此确认最终交付。
+- MCP 的 `claude_cloud` 支持 `list`、`track`、`append`、`status`、`observe` 和 `collect`。核实最终回复后，可用 `node server/drive-collect.mjs "<已挂载的绝对目录>"` 校验 ZIP。标准输入要求原会话、私有文件及其父目录元数据和独立固定的 SHA-256，格式见[收件测试](../server/drive-collect.test.mjs)。需要 Python 3，命令不联网、不解压到工作树，也不会代替人工验收。
+
 ## Lead 的工作方式
 
 除 `list` 外，每次从标准输入传一个 UTF-8 JSON 对象。先核对已有成果和有效授权。新通话先 `open`，后续动作均带返回的 `room` 和 `revision`。只在当前任务确有权限时传 `authorized=true`。

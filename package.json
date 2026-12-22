@@ -36,6 +36,13 @@
     "server/index.mjs",
     "server/channel.mjs",
     "server/peer.mjs",
+    "server/cloud.mjs",
+    "server/route.mjs",
+    "server/drive-collect.mjs",
+    "server/monitor.mjs",
+    "server/monitor.html",
+    "CloudWatch/",
+
     "docs/"
   ],
   "engines": {

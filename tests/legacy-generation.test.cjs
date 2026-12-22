@@ -13,7 +13,7 @@ const {tx,hash}=src('store');
 // A build that ships its own generation module sets SUMMON_TOOL_BUILD=1 and tests it itself.
 const toolBuild=process.env.SUMMON_TOOL_BUILD==='1';
 const paid=toolBuild&&'this build ships its own generation module';
-const auth={authorized:true},neon='gemini-4-neon-medium';
+const auth={local_reason:'offline_only',no_extra_cost_confirmed:true,authorized:true},neon='gemini-4-neon-medium';
 // Legacy records are opaque here: only their shape as this build reads it matters.
 const plan={opaque:'legacy-plan'};
 const slot=id=>'legacy-slot:'+id,approval=id=>'legacy-approval:'+id;

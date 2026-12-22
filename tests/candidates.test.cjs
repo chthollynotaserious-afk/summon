@@ -4,7 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const base=path.resolve(process.env.CANDIDATE||path.join(__dirname,'..'));
 const tmp=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-hints-'));
 const db=require(path.join(base,'src/room.cjs')),bg=require(path.join(base,'src/background.cjs'));
-const auth={authorized:true};
+const auth={local_reason:'offline_only',no_extra_cost_confirmed:true,authorized:true};
 const ask={...auth,target:'agy',model:'fixture',effort:'medium',mode:'raw'};
 const A='审查登录模块的并发问题', B='检查登录模块是否存在并发风险';
 const open=(work,files)=>bg.run('open',{...auth,work,files});

@@ -1,0 +1,106 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summon · 任务监控</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--paper:white;--ink:#182331;--muted:#586677;--line:#dfe4e9;--green:#08725f;--mint:#def3eb;--amber:#985010;--sand:#fff0d9;--blue:#295ca5;--ice:#e6efff;--shade:#eef1f5}
+@media(prefers-color-scheme:dark){:root{--bg:#15181c;--paper:#1e2329;--ink:#ecf0f6;--muted:#aab5c4;--line:#353e49;--green:#6ee4bd;--mint:#163e36;--amber:#ffbf78;--sand:#462f20;--blue:#9bbfff;--ice:#243756;--shade:#282f39}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0 auto;max-width:930px;padding:18px clamp(12px,3vw,26px);background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header,.row,.brand,.split,nav{display:flex;align-items:center;gap:8px}header,.split{justify-content:space-between}.brand{font-weight:700;font-size:19px;letter-spacing:-.5px}svg{width:29px;height:29px}button,input{font:inherit;color:inherit;background:transparent}button{border:0;cursor:pointer;padding:4px 7px;border-radius:7px}button:hover,button[aria-pressed=true]{background:var(--shade);color:var(--ink)}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}small,.dim,footer{font-size:12px;color:var(--muted)}.sync{color:var(--green);font-size:12px}.lost{color:var(--amber)}
+#list{overflow-x:auto;border-radius:12px}
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(168px,1fr));gap:9px}
+.lane{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden}
+.lane h2{margin:0;padding:9px 12px;font-size:13px;font-weight:700;line-height:1.45;background:var(--shade);border-bottom:1px solid var(--line)}
+#other{margin-top:9px}#other h2{color:var(--muted)}
+.job{padding:11px 12px;font-size:13px}
+.job+.job{border-top:1px solid var(--line)}
+.who{font-weight:600;overflow-wrap:anywhere;line-height:1.45}
+.meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px}
+.level{font:12px Consolas,monospace;color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.badge{min-width:0;padding:2px 7px;border-radius:7px;font-size:12px;overflow-wrap:anywhere;background:var(--mint);color:var(--green)}
+.attention{background:var(--sand);color:var(--amber)}
+.empty{margin:0;padding:22px 12px;text-align:center;font-size:12px;color:var(--muted)}
+.pool summary{cursor:pointer}
+#quota{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:9px;margin:12px 0}.pool{background:var(--paper);padding:12px;border-radius:12px;border:1px solid var(--line);font-size:13px}.pool .split{flex-wrap:wrap}.pool progress{display:block;appearance:none;width:100%;height:5px;margin:5px 0;border:0;background:var(--shade);border-radius:8px;overflow:hidden}.pool progress::-webkit-progress-bar{background:var(--shade)}.pool progress::-webkit-progress-value{background:var(--green)}.pool .line{margin-top:10px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}.pool{min-width:0}.pool .dim{font-variant-numeric:tabular-nums}.pool details{border:0;box-shadow:none}.pool summary{padding:10px 0 0;color:var(--blue)}.pool .lost{color:var(--amber)}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#126857"/><path d="M7 19h4l3-10 4 14 3-10 2 5h3" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>Summon</div><div class="row"><span class="sync" role="status" id="live">连接账本…</span><button id="refresh" title="刷新本机账本" aria-label="刷新本机账本">↻</button></div></header>
+<section id="quota" aria-label="订阅额度"></section>
+<main>
+<div id="list" role="region" aria-label="任务列表" tabindex="0"><div class="lanes">
+<section class="lane" aria-labelledby="head-codex"><h2 id="head-codex">Codex</h2><div id="lane-codex"><p class="empty">加载中…</p></div></section>
+<section class="lane" aria-labelledby="head-claude"><h2 id="head-claude">Claude</h2><div id="lane-claude"><p class="empty">加载中…</p></div></section>
+<section class="lane" aria-labelledby="head-agy"><h2 id="head-agy">AGY</h2><div id="lane-agy"><p class="empty">加载中…</p></div></section>
+</div></div>
+<section class="lane" id="other" aria-labelledby="head-other" hidden><h2 id="head-other">未归属</h2><div id="lane-other"></div></section>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const states={unknown:'投递未知',external:'已登记',sending:'投递中',queued:'已入队',running:'已见运行',final:'已回复',returned:'已返回',waiting:'等待输入',failed:'失败',not_sent:'未发送',blocked:'已阻塞',ready:'待派发',stale:'已失效',stopped:'已停止',unresolved:'待核对'};
+// 先按 target 归列；target 不可识别时才看专属路由；仍无法确认的进入列下方的「未归属」。
+const owners=new Map([['codex','codex'],['claude','claude'],['agy','agy']]);
+const routeOwners=new Map([['oracle','codex'],['codex_cloud','codex'],['claude_cloud','claude'],['agy_remote','agy']]);
+const laneOf=r=>owners.get(String(r.target||'').trim().toLowerCase())||routeOwners.get(r.route)||'other';
+const clock=t=>new Date(t).toLocaleTimeString('zh-CN',{hour12:false});
+const node=(type,cls,text)=>{const x=document.createElement(type);x.className=cls;if(text!=null)x.textContent=text;return x};
+const pair=(a,b)=>{const x=node('div','split');x.append(a,b);return x};
+const english={high:'高',xhigh:'超高',medium:'中',low:'低',max:'最高',none:'无',auto:'自动'};
+let data,offline=false,busy=false;
+function drawQuota(){
+ const root=el('quota'),key=JSON.stringify([offline,data?.quotas]);if(root.dataset.key===key)return;root.dataset.key=key;const expanded=root.querySelector('details')?.open;
+ root.replaceChildren();
+ for(const [id,title] of [['claude','Claude'],['antigravity','AGY · Gemini']]){
+  const p=data?.quotas?.find(x=>x.id===id);
+  const box=node('div','pool'),updating=!offline&&p?.refreshing===true;
+  box.append(pair(node('b','',title),node('span','dim',p?.at?(updating?'更新中 · 上次采集 ':'采集 ')+clock(p.at):'采集时间未知')));
+  const more=node('details','');more.open=!!expanded;more.append(node('summary','','AGY · Claude / GPT ▾'));
+  if(!p?.bars.some(x=>!x.other))box.append(node('div','line dim','暂无可核实额度'));
+  for(const b of p?.bars||[]){
+   const row=node('div','line'),old=b.stale||offline;
+   const remaining=Math.round((100-b.used)*10)/10;
+   row.append(pair(node('span','',b.label),node('b',old?'lost':'',old?(updating&&b.previousValid===true?'上次剩余 '+remaining+'%':'待更新'):'剩余 '+remaining+'%')));
+   if(!old){const gauge=node('progress','');gauge.max=100;gauge.value=remaining;gauge.setAttribute('aria-label',(b.other?'AGY · Claude / GPT':title)+' '+b.label+'剩余');row.append(gauge)}
+   const reset=b.reset?new Date(b.reset).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+' 重置':'重置时间未知';
+   row.append(node('div','dim',(old?'上次已用 ':'已用 ')+b.used+'% · '+reset));
+   (b.other?more:box).append(row);
+  }
+  if(more.children.length>1)box.append(more);
+  root.append(box);
+ }
+}
+function activeRows(data){
+ const rows=(data?.rows||[]).filter(r=>r.state==='waiting'||(!r.closed&&!['final','returned','stopped','failed','not_sent','blocked'].includes(r.state)));
+ const t=data?.thread;
+ if(t&&!['turn_end','stopped','archived'].includes(t.state))rows.push({...t,target:'codex',route:'oracle',state:t.failed?'lost':!t.checked?'syncing':t.stale?'idle':'recent'});
+ return rows.sort((a,b)=>(b.at||0)-(a.at||0));
+}
+function draw(){
+ drawQuota();
+ const lanes={codex:[],claude:[],agy:[],other:[]};
+ for(const r of activeRows(data)){
+  const v=offline?null:r.live;
+  const state=offline?'失联':r.state==='unknown'?'投递未知':({running:'运行中',waiting:'等待输入',unread:'未读回复'})[v?.state]||
+    ({lost:'同步失联',idle:'暂无活动',syncing:'同步中',recent:'近期活跃',waiting:'等待输入'})[r.state]||
+    (r.stale?'待核实':states[r.state]||r.state);
+  const level=Object.keys(english).find(k=>k===v?.effort||english[k]===v?.effort)||r.profile?.effort||r.effort||'unknown';
+  const entry=node('div','job'),meta=node('div','meta');
+  const effort=node('span','level',level);
+  if(!v?.effort&&!r.profile?.effort&&r.route!=='oracle'&&r.effort)effort.title='派单请求值，未核实';
+  meta.append(effort,node('span','badge '+(/未知|失联|待核实|等待|暂无/.test(state)?'attention':''),state));
+  entry.append(node('div','who',r.title||r.id||'未命名任务'),meta);
+  lanes[laneOf(r)].push(entry);
+ }
+ const blank=offline?'暂时无法同步':!data?.rows?.length&&!data?.thread?'暂无观测记录':'暂无未结束的会话';
+ for(const id of ['codex','claude','agy'])el('lane-'+id).replaceChildren(...(lanes[id].length?lanes[id]:[node('p','empty',blank)]));
+ el('lane-other').replaceChildren(...lanes.other);el('other').hidden=!lanes.other.length;
+}
+async function refresh(){
+ if(busy)return;busy=true;
+ try{
+  const res=await fetch('/snapshot',{cache:'no-store',headers:{'X-Summon-Read':'1'},signal:AbortSignal.timeout(3500)});
+  if(!res.ok)throw Error();data=await res.json();
+  offline=false;el('live').className='sync';el('live').textContent='● 账本在线';
+  el('live').title='网页同步 · Claude '+(data.sync?.claude||'offline')+' · AGY '+(data.sync?.agy||'offline');
+  draw();
+ }catch{offline=true;el('live').className='lost';el('live').textContent='账本失联';draw()}
+ finally{busy=false}
+}
+el('refresh').onclick=refresh;refresh();setInterval(refresh,5000);
+</script></html>

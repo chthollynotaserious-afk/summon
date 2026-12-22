@@ -11,7 +11,7 @@ const {shared,relay}=require('../src/summon.cjs');
 const file=n=>path.join(__dirname,'fixtures',n);
 const publish=()=>db.publish({authorized:true,files:['a.png','b.png'].map(n=>({file:file(n)}))});
 // Ordinary AGY Neon turns stay available. This build grants no room tools.
-const q={target:'agy',authorized:true,mode:'creative',model:'gemini-4-neon-high',effort:'high',prompt:'check'};
+const q={local_reason:'offline_only',no_extra_cost_confirmed:true,target:'agy',authorized:true,mode:'creative',model:'gemini-4-neon-high',effort:'high',prompt:'check'};
 test('blank after header fails',async()=>{
   const r=await relay({...q,prompt:'blank',model:'future/Model',effort:'tiny'});
   assert.equal(r.error,'empty_body');

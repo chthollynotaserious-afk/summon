@@ -12,7 +12,7 @@ const work=require(path.join(base,'src/work.cjs'));
 const env={...process.env,NODE_OPTIONS:'',HOME:root,USERPROFILE:root,TEMP:root,TMP:root,
   SUMMON_LOCAL_CONFIG:path.join(__dirname,'empty.json'),CODEX_HOME:root,CODEX_CLI:at('unavailable'),
   OPENAI_API_KEY:'fixture-for-removal-only'};
-const auth={authorized:true};
+const auth={local_reason:'offline_only',no_extra_cost_confirmed:true,authorized:true};
 const cli=(action,q)=>{
   const r=spawnSync(process.execPath,['--require',path.join(__dirname,'background-fixture.cjs'),
     path.join(base,'src/background.cjs'),action],{input:JSON.stringify(q),encoding:'utf8',

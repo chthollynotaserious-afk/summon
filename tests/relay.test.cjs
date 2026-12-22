@@ -13,7 +13,7 @@ test('Summon config wins over the legacy launcher setting',()=>{
   assert.equal(localConfigEnv({[legacyConfigKey]:'old.json',SUMMON_LOCAL_CONFIG:'new.json'}),'new.json');
 });
 const {prompt,receipt}=require('../src/wish.cjs');
-const q={target:'claude',model:'future/Model',effort:'tiny',mode:'creative',prompt:'song',retain:true,authorized:true,credits_off_confirmed:true};
+const q={local_reason:'offline_only',no_extra_cost_confirmed:true,target:'claude',model:'future/Model',effort:'tiny',mode:'creative',prompt:'song',retain:true,authorized:true,credits_off_confirmed:true};
 test('creative body and missing identity',()=>{
   assert.equal(receipt('  song\n').output,'  song\n');
   assert.equal(receipt('song').reported.model,'UNKNOWN');

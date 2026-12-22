@@ -6,7 +6,7 @@
 
 **让 Codex、Claude Code 和 Antigravity CLI（AGY）在后台按需合作。** 你提出目标，Lead 自己动手，遇到具体缺口再请另一家补充或独立复核。你随时可以改方向或接管，最后拿到一份由 Lead 核验过的结果。
 
-**0.9.0-rc.1 · 功能冻结，进入稳定性观察期。** 接下来根据实际使用中发现的问题修复。远程和移动端管理交给 IDE。
+**基于 0.9.0-rc.1 的开发分支。** 云端路由与监控面板尚未发版。下方实测数据来自此前的 RC。
 
 ## Summon 有多轻？
 
@@ -46,7 +46,7 @@
 准备 Node.js 22.13+、npm 和已登录的目标 CLI，然后运行：
 
 ~~~sh
-git clone https://github.com/chthollynotaserious-afk/summon.git
+git clone --branch codex/cloud-monitor-handoff https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 npm ci --prefix server --ignore-scripts
 npm run plugin:prepare
@@ -63,9 +63,24 @@ codex plugin add summon@summon-cli
 
 派发前核对订阅和授权。Claude 需确认 Usage credits 和自动充值关闭。AGY 禁用额外积分。调用次数上限无法保证费用上限。本版本不提供付费生成。
 
+## 云端派单与本机迁移
+
+安装服务端依赖后，用 MCP 的 `dispatch`，或把以下 JSON 通过标准输入交给 `node src/background.cjs dispatch`。
+
+```json
+{"action":"plan","id":"review-01","target":"claude"}
+```
+
+预期返回 `blocked_by: "verify_cloud_destination"`。这个示例不会启动模型。请显式指定动作，省略动作且参数齐全时可能实际发送。
+
+- 云端可选 Claude 已有会话、AGY 远端项目、Codex 环境和分支，或已运行的 GitHub Codespace。先核实目的地和费用，路由受阻不会自动转本机。
+- 本机派单、房间发送和续聊需增加 `local_reason`、`no_extra_cost_confirmed: true`。Claude 还需 `credits_off_confirmed: true`。详见[参数和迁移指南](docs/usage.zh-CN.md#云端派单与本机迁移)。
+- 运行 `node server/monitor.mjs` 打开[本机三列面板](http://127.0.0.1:47631/)。额度依赖外部采集器，可选 [CloudWatch 扩展](CloudWatch/)只同步支持的网页指示信息。
+- 用 `claude_cloud` 登记已有会话、记录已核实状态和回收指定摘要的文件。已入队仍需等回执，状态不明先查原单。
+
 ## 开发与兼容
 
-后台入口为 `node src/background.cjs <动作>`，除 `list` 外从标准输入读取 UTF-8 JSON。原文字入口 `node src/summon.cjs` 和 MCP 接口仍可用。从旧版本升级时，未结任务照常可用。旧版留下的生成记录只能在 `status`、`trace` 中查看或撤销，详见 [CLI 手册](docs/usage.zh-CN.md)。正在运行的 MCP 宿主需重启才会加载新代码。
+后台入口为 `node src/background.cjs <动作>`，除 `list` 外从标准输入读取 UTF-8 JSON。原文字入口 `node src/summon.cjs` 和 MCP 接口仍可用。从旧版本升级时，请先按原 ID 核对未结任务，新一轮发送使用更新后的字段。旧版留下的生成记录只能在 `status`、`trace` 中查看或撤销，详见 [CLI 手册](docs/usage.zh-CN.md)。正在运行的 MCP 宿主需重启才会加载新代码。
 
 离线测试运行 `npm test` 和 `npm test --prefix server`。视频测试需设置 `FFMPEG` 和 `FFPROBE`，或在仓库根目录创建已忽略的 `runtime-paths.json`，例如 `{"ffmpeg":"C:/tools/ffmpeg.exe","ffprobe":"C:/tools/ffprobe.exe"}`，相对路径从仓库根目录解析。
 

@@ -12,7 +12,7 @@ const base=path.resolve(process.env.CANDIDATE||path.join(import.meta.dirname,'..
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-replay-'));
 const db=createRequire(import.meta.url)(path.join(base,'src/room.cjs'));
 const trace=path.join(root,'trace');
-const q={target:'agy',authorized:true,model:'future/Model',effort:'tiny',mode:'raw',prompt:'synthetic-only'};
+const q={local_reason:'offline_only',no_extra_cost_confirmed:true,target:'agy',authorized:true,model:'future/Model',effort:'tiny',mode:'raw',prompt:'synthetic-only'};
 async function connect(extra={}){
   const client=new Client({name:'fixture',version:'1'});
   await client.connect(new StdioClientTransport({command:process.execPath,

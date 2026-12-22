@@ -7,7 +7,7 @@ const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'su
 const base=path.resolve(process.env.CANDIDATE||path.join(__dirname,'..'));
 const src=name=>require(path.join(base,'src',name+'.cjs'));
 const db=src('room'),bg=src('background');
-const auth={authorized:true};
+const auth={local_reason:'offline_only',no_extra_cost_confirmed:true,authorized:true};
 const route={target:'agy',model:'fixture',effort:'medium'};
 const ask={...auth,...route,mode:'raw'};
 const file=path.join(root,'test.js');

@@ -89,6 +89,16 @@ async function cleanSession(cmd,cwd,stdout){
     {cwd,env:cmd.env,windowsHide:true,timeout:15000},err=>resolve(err?'failed':'clean_command_ok')));
 }
 async function relay(q,signal) {
+  const policy=require('./policy.cjs');
+  const denied=policy.local(q);
+  if(denied||q.lookup_only)return denied||{state:'miss'};
+  try{return await policy.limited(q,()=>localRelay(q,signal))}
+  catch(e){
+    if(!policy.isCapacity(e))throw e;
+    return {state:'blocked',error:e.message,local:'not_started',fallback:false};
+  }
+}
+async function localRelay(q,signal) {
   if(q.disposable&&(q.retain||q.checkpoint))throw Error('no resume');
   if (!['agy','claude','codex'].includes(q.target) || !['raw','creative','engineering'].includes(q.mode)
       || ![q.model,q.effort,q.prompt].every(v=>typeof v==='string' && v.trim())
@@ -157,8 +167,8 @@ module.exports = {relay,shared,command,cleanSession,systemEnv};
 if (require.main===module) {
   const controller = new AbortController();
   process.on('SIGINT',()=>controller.abort());
-  (async()=>{const q=read(0);if(q.share||q.files)throw Error('Use room run or once');return require('./room.cjs').runText(q,controller.signal)})().then(r=>{
+  (async()=>{const q=read(0);if(q.share||q.files)throw Error('Use room run or once');if(q.action||!q.local_reason&&!q.lookup_only)return (await import('../server/route.mjs')).dispatch(q);return require('./room.cjs').runText(q,controller.signal)})().then(r=>{
     console.log(JSON.stringify(r));
-    if (!['returned','duplicate','miss'].includes(r.state)) process.exitCode=1;
+    if (!['returned','duplicate','miss','queued','external'].includes(r.state)) process.exitCode=1;
   }).catch(e=>{console.error(e.message);process.exitCode=1;});
 }

@@ -14,9 +14,12 @@ for(const target of ['claude','agy']) test(target+' single CLI invocation per tu
     try{
       await client.connect(new StdioClientTransport({command:process.execPath,cwd:import.meta.dirname,
         args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SUMMON_ROOM_HOME:root,SUMMON_SESSIONS:root,TRACE_TEST:trace,SUMMON_LOCAL_CONFIG:path.join(root,'none')}}));
-      assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['dialogue','followup','room_read','room_revoke','room_run','room_status','spawn','status','stop','work_control']);
+      assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['claude_cloud','dialogue','dispatch','followup','monitor','monitor_observe','room_read','room_revoke','room_run','room_status','spawn','status','stop','work_control']);
       const call=async(name,args)=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
-      const q={id,target,model:'future/Model',effort:'tiny',authorized:true,credits_off_confirmed:true,
+      const plan=await call('dispatch',{action:'plan',id:'preview',target});
+      assert.equal(plan.blocked_by,'verify_cloud_destination');
+      assert.ok(Array.isArray((await call('monitor',{})).rows));
+      const q={local_reason:'offline_only',no_extra_cost_confirmed:true,id,target,model:'future/Model',effort:'tiny',authorized:true,credits_off_confirmed:true,
         mode:'engineering',prompt:id,...(checkpoint?{checkpoint}:{retain:true})};
       const op=checkpoint?'followup':'spawn';
       const direct=await call(op,q);
@@ -40,7 +43,7 @@ test('async, bounded wait, stop and CLI failure do not resubmit',async()=>{
     await client.connect(new StdioClientTransport({command:process.execPath,cwd:import.meta.dirname,
       args:['--require','../tests/mock.cjs','index.mjs'],env:{...process.env,SUMMON_ROOM_HOME:root,SUMMON_LOCAL_CONFIG:path.join(import.meta.dirname,'none')}}));
     const call=async(name,args)=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
-    const q={target:'agy',model:'future/Model',effort:'tiny',mode:'creative',authorized:true};
+    const q={local_reason:'offline_only',no_extra_cost_confirmed:true,target:'agy',model:'future/Model',effort:'tiny',mode:'creative',authorized:true};
     for (const wait_seconds of [0,1]) {
       const id='async'+wait_seconds;
       assert.equal((await call('spawn',{...q,id,prompt:'hang',wait_seconds})).state,'running');

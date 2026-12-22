@@ -28,13 +28,27 @@ async function collect(job,seconds) {
   if(job.disposable&&value.state==='returned')job.value={state:'returned',delivered:true};
   return reply(value);
 }
-const task = {id,wait_seconds,work:workRef,target:z.enum(['claude','agy']),model:z.string(),effort:z.string(),
+import {schema as routeSchema,dispatch,options as routeOptions} from './route.mjs';
+import policy from '../src/policy.cjs';
+import monitor from '../src/monitor.cjs';
+server.registerTool('monitor_observe',{description:'Save a full metadata snapshot for a verified job from the provider UI or structured receipt. Use epoch milliseconds at observation. Omit unknowns. Never infer from title, prompt or requested settings. Does not update job state.',inputSchema:monitor.observation},async q=>reply(monitor.observe(q)));
+server.registerTool('monitor',{description:'Read-only Summon job snapshot. No provider calls. Stale or unknown jobs must be checked at their source. Counts apply to this ledger only.',inputSchema:z.strictObject({})},async()=>reply(monitor.snapshot()));
+async function routed(q){
+  try{return reply(await dispatch(q))}
+  catch(e){return reply({state:'blocked',error:policy.isCapacity(e)?e.message:'verify_job_before_retry',fallback:false})}
+}
+server.registerTool('dispatch',{description:'Cloud first. plan or send a single authorized job. Specify verified remote destination and verified no extra cost. Claude existing session, AGY project, Codex environment+branch, or already running spend-blocked Codespace for pinned tests. Local requires concrete local_reason. Never auto-fallback. status reads ledger; resolve requires verified outcome.',inputSchema:routeSchema},routed);
+const task = {...routeOptions,id,wait_seconds,work:workRef,target:z.enum(['claude','agy']),model:z.string(),effort:z.string(),
   mode:z.enum(['engineering','creative','raw']),prompt:z.string(),
   authorized:z.literal(true),credits_off_confirmed:z.boolean().optional(),
   lookup_only:z.boolean().optional().describe('Exact replay lookup only. A miss never launches a CLI.'),
   cache_result:z.boolean().optional().describe('Opt in to local storage of a successful reply. Replay identical request with same id to retrieve existing. Incompatible with disposable.')};
 
 function start(q,run=relayModule.relay) {
+  if(!q.room&&!q.lookup_only){
+    if(!q.local_reason&&!q.checkpoint)return routed(q);
+    const denied=policy.local(q);if(denied)return reply(denied);
+  }
   if(q.disposable&&(q.cache_result||q.retain))return reply({state:'invalid',error:'disposable cannot persist'});
   if(q.target==='claude'&&!q.credits_off_confirmed)return reply({state:'invalid',error:'confirm credits first'});
   const scope=q.room?{room:q.room,revision:q.revision,id:q.id,ticket:q.ticket}:null;
@@ -58,7 +72,7 @@ function start(q,run=relayModule.relay) {
     });
   return collect(job,q.wait_seconds ?? 45);
 }
-server.registerTool('spawn',{description:'Send one authorized text job to Claude or AGY. Choose model and effort yourself. Set disposable for temporary local session cleanup or retain for followup. Waits 45s for reply, 0 for async. If running, use status with the same id.',
+server.registerTool('spawn',{description:'Cloud first. Prefer dispatch; local requires local_reason and no_extra_cost_confirmed. Choose model and effort yourself. Set disposable for temporary local session cleanup or retain for followup. Waits 45s for reply, 0 for async. If running, use status with the same id.',
   inputSchema:z.strictObject({...task,retain:z.boolean().optional(),disposable:z.boolean().optional()})},q=>start(q));
 server.registerTool('followup',{description:'Send only the delta to the retained provider session with a fresh job id. Waits 45s, 0 for async. If running, use status.',
   inputSchema:z.strictObject({...task,checkpoint:z.string()})},q=>start(q));
@@ -96,4 +110,9 @@ function shutdown(){for (const job of jobs.values()) if(job.value.state==='runni
 server.server.onclose=shutdown;
 process.on('SIGTERM',()=>{shutdown();process.stdin.destroy();});
 process.on('SIGINT',()=>{shutdown();process.stdin.destroy();});
+import {run as cloudRun,schema as cloudSchema} from './cloud.mjs';
+server.registerTool('claude_cloud',{description:'Existing verified Cloud session only. list shows up to 100 tracked local jobs. track registers external work without sending. append sends once with explicit permission and credits off. status checks local ledger and recovers a pinned inbox file if present. observe records a verified Desktop/web observation. collect verifies a staged inbox file against a supplied SHA256. queued is never completion. No retries or remote cancellation.',inputSchema:cloudSchema},async q=>{
+  try{return reply(await cloudRun(q))}catch(e){return {...reply({error:e.code||e.message}),isError:true}}
+});
+
 await server.connect(new StdioServerTransport());

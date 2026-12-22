@@ -4,7 +4,7 @@ process.env.SUMMON_LOCAL_CONFIG=path.join(__dirname,'empty.json');
 const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'once-check-'));
 const db=require('../src/room.cjs');
 const files=['a.png','b.png'].map(n=>({file:path.join(__dirname,'fixtures',n)}));
-const q={authorized:true,target:'agy',mode:'creative',model:'fixture',effort:'low',prompt:'hello'};
+const q={local_reason:'offline_only',no_extra_cost_confirmed:true,authorized:true,target:'agy',mode:'creative',model:'fixture',effort:'low',prompt:'hello'};
 let runs=0,cleaned=0,cwd;
 const id=require('node:crypto').randomUUID();
 require('node:child_process').execFile=(exe,args,opts,cb)=>{
