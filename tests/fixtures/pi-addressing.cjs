@@ -464,6 +464,58 @@ for(const line of ['比对 Codex 和 Claude 的额度口径','请检查 Claude �
 }
 const branchCases=cases.slice(branchStart);
 
+// A later clause is another instruction, not automatically part of the
+// original consent. Cover implicit aliases and the terminal member-list form.
+const clauseStart=cases.length;
+for(const [body,positive] of [
+  ['各自检查，不要都去做'],
+  ['各自检查，A 先做，B 后做'],
+  ['各自检查，Lead 先做，Claude 后做'],
+  ['各自检查，但 B 等 A'],
+  ['各自检查但Claude等Lead'],
+  ['各自检查 Claude 留到明天'],
+  ['各自检查，但只挑一个'],
+  ['各自检查；这不是授权'],
+  ['各自检查，这次只算 Lead'],
+  ['各自检查，但是得先点头'],
+  ['各自检查，不着急派发'],
+  ['各自检查！\n待命'],
+  ['各自检查，A 优先，B 候补'],
+  ['各自检查，后一个听我口令'],
+  ['各自检查，留一个人备用'],
+  ['各自检查文件——改成一个人来'],
+  ['各自检查，这仅是文案草案'],
+  ['各自检查，前一位交卷另一位才能接'],
+  ['各自检查这一组数据，不过我还在考虑'],
+  ['independently review. Choose just one.'],
+  ['independently review. One of them is enough.'],
+  ['independently review; Neither has clearance.'],
+  ['independently review but Claude is on standby.'],
+  ['independently review, actually this is a draft.'],
+  ['independently review, stand by for clearance.'],
+  ['independently review — assign a single reviewer.'],
+  ['independently review. Pick either one.'],
+  ['各自检查，不要同时修改同一文件',true],
+  ['各自检查两份日志，给出风险，不要发邮件',true],
+  ['各自检查部署脚本，仅读，不要运行命令',true],
+  ['各自检查，列出需要更新的依赖',true],
+  ['各自检查输入限制，禁止收集密码',true],
+  ['各自检查这个错误，输出修复建议和理由',true],
+  ['各自检查以下代码。\n~~~\nClaude 留到明天\n~~~',true],
+  ['independently review. Report the risks, do not change the files.',true],
+  ['independently check, skip generated files.',true],
+  ['independently review. Do not deploy.',true],
+  ['independently review. Do not inspect credentials.',true]
+]){
+  const line=(/^[a-z]/i.test(body)?'@Codex and @Claude ':'@Lead 和 @Claude ')+body;
+  add('ui',line,positive?'AB':'');
+  add('terminal',line);
+  for(const op of ['work','discuss']){
+    add('terminal','/summon '+op+' codex,claude '+body,positive?'AB':'','',op==='work'?[false]:[false,true]);
+  }
+}
+const clauseCases=cases.slice(clauseStart);
+
 async function exercise(row){
   const {channel,line,desk,profile,approve}=row,r=setup(desk,profile),questions=[];
   const confirm=async msg=>{questions.push(msg);return approve};
@@ -485,7 +537,8 @@ module.exports={cases,exercise,cleanup,supplemental};
 if(require.main===module)(async()=>{
   try{
     const selection=process.argv.includes('--supplemental')?supplemental:
-      process.argv.includes('--conditions')?branchCases:cases;
+      process.argv.includes('--conditions')?branchCases:
+      process.argv.includes('--clauses')?clauseCases:cases;
     for(const row of selection)console.log(JSON.stringify({...row,...await exercise(row)}));
   }finally{cleanup()}
 })();
