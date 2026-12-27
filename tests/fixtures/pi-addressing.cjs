@@ -410,6 +410,54 @@ for(const op of ['work','discuss']){
 }
 const supplemental=cases.slice(originalSize);
 
+const branchStart=cases.length;
+for(const [line,expected] of [
+    ['@Codex 若环境支持新格式，就输出 JSON，否则给出兼容方案。','A'],
+    ['@Claude 如果测试失败，报告原因。否则列出运行结果。','B'],
+    ['@Codex If the tests fail, explain failures. Otherwise summarize the output.','A'],
+    ['@Codex 若审批通过，请开始，否则待命。',''],
+    ['@Claude 如果我同意就执行，否则不要开始',''],
+    ['@Codex If I approve, review it. Otherwise do nothing.',''],
+    ['@Claude 如果条件成立，就交给另一人。',''],
+    ['@Codex 和 @Claude 各自检查，如果环境满足就执行，否则等批准',''],
+    ['若审批通过再联系 Claude',''],
+    ['如果我批准再动手',''],
+    ['If I approve, send it to Codex',''],
+    ['等我同意，别急着做',''],
+    ['只给 Claude 一个人做',''],
+    ['只让 Claude 先看',''],
+    ['请给 Claude 发任务',''],
+    ['仅通知 Codex',''],
+    ['先别问诊',''],
+    ['不要调用模型',''],
+    ['先不要通知任何人',''],
+    ['Do not call any model',''],
+    ['No model calls please',''],
+    ['Do not ask the desk',''],
+    ['Only send to Claude',''],
+    ['Let Codex review this',''],
+    ['Assign this to Claude',''],
+    ['Codex 和 Claude 各自检查',''],
+    ['Codex 和 Claude 并行处理',''],
+    ['Codex and Claude independently review this',''],
+    ['@Codex 和 Claude 各自检查',''],
+    ['@Codex and Claude independently review the log',''],
+    ['@Codex 或 Claude 先检查',''],
+    ['Codex 和 @Claude 各自检查',''],
+    ['@Codex、Claude：各自检查',''],
+    ['@Claude 先让 Codex 核实',''],
+    ['@Codex 检查 Claude 的错误日志','A'],
+    ['@Claude 对比 Codex 和 Claude 的用量','B'],
+    ['@Claude Check Codex log entries without modifying files.','B'],
+    ['@Codex Review the report.','A'],
+    ['@Codex 检查这段“只给 Claude 发”的提示','A'],
+])for(const channel of ['ui','terminal'])add(channel,line,expected);
+for(const line of ['@Lead 和 Claude 各自检查','@Lead 或 Claude 先检查','@A 以及 Claude 各自检查'])add('ui',line);
+for(const line of ['比对 Codex 和 Claude 的额度口径','请检查 Claude 的报错日志','核对新格式，不要修改文件']){
+  for(const channel of ['ui','terminal'])add(channel,line,'DA','',[true]);
+}
+const branchCases=cases.slice(branchStart);
+
 async function exercise(row){
   const {channel,line,desk,profile,approve}=row,r=setup(desk,profile),questions=[];
   const confirm=async msg=>{questions.push(msg);return approve};
@@ -430,7 +478,8 @@ async function exercise(row){
 module.exports={cases,exercise,cleanup,supplemental};
 if(require.main===module)(async()=>{
   try{
-    const selection=process.argv.includes('--supplemental')?supplemental:cases;
+    const selection=process.argv.includes('--supplemental')?supplemental:
+      process.argv.includes('--conditions')?branchCases:cases;
     for(const row of selection)console.log(JSON.stringify({...row,...await exercise(row)}));
   }finally{cleanup()}
 })();
