@@ -188,19 +188,20 @@ test('interjection explicitly asks for one new independent ticket and STOP bypas
   assert.match(w.view().jobs[1].body,/待核实/);
 });
 
-test('native quota notice contains no body or identifier, low weekly balance blocks an already previewed turn',async t=>{
+test('native quota notice contains no body or identifier, low Codex balance leaves independent CLI available',async t=>{
   const f=setup(t),w=f.connect();
   await w.bind('lead',f.a);
   const q=await w.preview('@Lead 不能出现在通知中的文字');
   await require('../src/pi/quota.cjs').updateCodex(f.project,async()=>({
     primary:{windowDurationMins:10080,usedPercent:90.1,resetsAt:Math.floor(Date.now()/1000)+600},
   }));
-  await until(()=>w.view().halted);
+  await until(()=>w.view().quotas.some(q=>q.tag.includes('停派')));
+  assert.equal(w.view().halted,false);
   assert.equal(w.view().floor,10);
   assert.deepEqual(w.last('notify'),{kind:'notify',event:'quota'});
   await w.answer(q);
-  assert.equal(f.c.board().jobs.length,0);
-  assert.equal(f.calls(f.a).length,0);
+  await until(()=>f.calls(f.a).length===1);
+  await settle(f.c,1);
 });
 
 test('native directory picker only reads the chosen file, never follows links or treats a citation as a command',async t=>{

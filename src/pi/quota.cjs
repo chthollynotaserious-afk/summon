@@ -5,7 +5,8 @@ const {root,check,tx,hash}=require('../store.cjs');
 const {systemEnv}=require('../summon.cjs');
 const {parseStrictJson}=require('../strict-json.cjs');
 const {poolOf,balance}=require('./routing.cjs');
-const gate=target=>'pi:quota:'+target+':gate';
+const bucket=t=>['ds','kimi'].includes(t)?'go':t;
+const gate=target=>'pi:quota:'+bucket(target)+':gate';
 const exhausted=(get,target='agy')=>get(gate(target))?.exhausted===true;
 // Positive percentages only influence ranking. A refill, however, can
 // remove a hard gate. A rolled-back clock must not use a future refill.
@@ -13,7 +14,7 @@ const clockUncertain=(get,target,now)=>{
   const s=get(gate(target));
   return (s?.refillAt??s?.at)>now;
 };
-const key=(project,target)=>'pi:quota:'+target+':'+hash(project);
+const key=(project,target)=>'pi:quota:'+bucket(target)+':'+hash(project);
 function read(){
   const exe=process.platform==='win32'?path.join(os.homedir(),'.local','bin','agy.exe'):'agy';
   return new Promise((resolve,reject)=>{
@@ -22,14 +23,15 @@ function read(){
     p.stdin?.end();
   });
 }
-const timely=(at,windows,now)=>now>=at&&now-at<300000&&windows.every(x=>now<x.resetAt);
+const ttl=t=>t==="claude"?900000:300000;
+const timely=(at,windows,now,target)=>now>=at&&now-at<ttl(target)&&windows.every(x=>x.resetAt==null||now<x.resetAt);
 function current(get,project,now=Date.now(),target='agy'){
   const r=get(key(project,target));if(!r)return null;
   const global=get(gate(target));
   const latest=!global||global.at<r.at||(global.at===r.at&&
     (global.digest?global.digest===hash(JSON.stringify(r.windows)):global.exhausted===r.windows.some(w=>!w.remaining)));
   const empty=r.windows.some(x=>x.remaining===0),held=Boolean(global?.exhausted&&!empty);
-  return {...r,fresh:latest&&!held&&r.windows.length>0&&timely(r.at,r.windows,now),
+  return {...r,fresh:latest&&!held&&r.windows.length>0&&timely(r.at,r.windows,now,target),
     ...(held?{held:true}:{}),exhausted:empty||held};
 }
 // A later five-hour-only observation must not clear a weekly stop.
@@ -97,7 +99,7 @@ function save(target,project,source,windows,now,signals=[]){
     // again at write time, after provider I/O and waiting for the lock.
     const arrived=Date.now();
     check(stamp(now)&&stamp(arrived)&&now<=arrived,'quota clock changed');
-    if(!timely(now,windows,arrived))return {source,at:now,windows,fresh:false,
+    if(!timely(now,windows,arrived,target))return {source,at:now,windows,fresh:false,
       exhausted:windows.some(w=>w.remaining===0),ignored:'expired'};
     const local=key(project,target),old=get(local);
     if(old?.at===now){
@@ -112,7 +114,7 @@ function save(target,project,source,windows,now,signals=[]){
     }
     put(shared,combineGate(get(shared),db,shared,windows,signals,now,arrived));
     if(!old||old.at<=now){
-      const week=windows.find(w=>w.id.endsWith('weekly'));
+      const week=windows.filter(w=>w.id.endsWith('weekly')).sort((a,b)=>a.remaining-b.remaining)[0];
       const prior=weeklyRemaining(get,project,target);
       if(week||prior!==undefined)put(weeklyKey(project,target),{remaining:week?.remaining??prior});
       put(local,{source,at:now,windows});
@@ -178,7 +180,7 @@ async function updateCodex(project,exec=codexLimits,now=Date.now()){
   check(windows.length||signals.some(([,empty])=>empty),'no windows');
   return save('codex',project,'codex account/rateLimits/read',windows,now,signals);
 }
-module.exports={weeklyRemaining,snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
+module.exports={save,ttl,bucket,weeklyRemaining,snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
 
 // One anonymous subscription constraint per canonical pool in this ledger.
 // Persist observations separately from a tentative reservation: a rejected

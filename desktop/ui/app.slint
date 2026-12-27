@@ -62,8 +62,8 @@ export component App inherits Window {
             root.act(root.interject ? "interject" : "compose", root.draft);
         }
     }
-    function inspect(number: string) {
-        root.ticket = number;
+    function inspect(number: string, actionable: bool) {
+        root.ticket = actionable ? number : "";
         root.act("send", "/summon show " + number);
     }
     function leave() {
@@ -143,7 +143,7 @@ export component App inherits Window {
                         padding: 16px;
                         spacing: 1px;
                         alignment: start;
-                        for msg in root.messages: Message { info: msg; active: root.free; clicked => { root.inspect(msg.key); } }
+                        for msg in root.messages: Message { info: msg; active: root.free; clicked => { root.inspect(msg.key, msg.enabled); } }
                     }
                 }
                 VerticalLayout {
@@ -239,7 +239,7 @@ export component App inherits Window {
                             Action { label: "全部"; small: true; active: root.free; clicked => { root.modal = "jobs"; } }
                         }
                         if root.jobs.length == 0: Small { text: "  此群暂无任务"; height: 35px; }
-                        for item in root.recent: Ticket { info: item; active: root.free; clicked => { root.inspect(item.key); } }
+                        for item in root.recent: Ticket { info: item; active: root.free; clicked => { root.inspect(item.key, item.enabled); } }
                         Rectangle { height: 8px; }
                         Rule {}
                         HorizontalLayout {
@@ -248,8 +248,14 @@ export component App inherits Window {
                             padding-bottom: 7px;
                             padding-left: 8px;
                             Label { text: "额度"; font-size: 16px; font-weight: 670; }
-                            Small { text: "   周停工线 " + root.floor + "%"; horizontal-stretch: 1; }
+                            Small { text: "   分池周停派线 " + root.floor + "%"; horizontal-stretch: 1; }
                             Action { label: "用量"; small: true; active: root.free; clicked => { root.act("send","/summon usage"); } }
+                        }
+                        if !root.demo: HorizontalLayout {
+                            height: 30px;
+                            spacing: 6px;
+                            Action { label: "刷新全部额度"; line: true; small: true; active: root.free; clicked => { root.act("send","/summon quota all"); } }
+                            Small { text: "自动刷新"; }
                         }
                         if root.quotas.length == 0: Small { text: "  剩余额度未知"; }
                         for q in root.quotas: HorizontalLayout {
@@ -493,7 +499,7 @@ export component App inherits Window {
                         alignment: start;
                         spacing: 6px;
                         if root.jobs.length == 0: Small { text: "暂无任务"; }
-                        for j in root.jobs: Ticket { info: j; clicked => { root.modal = ""; root.inspect(j.key); } }
+                        for j in root.jobs: Ticket { info: j; clicked => { root.modal = ""; root.inspect(j.key, j.enabled); } }
                     }
                 }
             }

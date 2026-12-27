@@ -20,7 +20,7 @@ const help=[
   '/summon slot grant <路线> next|#主单号|ISO时间|manual · slot revoke work.<目标>',
   '/summon slot [set <岗位> <路线> | drop <岗位>] · run <岗位> 原话 · join <主单号> <岗位> 原话 · close <单号>',
   '/chat 假设 · /work 需求 · /mixed 条件与交付 · /summon lead chat|work|mixed 原话',
-  '/summon status | quota agy|codex | lock agy | auto | stop [编号] | pause [编号] | resume [编号] | take codex | release codex <epoch>',
+  '/summon status | quota all|agy|codex|claude|go | lock agy | auto | stop [编号] | pause [编号] | resume [编号] | take codex | release codex <epoch>',
   '@codex 正文 或 /summon ask 正文 · /summon work codex,claude 正文 · discuss agy,claude 具体分歧',
   '/summon release-session <路线> <新项目> <绑定版本> | bind-session <路线> <绑定版本>',
   '/summon show <编号> | check <编号> | submit <JSON> | revise <任务> <版本> | revise #编号 原话 [-- 新证据] | stage <JSON> | verify <编号> | review <编号或JSON>',
@@ -81,12 +81,12 @@ function widget({config,c},width=80,s=c.status()){
         q.available+'/'+q.limit+' ↻'+new Date(q.resetAt).toISOString().slice(5,16)+'Z':'UNKNOWN ↻UNKNOWN';
       seen.add(r.pool);
       const name=t+(routes.length>1?'/'+r.location:'');
-      parts.push(name+' '+labels[r.state]+(s[t+'Quota']?'':' '+quota));
+      parts.push(name+' '+labels[r.state]+(s[require('./quota.cjs').bucket(t)+'Quota']?'':' '+quota));
     }
   }
-  for(const [name,data] of [['AGY',s.agyQuota],['Codex',s.codexQuota]])if(data)for(const w of data.windows){
+  for(const [name,data] of [['AGY',s.agyQuota],['Codex',s.codexQuota],['Claude',s.claudeQuota],['Go',s.goQuota]])if(data)for(const w of data.windows){
     const balance=data.fresh?(100*w.remaining).toFixed(1)+'%':'UNKNOWN';
-    parts.push(name+' '+w.id.replace(/^gemini-/,'')+' '+balance+' ↻'+new Date(w.resetAt).toISOString().slice(5,16)+'Z');
+    parts.push(name+' '+w.id.replace(/^gemini-/,'')+' '+balance+(w.resetAt?' ↻'+new Date(w.resetAt).toISOString().slice(5,16)+'Z':''));
   }
   if(s.codexQuota?.held)parts.push('Codex 限制待核 · 未恢复');
   const top=pack(width>=110?[head,manual,info]:[head],width);
@@ -98,6 +98,19 @@ function inbox(r){
   if(!items.length)return '暂无待阅 · /summon help 查看命令 · /summon status 查看历史';
   return ['在途 '+s.pending.length+' · 待阅 '+s.unread.length+' · /summon show 编号',
     ...items.map(j=>'#'+j.number+' '+j.target+' '+(labels[j.state]||j.state)+' · '+j.step)].join('\n');
+}
+function quotaReport(c){
+  const s=c.status(),line=s.weeklyFloor??10,rows=['周余量低于 '+line+'% 时仅暂停对应订阅池'];
+  for(const [name,v] of [['Codex',s.codexQuota],['AGY',s.agyQuota],['Claude',s.claudeQuota],['Go（Kimi / DS）',s.goQuota]]){
+    if(!v)continue;
+    const held=v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&w.remaining*100<line);
+    rows.push('',name+(held?' · 停派':'')+' · '+(v.fresh?'采于 ':'上次 ')+new Date(v.at).toLocaleString('zh-CN'));
+    for(const w of v.windows){
+      const label=w.id==='opus-weekly'?'Opus 周':w.id.endsWith('weekly')?'周':w.id==='monthly'?'月':w.id.endsWith('5h')?'5 小时':w.id;
+      rows.push(label+'余量 '+(100*w.remaining).toFixed(1)+'%'+(w.resetAt?' · 重置 '+new Date(w.resetAt).toLocaleString('zh-CN'):''));
+    }
+  }
+  return rows.join('\n');
 }
 function status(r){
   const s=r.c.status();
@@ -119,7 +132,15 @@ function checkedPrompt(p){
     'empty or sensitive prompt');
   return p;
 }
+function deskSummary(raw){
+  try{
+    const {action,number}=triageDecision(raw);
+    const label={chat:'日常对话',dispatch:'交给 Work 处理',lead:'需要 Lead 统筹',deny:'本次不派发',clarify:'请补充说明，是想讨论、查原单还是交付任务？',pause:'暂停派发',resume:'恢复派发',read:'查看原单',status:'查询状态',grant:'临时增加 Work',revoke:'撤销临时 Work'}[action];
+    return '问诊结果 · '+label+(number?' #'+number:'');
+  }catch{return '问诊结果无法识别，请核对原单。'}
+}
 function show(j){
+  if(j.position==='triage'&&j.state==='returned')return ['Kimi 问诊 #'+j.number,deskSummary(j.output),'此单只判断意图，无需验证或验收。',j.model+' · '+j.effort].join('\n');
   return [j.group?'群 '+j.group:'',j.position?'岗位 '+j.position+' · 路线 '+j.route+(j.closed?' · 已结束':''):'',j.target+' · '+j.state+' · '+j.id+' · '+j.task+'@'+j.version+' · '+j.step+'#'+j.attempt,
     '请求 '+j.model+' / '+j.effort+' · 实际 '+(j.provider?.model||'UNKNOWN')+(j.reportedModel?' · 人工报告 '+j.reportedModel:'')+' · '+j.location+
       ' · 原单 '+(j.remoteId||j.local?.room||'UNKNOWN')+' · '+(j.source||'UNKNOWN'),
@@ -320,6 +341,7 @@ async function intake(r,line,confirm){
   }
   const position=action==='dispatch'?'work':'lead',chat=action==='chat';
   const dest=c.positions().find(x=>x.name===position);
+  if(dest&&c.board().blockedTargets.includes(dest.target))return deskSummary(received.output)+'。'+position+'（'+dest.target+'）额度停派，未转交。可点名其他可用成员。';
   if(dest?.state!=='idle'||!await approve(title+(chat?'仅讨论，禁止实施':'确认只读处理')+' · '+position+' · '+dest.route+'\n'+line))
     return title+'未转交 · '+position;
   return title+json(await positionTurn(r,confirm,{position,limits,intake:ticket.id,phase:chat?'discuss':'execute',expectRoute:dest.route,prompt:line}));
@@ -461,9 +483,9 @@ async function command(r,args,confirm){
       await human('开启新前台统计会话，保留原单与预算');return c.resetWindow(true);
     case 'floor':check(/^\d+(?:\.\d+)?$/.test(rest),'expected weekly remaining percent');return '周剩余停工线 '+c.weeklyFloor(Number(rest))+'%';
     case 'quota':{
-      check(['agy','codex'].includes(rest)&&!config.demo,'only AGY and Codex metadata supported');
-      const reading=await require('./quota.cjs')[rest==='agy'?'update':'updateCodex'](config.project);
-      return (reading?.ignored?'本次读数到达时已过期 · 沿用原限制\n':'')+status(r);
+      check(!config.demo,'demo');
+      const errors=await require('./autofresh.cjs').refresh(config.project,rest);
+      return [...errors.filter(Boolean),r.ui?quotaReport(c):status(r)].join('\n');
     }
     case 'usage':return usage.format(usageQuery(r,rest));
     case 'hash':return hash(rest);
@@ -625,6 +647,7 @@ async function command(r,args,confirm){
       const request=byId?{id:rest}:parse(rest);
       const j=c.job(request.id),v=j.verification;
       check(j.state==='returned'&&!j.accepted&&!j.reviewHistory,'stale or closed candidate');
+      check(j.position!=='triage','问诊只判断意图，无需验收。');
       check(v?.state==='passed','run approved product tests before review');
       const q=byId?{id:j.id,version:j.version,digest:j.digest,proof:hash(JSON.stringify(v)),
         tests:Object.fromEntries(v.required.map(k=>[k,'pass']))}:request;
@@ -643,4 +666,4 @@ async function command(r,args,confirm){
     default:throw Error('unknown command · /summon help');
   }
 }
-module.exports={checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};
+module.exports={deskSummary,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};

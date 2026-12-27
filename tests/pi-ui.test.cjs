@@ -91,11 +91,14 @@ test('weekly remaining boundary across preview, claim, final permit and fresh re
   assert.ok(c.claim(j.id));
   await read(9.9);assert.equal(c.permit(j.id),false);
   await updateCodex('line',async()=>({primary:{windowDurationMins:300,usedPercent:0,resetsAt:Math.floor(Date.now()/1000)+3600}}));
-  assert.equal(c.board().halted,true);
+  assert.equal(c.board().halted,false);
+  assert.deepEqual(c.board().blockedTargets,['codex']);
   c.receive(j.id,{state:'blocked',reason:'not_permitted'});
-  assert.throws(()=>controller(r.config).reserve({prompt:'x'}),/weekly/);
+  assert.throws(()=>controller(r.config).reserve({target:'codex',prompt:'x'}),/weekly/);
   await read(12);await command(r,'floor 15',yes);
-  assert.throws(()=>c.reserve({prompt:'x'}),/weekly/);
+  assert.throws(()=>c.reserve({target:'codex',prompt:'x'}),/weekly/);
+  assert.ok(c.preview({target:'claude',prompt:'x'}));
+  assert.ok(c.preview({target:'auto',prompt:'x'}));
   await read(98);assert.ok(c.preview({position:'lead',prompt:'x'}));
 });
 test('session exchange, host and origin, rejection, disconnect and one-shot confirmation',async t=>{
@@ -187,4 +190,50 @@ test('exact STOP paths skip desk, no resend after unknown or restart',async()=>{
   peer.receive(j.id,{state:'unknown'});
   assert.throws(()=>peer.positions('lead','B'),/busy/);
   assert.equal(c.board().jobs.length,1);
+});
+test('Go weekly stop, recovery, rolling exhaustion and Claude are independent',async()=>{
+  const {go,claude}=require('../src/pi/autofresh.cjs');
+  const project='go-line',c=controller({project,routes:['ds','kimi','claude','codex'].map(target=>({...base,target,id:'test-'+target,pool:['ds','kimi'].includes(target)?'go':target}))});
+  const t=Date.now()-2000,resetsAt=t+3600000;
+  const window=percent=>({percent,limited:percent===100,resetsAt});
+  const read=(at,n,h=0)=>go(project,async()=>({weekly:window(n),rolling:window(h),monthly:window(7)}),at);
+  await read(t,91);
+  assert.deepEqual(c.board().blockedTargets,['ds','kimi']);
+  assert.ok(c.preview({target:'codex',prompt:'x'}));
+  await assert.rejects(read(t+1,101));
+  assert.deepEqual(c.board().blockedTargets,['ds','kimi']);
+  await read(t+2,90);
+  assert.deepEqual(c.board().blockedTargets,[]);
+  await read(t+3,30,100);
+  assert.deepEqual(c.board().blockedTargets,['ds','kimi']);
+  await read(t+4,30);
+  const j=c.reserve({target:'claude',prompt:'x'});
+  const obs=(at,used)=>claude(project,async()=>({at,generated:at,row:{status:'ok',bars:[{label:'本周',used,reset:new Date(resetsAt).toISOString()},{label:'5 小时',used:0,reset:null}]}}));
+  await obs(t+5,92);
+  assert.equal(c.claim(j.id),false);
+  assert.deepEqual(c.board().blockedTargets,['claude']);
+  assert.equal((await obs(t-1000000,1)).ignored,'expired');
+  assert.deepEqual(c.board().blockedTargets,['claude']);
+  await obs(t+6,90);
+  assert.deepEqual(c.board().blockedTargets,[]);
+});
+
+test('Desk output and details describe intent without exposing protocol or offering acceptance',async()=>{
+  const {deskSummary,show}=require('../src/pi/commands.cjs');
+  const output='{"action":"chat"}';
+  assert.match(deskSummary(output),/日常对话/);
+  assert.match(deskSummary('not-json'),/无法识别/);
+  const detail=show({position:'triage',number:1,state:'returned',output,model:'sample',effort:'low'});
+  assert.match(detail,/无需验证或验收/);
+  assert.doesNotMatch(detail,/action|--work/);
+});
+test('Claude pending publication keeps the previous hold without refreshing its age',async()=>{
+  const {claude}=require('../src/pi/autofresh.cjs'),t=Date.now()-50;
+  const r=setup('pending-publication');
+  const row={status:'ok',bars:[{label:'本周',reset:new Date(t+900000).toISOString(),used:95}]};
+  await claude(r.config.project,async()=>({at:t-60000,generated:t-60000,row}));
+  const result=await claude(r.config.project,async()=>({at:t,generated:t-60000,row}));
+  assert.ok(result.pending);
+  assert.equal(r.c.status().claudeQuota.at,t-60000);
+  assert.deepEqual(r.c.board().blockedTargets,['claude']);
 });

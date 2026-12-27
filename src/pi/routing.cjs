@@ -70,6 +70,7 @@ function describe(routes, usage = [], now = Date.now()) {
     const {quota,reason} = pools.get(pool);
     const load = usage.filter(u=>u.target === target && active(u)).length;
     const row = (state,why=state) => ({id,target,location,pool,state,reason:why,quota,load});
+    if (route.weeklyBlocked) return row('exhausted','weekly_quota_below_floor');
     if (route.foreignSession===true) return row('unknown','native session belongs to another project');
     if (usage.some(u=>u.state === 'manual' && (u.target === target || !u.target && u.route === id))) return row('manual');
     // Status, reservation and preflight share the same occupancy check.

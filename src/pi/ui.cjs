@@ -7,8 +7,9 @@ const {mentions,compatible,clarify}=require('./mentions.cjs');
 
 function state(r){
   const {c,config}=r,s=c.status();
-  return {...c.board(),team:c.positions(),project:s.project,demo:!!config.demo,leases:s.leases,
-    clients:r.clients?.list(),desk:!!config.triage,paused:s.paused,quota:{codex:s.codexQuota,agy:s.agyQuota},
+  const board=c.board();
+  return {...board,team:c.positions().map(p=>board.blockedTargets.includes(p.target)&&p.state==='idle'?{...p,state:'exhausted'}:p),project:s.project,demo:!!config.demo,leases:s.leases,
+    clients:r.clients?.list(),desk:!!config.triage,paused:s.paused,quota:{codex:s.codexQuota,agy:s.agyQuota,claude:s.claudeQuota,go:s.goQuota},
     routes:s.routes.map(({id,target,pool,state,quota},i)=>({id,target,pool,state,quota,model:config.routes[i].model,effort:config.routes[i].effort}))};
 }
 
@@ -86,7 +87,8 @@ async function execute(runtime,group,line,question,live,options={}){
     check(/^(clients|context|status|usage|quota|take|release|lock|auto|pause|resume|stop|slot|once|run|join|show|check|verify|review|revise|close|floor)$/.test(op),'命令未开放');
     if(['join','show','check','verify','review','revise','close'].includes(op)||a&&['stop','resume','pause'].includes(op)){
       check(/^#?[1-9]\d*$/.test(a)&&(op!=='revise'||a.startsWith('#')),'需要任务编号');
-      own(a);
+      const ticket=own(a);
+      if(ticket.position==='triage')check(['show','check','stop','pause','resume'].includes(op),'问诊只判断意图，无需验证或验收。');
     }
     if(op==='slot'&&a==='grant'&&d?.startsWith('#'))own(d);
     if(op==='floor'||op==='resume')check(await confirm('确认修改项目控制 '+args),'已取消');

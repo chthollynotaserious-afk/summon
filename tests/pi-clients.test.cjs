@@ -207,7 +207,7 @@ test('only launcher-approved local files, profile roots and static arguments are
   assert.doesNotMatch(fs.readFileSync(config,'utf8'),/executable|script/);
 });
 
-test('STOP fences the running client and a low weekly reading blocks new client confirmations',async t=>{
+test('STOP fences pending work independently of another provider quota',async t=>{
   const {a,r,c,say,terminal,bind,load,calls}=setup(t);
   await load([a]);await bind(a);
   const ticket=await terminal('@Lead __hold__');
@@ -221,8 +221,8 @@ test('STOP fences the running client and a low weekly reading blocks new client 
   await say('resume');
   await require('../src/pi/quota.cjs').updateCodex(r.config.project,async()=>({
     primary:{windowDurationMins:10080,usedPercent:91,resetsAt:Math.floor(Date.now()/1000)+900}}));
-  assert.ok(c.board().halted);
-  await assert.rejects(terminal('@Lead next',assert.fail),/weekly quota/);
+  assert.equal(c.board().halted,false);
+  await assert.rejects(terminal('@Lead next',assert.fail),/foreground pending/);
   assert.equal(calls(a).length,1);
   await require('../src/pi/quota.cjs').updateCodex(r.config.project,async()=>({
     primary:{windowDurationMins:10080,usedPercent:80,resetsAt:Math.floor(Date.now()/1000)+900}}));

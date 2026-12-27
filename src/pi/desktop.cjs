@@ -50,7 +50,7 @@ function projection(r,s,group,dark,inputs=new Map()){
   if(s.desk||choices.triage?.length)names.add('triage');
   const members=[...names].map(name=>{
     const p=s.team.find(x=>x.name===name),t=s.routes.find(x=>x.id===p?.route);
-    const status=!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
+    const status=s.blockedTargets?.includes(t?.target)?'额度停派':!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
     return {key:name,provider:t?.target||'',title:role(name),tag:status,busy:!!p?.number,enabled:!!p,
       subtitle:t?description(t).title:p?.route||'选择 CLI 和档位',
       body:t?description(t).subtitle:'',route:p?.route||''};
@@ -68,21 +68,26 @@ function projection(r,s,group,dark,inputs=new Map()){
       j.stopRequested?'已请求中断，等待原单状态更新。':j.reason;
     return {key:id(j.number),provider:j.target||'',title:j.position?role(j.position):j.target,subtitle,
       origin:inputs.get(j.number)||'',
-      tag:tag(j),busy:active(j),enabled:!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
-      body:clip(text(info.output?require('../wish.cjs').render(info):pending||''),260)};
+      tag:tag(j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
+      body:clip(text(info.output&&j.position==='triage'?require('./commands.cjs').deskSummary(info.output):
+        info.output?require('../wish.cjs').render(info):pending||''),260)};
   });
   const quotas=[],deadlines=[];
   for(const [target,v] of Object.entries(s.quota)){
     if(!v)continue;
     for(const w of v.windows){
-      quotas.push({title:target+' · '+w.id,tag:v.fresh?(100*w.remaining).toFixed(1)+'%':'未知',
-        subtitle:'采于 '+time(v.at)+' · 重置 '+time(w.resetAt)});
-      if(v.fresh)deadlines.push(v.at+300000,w.resetAt);
+      const weekly=w.id.endsWith('weekly'),name={agy:'AGY',codex:'Codex',go:'Go',claude:'Claude'}[target];
+      const held=weekly&&w.remaining*100<s.floor||!w.remaining||weekly&&v.held;
+      const title=name+' · '+(w.id==='opus-weekly'?'Opus 周余量':weekly?'周余量':w.id==='monthly'?'月余量':'5 小时');
+      quotas.push({title,tag:(v.fresh?'':'上次 ')+(100*w.remaining).toFixed(1)+'%'+(held?' 停派':''),
+        subtitle:'采于 '+time(v.at)+(w.resetAt?' · 重置 '+time(w.resetAt):'')});
+      if(v.fresh)deadlines.push(v.at+require('./quota.cjs').ttl(target),w.resetAt);
     }
   }
+  quotas.sort((a,b)=>Number(b.title.endsWith('周余量'))-Number(a.title.endsWith('周余量')));
   const pools=new Set();
   for(const {pool,quota:q,id:route} of s.routes){
-    if(pools.has(pool))continue;
+    if(pools.has(pool)||s.quota[pool])continue;
     pools.add(pool);
     const cli=profiles.get(route);
     quotas.push({title:cli?cli.label+' / '+cli.profile:pool,tag:q.fresh?q.available+' / '+q.limit:'未知',
@@ -220,10 +225,11 @@ function attach(runtime,write,shutdown){
         else if(reply.error)note('未执行',reply.error);
         else if(stop)note('已暂停新派发 · 已请求中断','远端和未决任务仍须核对原单。');
         else if(/^\/summon (show|check|clients|usage|status|verify|review|context|quota)\b/.test(turn.line))
-          note(turn.line,reply.result,true);
+          note(turn.line.startsWith('/summon quota ')?'订阅额度':turn.line,reply.result,true);
         else if(/^\/summon slot /.test(turn.line))note('岗位已更新','仅更改岗位，未派发任务。');
         else if(/^\/summon close /.test(turn.line))note('已结束并释放岗位','未标记为验收通过。');
         else if(/^\/summon (pause|resume)\b/.test(turn.line))note('控制状态已更新','不会重新发送原任务。');
+        else if(reply.result?.startsWith?.('问诊结果'))note('问诊完成',reply.result);
         else if(turn.tickets.length)note('工单已登记 '+turn.tickets.join('、'),'请查看各收件人的实际状态。\n'+reply.result);
         else note('处理结果',reply.result||'请查看任务列表。');
       }

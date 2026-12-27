@@ -163,6 +163,7 @@ function controller(config){
       if(demo)return {...r,sessionKey:sessionKey(r)};
       if(!allowed(get,r))return {...r,foreignSession:true,quota:undefined,expiresAt:undefined,subscriptionObservedAt:undefined};
       const constrained=quota.constrain(policy,{...r,sessionKey:sessionKey(r),foreignSession:false},now);
+      if(belowFloor(get,r.target))constrained.weeklyBlocked=true;
       if(quota.clockUncertain(get,r.target,now))constrained.unverified=true;
       return quota.exhausted(get,r.target)?{...constrained,windowExhausted:true}:constrained;
     });
@@ -251,7 +252,7 @@ function controller(config){
           }catch{return false}
         }).map(r=>r.id);
       }
-      return {groups:groups(get),choices,generation:get(generation),floor:view(get).weeklyFloor??10,halted:belowFloor(get),
+      return {groups:groups(get),choices,generation:get(generation),floor:view(get).weeklyFloor??10,halted:false,blockedTargets:[...new Set(routes.filter(r=>belowFloor(get,r.target)||!demo&&quota.exhausted(get,r.target)).map(r=>r.target))],
         jobs:jobs.map(x=>{
           const {number,group,position,route,target,version,closed,reason,phase,
             verification,stopRequested,requested,measured}=x;
@@ -269,12 +270,10 @@ function controller(config){
       const p=view(get);p.weeklyFloor=value;put(pk,p);invalidate(put);return value;
     });
   }
-  function belowFloor(get){
+  function belowFloor(get,target){
     if(demo)return false;
     const line=view(get).weeklyFloor??10;
-    return ['codex','agy'].some(target=>{
-      return quota.weeklyRemaining(get,project,target)*100<line;
-    });
+    return quota.weeklyRemaining(get,project,target)*100<line;
   }
   // Execute the same reducer up to reservation. Throwing closes the SQLite
   // transaction without committing a ticket, seat grant or budget charge.
@@ -427,7 +426,6 @@ function controller(config){
         check(auth.generation===get(generation)&&groups(get).some(g=>g.id===auth.group)&&Date.now()<auth.expires,
           'confirmation expired or team changed');
       }
-      check(!belowFloor(get),'weekly quota below stop line');
       check(background||!slots.some(s=>s.project===project&&!s.background&&active(s)),'foreground pending');
       check(!stopped(p,task),'paused');
       check(!memory.conflicted(get,project),'resolve memory conflict');
@@ -524,6 +522,7 @@ function controller(config){
       }else check(!t.positioned,'use join for a positioned task');
       if(role)t.positioned=true;
       const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
+      check(!belowFloor(get,target),'weekly quota below stop line: '+target);
       if(location==='cli'){
         check(clientRoute(selected)&&!q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&
           (auth||rollback)&&config.clientRevision===get(catalogKey),'client needs fresh position confirmation');
@@ -639,7 +638,7 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(j.state!=='reserved'||!owns(get,j))return false;
-      if(!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
+      if(belowFloor(get,j.target)||!demo&&quota.exhausted(get,j.target)||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
       j.state='running';save(put,j);return true;
     });
   }
@@ -648,7 +647,7 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
-      if(belowFloor(get)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
+      if(belowFloor(get,j.target)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
       const selected=describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id),routes)).find(s=>s.id===j.route);
       if(selected?.state!=='idle'||routeKey(routes.find(r=>r.id===j.route))!==j.routeHash)return false;
       if(j.manual){
@@ -843,7 +842,7 @@ function controller(config){
       });
       const prefs=view(get),latest=projectJobs.find(s=>s.task===prefs.task);
       return {...prefs,latest:latest&&flag(short(latest),ids),project,leases,unread,countDisputes:ids?.count??'UNKNOWN',codexQuota:quota.current(get,project,Date.now(),'codex'),
-        agyQuota:quota.current(get,project),routes:states,usageRevision:require('./usage.cjs').revision(get,project),
+        agyQuota:quota.current(get,project),claudeQuota:quota.current(get,project,Date.now(),'claude'),goQuota:quota.current(get,project,Date.now(),'go'),routes:states,usageRevision:require('./usage.cjs').revision(get,project),
         conflict:memory.conflicted(get,project),pending:projectJobs.filter(active).map(short),recent:projectJobs.slice(0,30).map(display)};
     }
     // A genuinely absent ledger has no records. Still use the normal
