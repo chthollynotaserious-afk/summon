@@ -21,6 +21,7 @@ if OUT:
     OUT.mkdir(parents=True, exist_ok=True)
 WIN = os.environ.get('SUMMON_WINE_NODE')
 DEMO = '--demo' in sys.argv
+MANAGE = '--manage' in sys.argv
 loader = os.environ.get('WINELOADER')
 operator_cmd = ['node','tests/fixtures/cli-catalog.cjs']
 trial = None
@@ -34,7 +35,7 @@ if '--wine-tray' in sys.argv:
         raise RuntimeError('--wine-tray requires --demo in an isolated Wine desktop with a window manager')
 if WIN:
     assert APP!=ROOT and loader
-    if DEMO:
+    if DEMO or MANAGE:
         # Wine replaces USERPROFILE on launch. Give it a new Windows profile
         # and a fresh Unix home, never the caller's existing Wine user.
         trial=tempfile.TemporaryDirectory(prefix='summon-wine-demo-')
@@ -49,6 +50,9 @@ if WIN:
 if '--sessions' in sys.argv:
     assert not WIN and not DEMO
     operator_cmd=['node','tests/fixtures/session-catalog.cjs']
+if MANAGE:
+    assert not DEMO and '--sessions' not in sys.argv
+    operator_cmd.append('--forms')
 operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
 
@@ -215,7 +219,9 @@ def launch(copies=1):
     cmd=[APP/'Summon'] if APP!=ROOT else ['node','scripts/desktop.cjs']
     if WIN:
         cmd=[loader,APP/'Summon.exe']
-    if '--memory-local' in sys.argv:
+    if MANAGE:
+        cmd+=['--workspace',data['project']]
+    elif '--memory-local' in sys.argv:
         cmd+=['--project',env['SUMMON_PROJECT_ROOT']]
     elif APP!=ROOT and not DEMO:
         cmd.append('--live')
@@ -246,7 +252,7 @@ def launch(copies=1):
             if p.info['name']!='node.exe' or not alive(p):
                 continue
             try:
-                suffix=['--demo'] if DEMO else []
+                suffix=['--workspace',data['project']] if MANAGE else ['--demo'] if DEMO else []
                 if list(filter(bool,p.cmdline()[1:]))==[expected,'--serve',*suffix]:
                     owners.append(p)
             except psutil.NoSuchProcess:
@@ -311,7 +317,7 @@ def tray_restore(pid):
 
 def close_job():
     click(930,424)
-    click(883 if DEMO else 818,652)
+    click(883 if DEMO or MANAGE else 818,652)
     prompt=read_text(354,258)
     assert '结束' in prompt and '释放岗位' in prompt and '/summon close' in prompt,prompt
     approve()
@@ -380,6 +386,161 @@ def baseline():
         measure('runtime-only',node=psutil.Process(p.pid))
     finally:
         p.communicate(timeout=5)
+
+
+def manage():
+    """Two external CLIs added in the actual UI, without a prepared live catalog."""
+    approvals=local(scope['file'])
+    original=core.pid
+    def clients():
+        return json.loads(approvals.read_text())['clients']
+    def fill(x,y,value):
+        click(x,y,.09)
+        key('ctrl+a')
+        paste(value)
+    def add(item,discover):
+        if discover:
+            click(774,658)
+            click(410,221)
+            paste(data['folder'])
+            click(878,221)
+            shot('20-untrusted')
+            click(407,286)
+            assert read_text(390,234)==data['executable']
+        else:
+            click(862,658)
+            fill(399,234,data['executable'])
+        fill(377,189,item['label'])
+        fill(737,189,item['profile'])
+        fill(395,279,item['script'])
+        fill(395,324,item['home'])
+        if item['protocol']=='json-v1':
+            click(554,370)
+            key('Down')
+            key('Return')
+        fill(757,370,'18')
+        if item['args']:
+            fill(372,414,item['args'])
+        fill(376,459,item['model'])
+        fill(645,459,'low')
+        click(335,503)  # Lead only
+        shot('21-'+item['profile'])
+        before=clients()
+        click(856,656,.62)
+        summary=read_text(403,272)
+        for field in ['label','profile','home','script','model','protocol','args']:
+            assert item[field] in summary,(field,summary)
+        assert data['executable'] in summary and '额度未知' in summary
+        click(234,591)
+        click(866,657)
+        assert summary==read_text(403,272) and clients()==before
+        click(234,620)
+        click(866,657)
+        shot('22-'+item['profile'])
+        question=read_text(411,267)
+        assert '保存本机授权' in question and data['project'] in question and item['profile'] in question,question
+        assert clients()==before and exchange('counts')==[0,0,0]
+        approve()
+        after=clients()
+        assert len(after)==len(before)+1 and after[:-1]==before
+        assert after[-1]['roles']==['lead'] and after[-1]['profile']==item['profile']
+        assert after[-1]['protocol']==item['protocol']
+        return after[-1]['id']+'.v1'
+    def blocked(label):
+        click(926,163)
+        shot(label)
+        body=read_text(424,254)
+        assert '无法换绑' in body and '结束任务' in body,body
+        key('Escape')
+    def paused():
+        with sqlite3.connect(ledger,uri=True) as db:
+            return db.execute("select json_extract(v,'$.paused') from records where k glob 'pi:project:*'").fetchone()==(1,)
+    assert not clients() and not jobs() and not any(local(data['project']).iterdir())
+    click(831,33)
+    shot('19-initial')
+    blue=add(data['blue'],True)
+    green=add(data['green'],False)
+    click(270,653,.65)  # Explicit recheck of this project's catalog.
+    shot('23-two')
+    click(462,255,.55)
+    info=read_text(409,270)
+    assert 'blue' in info and 'Standard client.cjs' in info
+    key('Escape')
+    assert not jobs() and exchange('counts')==[0,0,0]
+    print('PASS native CLI discovery, manual JSON form, declarations, project approval and inspection without execution',flush=True)
+    click(922,163)
+    click(472,317)
+    assert 'profile blue' in read_text(402,269)
+    approve()
+    enter('@Lead 蓝色账号核对 __reopen__')
+    assert 'profile blue' in read_text(379,268)
+    approve()
+    until(lambda:exchange('counts')==[1,0,0])
+    status(1,'running')
+    blocked('24-running')
+    status(1,'returned')
+    assert jobs()[0]['route']==blue
+    time.sleep(.36)
+    blocked('25-waiting')
+    click(641,32)
+    shot('26-pending')
+    click(461,293)
+    shot('27-detail')
+    body=read_text(374,269)
+    assert jobs()[0]['id'] in body and 'plain blue' in body,body
+    key('Escape')
+    close_job()
+    click(923,161)
+    shot('28-seat')
+    click(471,401)
+    preview=read_text(383,270)
+    assert '原绑定  Paper Crane / blue' in preview and '新绑定  Orbit · profile green' in preview,preview
+    approve()
+    click(986,33)
+    until(paused)
+    enter('@Lead 暂停中不要发送')
+    click(853,651)
+    assert len(jobs())==1 and exchange('counts')==[1,0,0]
+    key('Escape')
+    click(986,33)
+    assert '/summon resume' in read_text(384,270)
+    approve()
+    until(lambda:not paused())
+    enter('@Lead 绿色账号只核对数量')
+    assert 'profile green' in read_text(383,270)
+    approve()
+    status(2,'returned')
+    time.sleep(.36)
+    shot('29-after')
+    assert jobs()[0]['route']==blue and jobs()[0]['closed']
+    assert jobs()[1]['route']==green
+    click(932,424)
+    receipt=read_text(365,256)
+    assert jobs()[1]['id'] in receipt and 'json green stone' in receipt,receipt
+    key('Escape')
+    close_job()
+    click(923,161)
+    click(670,596)
+    assert '解除' in read_text(366,271)
+    approve()
+    click(832,33)
+    for count in (2,1):
+        click(468,258,.51)
+        click(857,655)
+        question=read_text(396,265)
+        assert '移除' in question and '保留' in question,question
+        assert len(clients())==count
+        approve()
+        assert len(clients())==count-1
+    key('Escape')
+    click(1081,33)
+    until(paused)
+    shot('30-removed')
+    assert alive(core) and core.pid==original and len(jobs())==2 and exchange('counts')==[1,1,0]
+    assert all(local(data[key]['script']).exists() for key in ('blue','green'))
+    assert not any(local(data['project']).iterdir()) and not (live_home/'room.sqlite').exists()
+    shutdown()
+    print('PASS managed workspace, busy and returned locks, pause, rebind, unbind, remove, STOP, same core, calls 1/1/0',flush=True)
 
 
 def rooms():
@@ -546,8 +707,8 @@ def budget_demo():
 
 
 try:
-    if DEMO:
-        # Never start a demo in the operator's home. Verify Node's actual
+    if DEMO or MANAGE:
+        # Never start a managed workspace or demo in the operator's home. Verify Node's actual
         # resolution of the temporary Windows/Linux home before launching.
         exe=[loader,WIN] if WIN else ['node']
         # Wine's inherited stdout is a synchronous pipe, as in cli-catalog.
@@ -574,8 +735,16 @@ try:
                 print('SETUP disposable Windows user, installed Noto CJK, no Slint font override',flush=True)
         elif home!=local(data['root']):
             raise RuntimeError('Refusing a demo outside the temporary user directory')
+        if MANAGE:
+            # Ask the real locator about the private workspace. Read only
+            # this test's own synthetic ledger, never select a user's home.
+            probe="const s=require('./src/pi/desktop-project.cjs').locate(process.argv[1]);require('node:fs').writeSync(1,JSON.stringify(s))"
+            scope=json.loads(run(*exe,'-e',probe,data['project'],cwd=APP,env=env))
+            ledger_home=local(scope['ledger'])
+            assert ledger_home.parent.parent==home/'.summon/desktop-workspaces'
+            ledger=(ledger_home/'room.sqlite').as_uri()+'?mode=ro'
         if ledger_home.parent.exists():
-            raise RuntimeError('Refusing a demo launch outside the fresh test home')
+            raise RuntimeError('Refusing launch outside the fresh test home')
     if '--memory' in sys.argv or '--memory-local' in sys.argv:
         memory_doc=synthetic_memory()
         if '--memory-local' in sys.argv:
@@ -699,6 +868,9 @@ try:
         print('PASS minimum window, actual STOP during guide, zero external calls',flush=True)
         sys.exit(0)
     key('Escape')
+    if MANAGE:
+        manage()
+        sys.exit(0)
     if '--sessions' in sys.argv:
         shot('00-sessions')
         click(1028,103)
