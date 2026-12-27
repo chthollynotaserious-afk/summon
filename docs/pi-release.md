@@ -76,4 +76,4 @@ node candidate/tests/fixtures/pi-upgrade.cjs ./baseline ./reinstalled
 
 `/summon status` 与终端面板在同一次只读事务内核对额度和会话归属。额度未变时直接显示已提交的快照，其他连接可以同时保留写入权。首次建表、新的有效限制、跨过有效期等情况仍需要落账。先结束读事务，再按现有写事务重新核对。预留和真正发送前各自检查最新限制，界面显示可用不能授权派单。
 
-保留 SQLite 原有事务模式和 5 秒等待设置。按 [SQLite 事务说明](https://www.sqlite.org/lang_transaction.html) 与 [文件锁说明](https://www.sqlite.org/lockingv3.html)，另一连接持有 RESERVED 时可以读取，进入 PENDING 或 EXCLUSIVE 时新读取仍可能受阻。[忙等待](https://www.sqlite.org/c3ref/busy_timeout.html)超时后应先查原单，不能推断上次发送失败或自动重发。不会缓存上次可用额度。无需单独的数据库服务、后台轮询器或模型调用。
+保留 SQLite 原有事务模式和 5 秒等待设置。按 [SQLite 事务说明](https://www.sqlite.org/lang_transaction.html) 与 [文件锁说明](https://www.sqlite.org/lockingv3.html)，另一连接持有 RESERVED 时可以读取，进入 PENDING 或 EXCLUSIVE 时新读取仍可能受阻。[忙等待](https://www.sqlite.org/c3ref/busy_timeout.html)超时后应先查原单，不能推断上次发送失败或自动重发。仅在导入一条本机用量记录时，若写事务尚未进入回调就收到 SQLite 的 `SQLITE_BUSY`，允许再争取一次写锁。已经进入回调、正在提交或碰到其他错误都会直接上报。派发与验收不走这条重试路径。不会缓存上次可用额度。无需单独的数据库服务、后台轮询器或模型调用。

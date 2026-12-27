@@ -50,6 +50,12 @@ These process samples exclude Wine services and test tools. RSS can include shar
 
 ## Connect your own CLI
 
+**Source candidate 1.1.0-rc.6** adds a native setup flow. The rc.2 downloads above use the catalog instructions below. In the candidate, open **设置**, enter your project folder and confirm the new window. Choose **发现程序** or **添加 CLI**, review the executable, fixed arguments, profile, costs and read-only permissions, then save. Click an idle role to bind it. Inspection does not launch a program. Use **刷新清单** to adopt an externally changed catalog. See the [candidate guide](desktop/README.en.md).
+
+Type `@` or `/` for members and commands. Right-click a message to copy it or choose **引用** on an eligible excerpt. Name one recipient, then check the excerpt and recipient before approving. Each pool shows its own balance, available reset times and weekly stop level. Missing data stays unknown. In the candidate, stop the core in **更多 → 窗口与退出**.
+
+### Catalog and terminal setup
+
 Try the [offline bridge walkthrough](docs/absorb/cli-hotplug.md) first. Its `lab-green` example only counts input bytes. A real CLI runs with your local permissions and can send data to its provider.
 
 1. **Keep configuration outside repositories.** In a private directory, create `pi.json` with, for example, `{"project":"local-trial","routes":[]}`. Copy the [CLI template](config/pi.clients.example.json) to `clients.json`, match the `project` values and remove unused entries. Set `SUMMON_PI_CONFIG` and `SUMMON_PI_CLIENTS` in the launching shell to the respective absolute paths. Use `SUMMON_ROOM_HOME` for a separate ledger directory. On Unix use mode `700` for private and profile directories and `600` for the manifest.
@@ -91,6 +97,8 @@ Click a desktop member or choose **换绑** in group settings to select a CLI, p
 - Add a local OpenCode Go route for `opencode-go/kimi-k3.2-flash` to the project using the [built-in route template](config/pi.example.json). On Windows set `SUMMON_PI_OPENCODE` to the native executable’s absolute path. Set a valid `expiresAt` (UTC milliseconds), `pool: "go"` and `pinnedOnly: true`. Verify read-only access and subscription coverage. Set `SUMMON_PI_GO=balance-off` only after disabling balance payments and auto-recharge. List authorized built-in route IDs in `SUMMON_PI_ENABLE`, separated by commas.
 - Set `SUMMON_PI_TRIAGE` to the **exact project ID** and supply verified effort levels in ascending order per model in `SUMMON_PI_LEVELS`. Restart the host. In Pi, bind the actual route ID with `/summon slot set triage kimi-final`. Triage needs the second level, Work the first. Neither accepts `default`. Bind Lead and Work as needed. To disable Desk, unset `SUMMON_PI_TRIAGE` and restart the host.
 - In regular triage, the first approval sends the original request to Kimi and **uses a real model call**. Routing to Lead or Work needs another approval. Ambiguity, timeout or malformed output stops the handoff. Triage grants no write access. The separately preauthorized `/summon once` flow has its own call limits. See [roles and triage](docs/pi-slots.md).
+
+The candidate’s [one-time read-only request](docs/absorb/dispatch-on-demand.md) still needs a configured Kimi desk, local AGY Lead and DS Work. When an unrelated role is busy, `/summon once` previews only eligible paths. If the task needs the busy role, the handoff stops and keeps the original ticket. Without Kimi, name an available role explicitly.
 
 ## Read native memory
 
