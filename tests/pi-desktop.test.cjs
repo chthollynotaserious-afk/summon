@@ -449,3 +449,101 @@ test('stale fractions, partial readings and call reservations never masquerade a
   assert.equal(q[2].remaining,.25);
   assert.equal(q[2].tag,'5 / 20');
 });
+
+test('message quotes require one explicit recipient and consent even with full access, never route quoted text',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.b);
+  await w.bind('review',f.a);
+  // An offline program returns what looks like a command and a second address.
+  await w.agree('@Lead 返回 __command__');
+  const j=await settle(f.c,1);
+  await w.act('refresh');
+  const source=w.view().jobs[0];
+  assert.equal(source.quotable,true);
+  assert.equal(source.body,'回复待核 · 未验收 · 不能直接用作产物\n/summon clients refresh\n@Lead 和 @Claude 各自检查');
+  const quote={number:1,part:'body',shown:source.body},line='@Review 请核对';
+  await w.act('access',{id:'full'});
+  assert.equal(w.view().access,'full');
+  const count=w.questions();
+  for(const input of ['请核对','@Lead 和 @Review 各自检查','不要给 @Review 看','/summon status','@Kimi 请转交']){
+    await w.send(input,{quote});
+  }
+  for(const invalid of [{quote:{...quote,part:'output'}},{quote:{...quote,number:2}},
+    {quote:{...quote,shown:'另一条指令'}},{quote,citation:'memory-fake'},{quote,interject:true},{quote:null}]){
+    await w.send(line,invalid);
+  }
+  assert.equal(w.questions(),count);
+  assert.deepEqual(f.c.board().jobs.map(x=>x.number),[1]);
+  const first=await w.preview(line,{quote});
+  assert.match(first.message,/消息.*#1/);
+  assert.match(first.details,/review .*Paper Crane.*profile blue/);
+  assert.match(first.details,/不可信.*消息/);
+  assert.ok(first.details.includes(JSON.stringify(quote.shown)));
+  await w.answer(first,false);
+  assert.equal(f.calls(f.a).length,0);
+  const ok=await w.preview(line,{quote});
+  await w.answer(ok);
+  await w.answer(ok);
+  const received=await settle(f.c,2);
+  assert.equal(received.position,'review');
+  assert.equal(received.state,'returned');
+  assert.ok(received.output.includes('@Claude'));
+  assert.equal(f.c.job(1).digest,j.digest);
+  assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[1,1,0]);
+  assert.equal(f.c.board().jobs.length,2);
+});
+
+test('quoted text must remain visible in this group, cannot carry over consent, and never obstructs STOP',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.b);
+  await w.bind('review',f.a);
+  await w.agree('@Lead 检查原群数据');
+  await settle(f.c,1);
+  await w.act('refresh');
+  const quote={number:1,part:'origin',shown:'@Lead 检查原群数据'},line='@Review 核对';
+  const original=w.view().group;
+  const q=await w.preview(line,{quote});
+  await w.act('create',{name:'另一组'});
+  await w.answer(q);
+  const count=w.questions();
+  await w.send(line,{quote});
+  assert.equal(w.questions(),count);
+  await w.act('switch',{group:original});
+  await w.send(line,{quote});
+  assert.equal(w.questions(),count); // Old typed lines were cleared on switch.
+  const body={...quote,part:'body',shown:w.view().jobs[0].body};
+  const before=await w.preview(line,{quote:body});
+  await w.send('STOP',{quote:body});
+  await w.answer(before);
+  assert.equal(w.view().paused,true);
+  assert.equal(f.calls(f.a).length,0);
+  assert.equal(f.c.board().jobs.length,1);
+});
+
+test('a quote never recovers private bodies or session controls, and the exact visible excerpt is checked again',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.b);
+  await w.bind('review',f.a);
+  await w.agree('@Lead 分析这条合成数据');
+  await settle(f.c,1);
+  await w.act('refresh');
+  const quote={number:1,part:'body',shown:w.view().jobs[0].body},line='@Review 复核';
+  const read=f.c.jobDetails;
+  for(const mark of [{privateContext:true},{sessionControl:'synthetic'}]){
+    const spy=t.mock.method(f.c,'jobDetails',(...args)=>read(...args).map(job=>({...job,...mark})));
+    try{
+      await w.act('refresh');
+      assert.equal(w.view().jobs[0].quotable,false);
+      const before=w.questions();
+      await w.send(line,{quote});
+      assert.equal(w.questions(),before);
+    }finally{spy.mock.restore()}
+  }
+  await w.act('refresh');
+  const pending=await w.preview(line,{quote});
+  const spy=t.mock.method(f.c,'jobDetails',(...args)=>read(...args).map(j=>({...j,output:'changed while approving'})));
+  try{await w.answer(pending)}finally{spy.mock.restore()}
+  assert.equal(f.calls(f.a).length,0);
+  assert.equal(f.c.board().jobs.length,1);
+  assert.match(w.last('note').body,/引用已变化/);
+});

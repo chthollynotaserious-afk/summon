@@ -148,6 +148,7 @@ function projection(r,s,group,dark,inputs=new Map()){
       j.stopRequested?'已请求中断，等待原单状态更新。':friendly(j.reason);
     return {key:id(j.number),provider:j.target||'',title:j.position?role(j.position):j.target,subtitle,
       origin:inputs.get(j.number)||'',
+      quotable:j.state==='returned'&&!!info.output&&!info.privateContext&&!info.sessionControl,
       pending:!j.closed&&!j.accepted&&(active(j)||j.state==='returned'),
       tag:!r.config.suite&&tag(j)==='待验收'?'已回复':tag(j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
       body:clip(bubble(text(info.output&&j.position==='triage'?require('./commands.cjs').deskSummary(info.output):
@@ -213,6 +214,17 @@ function attach(runtime,write,shutdown,updates,launchProject){
   const catalog=require('./desktop-clients.cjs').catalog(runtime,emit,launchProject);
   const sessions=require('./desktop-sessions.cjs').panel(runtime,emit,()=>s.group);
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
+  // Resolve only the displayed fragment of a current, non-private receipt.
+  // The renderer cannot select hidden output, a path, or a different group.
+  function quoted(quote){
+    const invalid='引用已变化或不可用，请从当前群重新选择消息。';
+    check(quote&&Number.isSafeInteger(quote.number)&&['body','origin'].includes(quote.part)&&
+      typeof quote.shown==='string'&&quote.shown.trim()&&quote.shown.length<=260,invalid);
+    const row=projection(runtime,state(runtime),s.group,dark,inputs).jobs.slice(0,24)
+      .find(j=>j.key===String(quote.number));
+    check(row?.quotable&&row[quote.part]===quote.shown,invalid);
+    return JSON.stringify({ticket:'#'+row.key,part:quote.part==='body'?'回执':'提问',text:row[quote.part]});
+  }
   function cancel(){
     thread=[];
     chat.cancel(s);
@@ -345,11 +357,16 @@ function attach(runtime,write,shutdown,updates,launchProject){
       }
       turn=operation;
       const options={access,interject:data.interject===true,authorize:grant||control||setting,sessions};
+      if(!stop&&action==='send'&&data.quote!==undefined){
+        check(data.citation===undefined&&!data.interject,'消息引用请单独发送。');
+        options.messageQuote=true;
+        options.material=()=>quoted(data.quote);
+      }
       if(!stop&&action==='send'&&data.citation!==undefined){
         options.privateContext=typeof data.citation==='string'&&data.citation.startsWith('memory-');
         options.material=(options.privateContext?memory:files).take(data.citation);
       }
-      if(!options.authorize&&action==='send'&&!stop&&!data.interject&&!data.citation&&!line.trimStart().startsWith('/')){
+      if(!options.authorize&&action==='send'&&!stop&&!data.interject&&!options.material&&!line.trimStart().startsWith('/')){
         const current=thread;
         options.dialog={recent:()=>current.slice(),record(user,kimi){
           if(thread===current&&!closed&&turn===operation){current.push({user,kimi});if(current.length>4)current.shift()}
