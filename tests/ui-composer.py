@@ -79,7 +79,7 @@ def environment(home):
         "PATH", "LD_LIBRARY_PATH", "LANG", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
         "XDG_DATA_DIRS", "XDG_RUNTIME_DIR"
     }}
-    env.update(HOME=home, SLINT_SCALE_FACTOR=str(SCALE), SUMMON_DESKTOP_BIN=str(BIN),
+    env.update(HOME=home, LC_ALL='zh_CN.UTF-8', SLINT_SCALE_FACTOR=str(SCALE), SUMMON_DESKTOP_BIN=str(BIN),
                SUMMON_DESKTOP_OFFLINE="1")
     settings = Path(home) / ".summon"
     settings.mkdir()

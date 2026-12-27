@@ -43,6 +43,7 @@ def exercise(home,fail):
     control=home/'.summon'
     control.mkdir(mode=0o700)
     saved={name:hashlib.sha256(name.encode()).digest() for name in ['settings','profiles','memory','sessions','queue']}
+    saved['desktop-language-v1']=b'zh-CN\n'
     for name,val in saved.items():(control/name).write_bytes(val)
     ledger=(control/'desktop-demo'/'room.sqlite').as_uri()+'?mode=ro'
     def jobs():

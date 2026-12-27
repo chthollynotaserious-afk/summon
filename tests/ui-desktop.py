@@ -76,6 +76,8 @@ ledger_home = local(data['root'])/'.summon/desktop-demo' if DEMO else live_home
 ledger = (ledger_home/'room.sqlite').as_uri()+'?mode=ro'
 env = {k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
 env.update(data['env'], HOME=data['root'], USERPROFILE=data['root'])
+# This fixture asserts Chinese labels. ui-languages.py covers both system settings.
+if not WIN: env['LC_ALL']='zh_CN.UTF-8'
 env['SLINT_SCALE_FACTOR'] = '1.5' if '--guide-scale' in sys.argv else '1'
 env['SUMMON_DESKTOP_OFFLINE'] = '1'
 suite=local(data['root'])/'reviewed suite.cjs'
