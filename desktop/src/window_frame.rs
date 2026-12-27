@@ -64,7 +64,10 @@ mod native {
     };
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::ScreenToClient,
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+            ScreenToClient,
+        },
         UI::{
             Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
@@ -119,10 +122,31 @@ mod native {
         data: usize,
     ) -> LRESULT {
         // SAFETY: comctl32 invokes this on the HWND's thread until NCDESTROY.
-        // No incoming pointers are dereferenced. We use signed screen
-        // coordinates so monitors above or left of the primary work too.
+        // Only WM_GETMINMAXINFO carries a writable pointer that we use.
+        // Screen coordinates are signed, including on negative-origin displays.
         unsafe {
             match msg {
+                WM_GETMINMAXINFO if lp != 0 => {
+                    // Keep winit's minimum size and resize limits. A decorated
+                    // top-level HWND normally overhangs its monitor when zoomed.
+                    // Our whole surface is a client area, so fit the work area
+                    // exactly and leave the taskbar outside the content.
+                    let result = DefSubclassProc(hwnd, msg, wp, lp);
+                    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                    let mut info = MONITORINFO {
+                        cbSize: size_of::<MONITORINFO>() as u32,
+                        ..Default::default()
+                    };
+                    if GetMonitorInfoW(monitor, &mut info) != 0 {
+                        let limits = &mut *(lp as *mut MINMAXINFO);
+                        let work = info.rcWork;
+                        limits.ptMaxPosition.x = work.left - info.rcMonitor.left;
+                        limits.ptMaxPosition.y = work.top - info.rcMonitor.top;
+                        limits.ptMaxSize.x = work.right - work.left;
+                        limits.ptMaxSize.y = work.bottom - work.top;
+                    }
+                    return result;
+                }
                 WM_NCHITTEST => {
                     let mut point = POINT {
                         x: lp as i16 as i32,
