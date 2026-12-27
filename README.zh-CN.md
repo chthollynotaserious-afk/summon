@@ -1,50 +1,44 @@
 # Summon
 
-[English](README.md) · [终端演示](#终端演示) · [桌面演示](#桌面演示) · [接入自己的 CLI](#接入自己的-cli) · [急停与退出](#急停与退出)
+[English](README.md) · [首单演示](#两张工单复核一笔预算) · [接入自己的 CLI](#接入自己的-cli) · [终端演示](#终端演示) · [急停与退出](#急停与退出)
 
-**Summon 把你自己的 AI 命令行工具放进同一个本地群聊。** 让 Lead 核对交付清单，再把选定的内容交给 Review 复核。每个任务都有单号，可以看收件人、发送原文和回执。你可以用 Codex、Claude Code、Antigravity（AGY）或自行接入的 CLI。换工具或账号时，给空闲岗位换绑即可，旧单仍能查。
+**把自己的 AI 命令行工具放进一个本地群聊。** 让 Lead 先算一笔预算，等回执到了，再挑出要复核的数字交给 Review。每次派单都能查看收件人、原文和回执。岗位可以换绑 Codex、Claude Code、Antigravity 或自己的 CLI，旧单仍可查看。
 
-![Summon 原生桌面浅色界面，左侧是给 Lead 的任务与演示回执，右侧是岗位、工单和额度，右上角有急停](docs/desktop/demo.png)
+**[下载 Windows x64 便携版 · 内置 Node，免编译](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip)**　[预发布 v1.1.0-rc.1](https://github.com/chthollynotaserious-afk/summon/releases/tag/v1.1.0-rc.1) · [SHA256SUMS](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/SHA256SUMS)
 
-*原生桌面运行截图。图中是离线回声，额度未知。另见[深色界面](docs/desktop/wine-accepted.png)和[发送前的确认](docs/desktop/approval.png)。*
+| 选择一个包 | 下载后需要什么 | 完整解压后在 `Summon` 目录启动 |
+| --- | --- | --- |
+| [Windows x64 便携版](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip) · 38.80 MiB | 已带 Node.js 24.22.3，推荐初次使用 | 双击 `Summon.exe` |
+| [Windows x64 轻量版](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64.zip) · 5.47 MiB | PATH 中有 Node.js 24 | 双击 `Summon.exe` |
+| [Linux x64](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-linux-x64.zip) · 6.82 MiB | Node.js 24、glibc ≥ 2.39、libgcc、X11 或 XWayland、Fontconfig、FreeType、中文字体 | `./Summon`，若执行位丢失先运行 `chmod +x Summon` |
 
-## 第一次运行
+包未签名。下载后先用 `Get-FileHash .\Summon-windows-x64-portable.zip` 或 `sha256sum Summon-linux-x64.zip` 对照摘要，再解压整个 ZIP。保留子目录。Windows 版已用 Wine 运行，真机输入法、托盘、混合 DPI 与权限仍待验证。
 
-准备 Git 和 **Node.js 24**，在终端获取源码。下面的命令都从仓库根目录执行。选一个入口就能试，不需要模型、密钥或订阅。
+![Linux 原生窗口实录，从输入预算、确认给 Lead、收到合计，到另行确认给 Review 并收到复核回执](docs/desktop/budget.gif)
 
-~~~sh
-git clone https://github.com/chthollynotaserious-afk/summon.git
-cd summon
-~~~
+*真实桌面录屏，使用合成数字和本地加法替身。两种练习句式可换整数，其他消息回显原文。没有调用模型或读取真实订阅。[静态截图](docs/desktop/budget.png) · [深色界面](docs/desktop/wine-accepted.png) · [发送确认](docs/desktop/approval.png)*
 
-首次下载源码和依赖需要网络或完整缓存。准备好后，两个 `--demo` 都可断网运行，只用本机替身。终端和桌面各自保存演示记录，分别在用户目录下的 `.summon/pi-demo` 和 `.summon/desktop-demo`。只想看界面时，可直接用浏览器打开本地 [ui/summon.html](ui/summon.html)，它只模拟交互。
+## 两张工单复核一笔预算
 
-### 终端演示
+直接启动进入**离线演示**。无需登录、联网或订阅。假设办一场读书会，场地费 800 元、茶歇 350 元、印刷费 120 元。
 
-在交互式终端安装仓库锁定的 Pi 1.12.0。无需全局安装 Pi 或编译桌面程序。已有完整 npm 缓存时，第一行可追加 `--offline`。
+1. 输入 `@Lead 请合计活动预算：800 + 350 + 120`，按 **Ctrl + Enter**。核对收件人、权限和实际发送全文，点「同意本次」。按 Esc 可拒绝。
+2. 收到 `[DEMO codex]` 的 1270 后，另发 `@Review 请复核活动预算：800 + 350 + 120 = 1270`。确认只把这一行给 Review。第二张单会回报合计一致。
+3. 点右侧工单看详情，逐单点「结束」释放岗位。重新试时把第二条中的 1270 改成 1271，可以看到「合计不符」。结束只结单，验收需另行验证。
 
-~~~sh
-npm ci --prefix pi-host --ignore-scripts --no-audit --no-fund
-node scripts/pi-doctor.cjs --demo
-node scripts/pi-start.cjs --demo
-~~~
+**中途想补一句？** 在一个任务运行时点「插话」，点名另一个空闲岗位，例如 `@Review 单独核对印刷费 120 元是否已列入清单`。核对后单独确认。插话会开新单，正在运行的 CLI 收不到补写内容。若复核依赖 Lead 的结果，就等回执到达后再发。
 
-1. 检查结果应为 `DEMO_READY`。Pi 若提示 `No models available`，演示仍可用，无需登录。
-2. 在 Pi 输入 `@codex 核对交付清单`。看到 `[DEMO codex] 核对交付清单` 后，输入 `/summon status` 查看单号，`/summon show 1` 查看第一单。后续请把 `1` 换成实际单号。
-3. 想在浏览器中确认派单，输入 `/summon ui`，在同一台机器上打开一次性链接，60 秒内有效，请勿分享。保持 Pi 运行，再输入一条 `@codex` 任务，检查全文后选择拒绝或同意。退出 Pi 会关闭这个入口。
+## 桌面空闲实测
 
-### 桌面演示
+以下是 v1.1.0-rc.1 在 Debian 13 x64 上完成离线任务后，前台静置 12 秒的采样。每格为结束时 RSS 和占单核的平均 CPU。零表示采样期未计到 CPU 时间。[原始读数、包体和复验步骤](docs/desktop/v1.1.0-rc.1.md)
 
-原生窗口使用 Rust 和 Slint，独立于 Pi 终端。源码构建需要 Rust（实测 1.101.0）和本机链接器。Windows 可用 Visual Studio C++ 生成工具和 Windows SDK，Linux 需要 X11、Fontconfig、FreeType 和中文字体。详见[构建及打包](desktop/README.md)。
+| 解压包与运行环境 | GUI | Node 核心 | 外部 CLI |
+| --- | ---: | ---: | --- |
+| 便携版 · Wine 10 | 70.4 MiB · 4.00% | 139.5 MiB · 0.08% | 已退出 |
+| 轻量版 · Wine 10 | 70.9 MiB · 1.83% | 140.0 MiB · 0.00% | 已退出 |
+| Linux · Xvfb | 25.7 MiB · 0.50% | 52.3 MiB · 0.08% | 已退出 |
 
-~~~sh
-cargo build --release --locked --manifest-path desktop/Cargo.toml
-node scripts/desktop.cjs --demo
-~~~
-
-首次启动已绑定 Lead 和 Review。输入 `@Lead 核对交付清单`，按 **Ctrl + Enter**。核对岗位、权限和实际发送全文，可先按 Esc 拒绝，再试一次「同意本次」。看到 `[DEMO codex]` 后，点右侧工单看详情，点「结束」释放岗位。**结束只结单，验收还需另行验证。**
-
-已有按仓库说明构建的[试用包](desktop/TRIAL.md)时，完整解压后运行 `Summon.exe` 或 `./Summon`，默认进入演示。Linux 窗口已在 Xvfb 下运行，Windows x64 程序已在 Wine 下运行。Windows 真机的输入法、托盘、混合 DPI 和权限仍待验证，见[实测记录](docs/desktop/README.md)。
+采样排除 Wine 服务和测试工具，各进程可能共享内存。实际 CLI 工作时另计，Windows 真机暂无数据。资源读数无法说明模型消耗或 token 节省。
 
 ## 接入自己的 CLI
 
@@ -54,15 +48,16 @@ node scripts/desktop.cjs --demo
 2. **每个账号独立登录。** 用 CLI 自己支持的登录方式，给每个 profile 分配稳定的 `id`、`profile` 和独立的 `home`。核实它确实使用该目录。不要复制凭证、切换全局登录或把密钥写入清单。指定真实可执行文件的绝对路径、固定参数、允许的岗位和模型档位。非交互式标准输入输出用 `text`，特殊协议用项目外已审查的[桥接脚本](scripts/example-cli-bridge.cjs)适配 `json-v1`。不支持用 shell 拼接任务。
 3. **核实再启用。** 模板默认关闭。确认只读权限、订阅和无额外扣费后，才设 `enabled: true`、`readOnly: true`、`subscription: "no-overage"`，并在启动环境设 `SUMMON_PI_SUBSCRIPTION=no-overage`。这些是你的声明。
 
-检查清单、程序、脚本和每个参数，再在本机逐行执行下列 PowerShell 命令。第二行的占位符需替换为第一行输出、经你核对的 64 位十六进制摘要。聊天消息和模型回复都不能注册程序或更改启动参数。
+在解压的 `Summon` 目录或仓库根目录操作。便携版可将下方命令开头的 `node` 替换为 `.\runtime\node.exe`。检查清单、程序、脚本和每个参数，再在本机逐行执行下列 PowerShell 命令。第二行的占位符需替换为第一行输出、经你核对的 64 位十六进制摘要。聊天消息和模型回复都不能注册程序或更改启动参数。
 
 ~~~powershell
 node scripts/pi-clients.cjs review "$env:SUMMON_PI_CLIENTS"
 node scripts/pi-clients.cjs trust "$env:SUMMON_PI_CLIENTS" "REPLACE_WITH_REVIEWED_SHA256"
-node scripts/pi-doctor.cjs --json
 ~~~
 
-`pi-doctor` 只检查本机条件，包含 Pi 依赖。`BLOCKED` 时先排查原因。`LOCAL_CHECKS_PASSED` 也不能证明账号、计费或远端权限。仅用桌面无需安装 Pi。核实配置后，从同一终端运行 `node scripts/desktop.cjs` 或 `node scripts/pi-start.cjs`，**去掉 `--demo` 才使用项目配置**。试用包需显式加 `--live`。
+**使用自己的项目**时，从同一终端启动 `.\Summon.exe --live` 或 `./Summon --live`。运行中的旧核心会复用启动时的环境。换项目配置前先停旧核心。桌面无需 Pi。
+
+源码用户可用 `node scripts/pi-doctor.cjs --json` 检查 Pi 依赖和本机配置。出现 `BLOCKED` 时先排查，`LOCAL_CHECKS_PASSED` 也不能证明登录、计费或远端权限。核实后运行 `node scripts/desktop.cjs` 或 `node scripts/pi-start.cjs`，去掉 `--demo` 才使用项目配置。
 
 ### 点名与换绑
 
@@ -102,6 +97,44 @@ node scripts/pi-doctor.cjs --json
 | 立即停派 | 点「急停」、单独输入 `STOP` 或在桌面按 **Ctrl + Shift + S**。同时请求中断受控的本机进程。远端是否停止要另查，遇到 `UNKNOWN` 先查原单，避免重复派发。 |
 | 离开再回来 | 关窗隐藏，**Ctrl + M** 打开迷你窗。**Ctrl + Q** 仅退出 GUI，已批准的在途任务继续。用同一启动命令重开，按原单号取回回执。 |
 | 完全退出 | 桌面空闲后选「窗口 → 停止核心并退出 GUI」并确认。Pi 终端在空输入框连按两次 **Ctrl + C** 退出。 |
+
+## 终端与源码构建
+
+准备 Git 和 **Node.js 24**，在终端获取源码。下面的命令都从仓库根目录执行。选一个入口就能试，不需要模型、密钥或订阅。
+
+~~~sh
+git clone https://github.com/chthollynotaserious-afk/summon.git
+cd summon
+~~~
+
+首次下载源码和依赖需要网络或完整缓存。准备好后，两个 `--demo` 都可断网运行，只用本机替身。终端和桌面各自保存演示记录，分别在用户目录下的 `.summon/pi-demo` 和 `.summon/desktop-demo`。只想看界面时，可直接用浏览器打开本地 [ui/summon.html](ui/summon.html)，它只模拟交互。
+
+### 终端演示
+
+在交互式终端安装仓库锁定的 Pi 1.12.0。无需全局安装 Pi 或编译桌面程序。已有完整 npm 缓存时，第一行可追加 `--offline`。
+
+~~~sh
+npm ci --prefix pi-host --ignore-scripts --no-audit --no-fund
+node scripts/pi-doctor.cjs --demo
+node scripts/pi-start.cjs --demo
+~~~
+
+1. 检查结果应为 `DEMO_READY`。Pi 若提示 `No models available`，演示仍可用，无需登录。
+2. 在 Pi 输入 `@codex 核对交付清单`。看到 `[DEMO codex] 核对交付清单` 后，输入 `/summon status` 查看单号，`/summon show 1` 查看第一单。后续请把 `1` 换成实际单号。
+3. 想在浏览器中确认派单，输入 `/summon ui`，在同一台机器上打开一次性链接，60 秒内有效，请勿分享。保持 Pi 运行，再输入一条 `@codex` 任务，检查全文后选择拒绝或同意。退出 Pi 会关闭这个入口。
+
+### 桌面演示
+
+原生窗口使用 Rust 和 Slint，独立于 Pi 终端。源码构建需要 Rust（实测 1.101.0）和本机链接器。Windows 可用 Visual Studio C++ 生成工具和 Windows SDK，Linux 需要 X11、Fontconfig、FreeType 和中文字体。详见[构建及打包](desktop/README.md)。
+
+~~~sh
+cargo build --release --locked --manifest-path desktop/Cargo.toml
+node scripts/desktop.cjs --demo
+~~~
+
+首次启动已绑定 Lead 和 Review。输入 `@Lead 核对交付清单`，按 **Ctrl + Enter**。核对岗位、权限和实际发送全文，可先按 Esc 拒绝，再试一次「同意本次」。看到 `[DEMO codex]` 后，点右侧工单看详情，点「结束」释放岗位。**结束只结单，验收还需另行验证。**
+
+可按[试用包指南](desktop/TRIAL.md)试用本地桥。另见[英文说明](desktop/README.en.md)和[桌面测试记录](docs/desktop/README.md)。
 
 <details>
 <summary>可选入口 · 在 Codex 安装本地 MCP 插件</summary>

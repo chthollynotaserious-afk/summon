@@ -1,8 +1,10 @@
 # Summon 原生桌面试用验收
 
+当前预发布的包摘要、依赖和空闲读数见 [v1.1.0-rc.1](v1.1.0-rc.1.md)。下文记录早期开发版，旧摘要只对应当时的构建。
+
 [第一次试用](../../desktop/TRIAL.md) · [构建和复跑](../../desktop/README.md) · [Slint 与 Qt 实测](probes/README.md) · [包摘要](SHA256SUMS) · [复验日志](results.txt)
 
-Windows 优先的独立开发版，试用包源代码为 [1ff1b09](https://github.com/chthollynotaserious-afk/summon/commit/1ff1b0922abf96e638f9e584e7e62d07cc5ff0c2)。Windows x64 交叉编译产物在 Wine 下实跑，Linux x64 程序在 Xvfb 下实跑。所有输入、账号目录、任务、账本和额度均为临时合成数据。没有连接真实模型或私人账本。未合入 main、部署、签名或公开发版。
+Windows 优先的独立开发版，试用包源代码为 [1ff1b09](https://github.com/chthollynotaserious-afk/summon/commit/1ff1b0922abf96e638f9e584e7e62d07cc5ff0c2)。Windows x64 交叉编译产物在 Wine 下实跑，Linux x64 程序在 Xvfb 下实跑。所有输入、账号目录、任务、账本和额度均为临时合成数据。没有连接真实模型或私人账本。此阶段尚未合入 main、部署、签名或公开发版。
 
 ![Linux 原生窗口，第一单由 Lead 处理，插话另给 Review](chat.png)
 
