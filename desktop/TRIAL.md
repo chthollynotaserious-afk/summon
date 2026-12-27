@@ -1,8 +1,12 @@
-# Summon 桌面候选包 v1.1.0-rc.6
+# Summon 桌面候选包 v1.1.0-rc.8
 
 [English](README.en.md) · Windows 包经 Wine 兼容层试跑，Windows 真机仍待验证。
 
 本地原生界面。请在可信机器上完整解压，保留原目录结构。Windows 便携包内含 Node.js 24.22.3。Windows 轻量包和 Linux 包使用你在 PATH 中安装的 Node.js 24。Windows 推荐 10 或 11 x64 和简体中文字体。Linux 需要 X11、Fontconfig、FreeType 和中文字体，可通过 XWayland 运行。没有安装程序，不注册系统服务，不改全局登录。
+
+## 界面语言
+
+首次打开跟随系统语言。在「设置 → 界面语言」中选择「简体中文」「English」或「跟随系统」，立即生效并保存在本机。Pi 网页单独记住选择。切换语言不会翻译草稿、模型回复、命令和启动参数。
 
 ## 第一次打开
 
