@@ -58,7 +58,8 @@ async def main():
                 x('mousemove','--window',wid,a,b,'click',1)
                 await asyncio.sleep(.32)
 
-            await click(936,32)
+            await click(904,33)
+            await click(904,296)
             await click(530,367)
             assert sp.run(['xdotool','search','--onlyvisible','--name','^Summon$'],stdout=sp.DEVNULL).returncode==1
             await tray.call_activate(0,0)
@@ -82,7 +83,8 @@ async def main():
                 await asyncio.sleep(.45)
                 assert x('search','--onlyvisible','--name','^Summon$')==wid
                 print('PASS window-manager close request hides the window, tray restores it with the same PID')
-            await click(936,32)
+            await click(904,33)
+            await click(904,296)
             await click(532,461)
             await click(758,488)
             assert not gui.is_running()

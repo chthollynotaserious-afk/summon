@@ -153,6 +153,8 @@ def paste(line):
 
 def enter(line):
     click(233,661,.08)
+    # A declined preview restores its draft. Each new request here replaces it.
+    key('ctrl+a')
     paste(line)
     key('ctrl+Return')
     time.sleep(.45)
@@ -309,13 +311,22 @@ def tray_restore(pid):
 
 def close_job():
     click(930,424)
-    click(760,652)
+    click(883 if DEMO else 818,652)
+    prompt=read_text(354,258)
+    assert '结束' in prompt and '释放岗位' in prompt and '/summon close' in prompt,prompt
     approve()
     until(lambda:jobs()[-1].get('closed'))
 
 
+def more(item,scale=1):
+    # Use the actual top-bar menu. Native window controls remain available.
+    y={'theme':85,'refresh':126,'update':166,'guide':211,'about':252,'window':296}
+    click(round(904*scale),round(33*scale))
+    click(round(904*scale),round(y[item]*scale))
+
+
 def shutdown(busy=False):
-    click(935,32)
+    more('window')
     click(541,462)
     click(762,488)
     if busy:
@@ -374,7 +385,7 @@ def baseline():
 def rooms():
     """One named room, two real CLI protocols, then a complete host restart."""
     global core,gui
-    click(864,30)
+    more('about')
     shot('10-about')
     key('Escape')
     enter('/summon slot set review '+data['b']+'.entry')
@@ -416,7 +427,7 @@ def rooms():
     assert '第一张单' not in detail and 'json green stone' in detail and '第二段' in detail,detail
     key('Escape')
     ids=[j['id'] for j in jobs()]
-    click(741,31)
+    more('theme')
     click(993,29)
     shot('12-paused')
     before=core.pid
@@ -427,7 +438,7 @@ def rooms():
     with sqlite3.connect(ledger,uri=True) as db:
         assert db.execute("select json_extract(v,'$.paused') from records where k glob 'pi:project:*'").fetchone()==(1,)
         settings=json.loads(db.execute("select v from records where k glob 'pi:desktop:*'").fetchone()[0])
-        assert settings=={'group':initial['group'],'dark':True},settings
+        assert settings=={'group':initial['group'],'dark':True,'access':'ask'},settings
     shot('13-restored')
     click(993,29)
     prompt=read_text(354,273)
@@ -584,7 +595,7 @@ try:
         assert '800 + 350 + 120' in read_text(301,996)
         key('Escape')
         assert (home/'.summon/desktop-intro-v1').is_file() and not jobs()
-        click(1403,48)
+        more('window',1.5)
         click(812,693)
         click(1143,732)
         until(lambda:not alive(core) and not alive(gui))
@@ -608,9 +619,9 @@ try:
         launch()
         assert not card_visible()
         shot('02-return')
-        click(873,34)
+        more('about')
         shot('03-about')
-        click(433,363)
+        click(433,394)
         assert card_visible()
         print('PASS clean first launch, explicit skip, restart and reopen through About',flush=True)
         # This is our newly created zero-byte marker inside the temporary home.
@@ -649,7 +660,16 @@ try:
         shot('10-connect')
         click(687,433)
         shot('11-setup')
-        assert 'SUMMON_PI_CONFIG' in read_text(414,350)
+        # The current setup wizard opens a real per-project settings form.
+        project=home/'示例项目'
+        project.mkdir()
+        click(359,290)
+        paste(str(project))
+        click(855,653)
+        prompt=read_text(354,270)
+        assert str(project) in prompt and '独立的本机项目窗口' in prompt and '不会添加或运行新程序' in prompt,prompt
+        click(730,654)
+        assert not any(project.iterdir()) and not (home/'.summon/desktop-workspaces').exists()
         key('Escape')
         assert marker.is_file() and len(jobs())==1 and exchange('counts')==[0,0,0]
         close_job()
@@ -658,8 +678,8 @@ try:
         core=gui=None
         launch()
         shot('12-completed')
-        click(874,32)
-        click(430,362)
+        more('about')
+        click(430,394)
         x('windowsize',wid,820,432)
         time.sleep(.4)
         assert '820x432' in x('getwindowgeometry',wid)
@@ -681,7 +701,7 @@ try:
     key('Escape')
     if '--sessions' in sys.argv:
         shot('00-sessions')
-        click(992,103)
+        click(1028,103)
         shot('01-seats')
         click(847,290)
         shot('02-consent')
@@ -714,7 +734,7 @@ try:
         shot('09-resumed')
         assert exchange('methods')==['turn/steer','turn/start']
         close_job()
-        click(992,103)
+        click(1028,103)
         click(874,281,.45)
         shot('10-unbound')
         key('Escape')
@@ -762,7 +782,7 @@ try:
     if DEMO:
         shot('00-welcome')
         if tray_host:
-            click(936,32,.95)
+            more('window')
             shot('00-window')
             click(530,368)
             tray_restore(initial)
@@ -789,7 +809,10 @@ try:
         sys.exit(0)
     assert exchange('add')
     click(1098,104,.8)
-    assert 'Paper Crane' in read_text(350,260)
+    click(268,654,.65)  # Only an explicit refresh adopts the trusted change.
+    click(460,253,.65)
+    info=read_text(350,260)
+    assert 'Paper Crane' in info and 'blue' in info and 'Standard client.cjs' in info,info
     key('Escape')
     click(924,157)
     shot('01-profiles')
@@ -866,7 +889,7 @@ try:
         shot('01-low-weekly')
         click(754,597)
         blocked=read_text(359,253)
-        assert 'weekly quota below stop line' in blocked,blocked
+        assert '周余量低于停派线' in blocked,blocked
         key('Escape')
         weekly(40)
         print('PASS 9.9% weekly synthetic balance stopped previewed dispatch',flush=True)
@@ -898,7 +921,7 @@ try:
     click(469,481,.7)
     assert 'stone-v2' in read_text(354,270)
     approve()
-    click(749,34)
+    more('theme')
     enter('@Lead 这条拒绝')
     rejected=read_text(354,273)
     assert '这条拒绝' in rejected and 'Orbit' in rejected,rejected
@@ -950,7 +973,7 @@ try:
     shot('05-dark')
     print('PASS same host restored one receipt, rebind, reject, disconnect, JSON CLI #2',flush=True)
     click(929,420)
-    click(821,654)
+    click(885,654)
     assert '预先审核' in read_text(354,239)
     approve()
     until(lambda:jobs()[-1].get('verification')=='passed')
@@ -991,7 +1014,7 @@ try:
     print('PASS STOP interrupted a running CLI, resume did not resubmit',flush=True)
     if '--measure' in sys.argv:
         measure('foreground',gui=gui,core=core)
-        click(935,32)
+        more('window')
         click(530,367)
         until(hidden,6)
         measure('hidden',gui=gui,core=core)

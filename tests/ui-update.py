@@ -1,4 +1,4 @@
-"""Run with a dedicated Linux Xvfb, extracted rc.2 and synthetic rc.3 ZIP."""
+"""Run with a dedicated Linux Xvfb, two local Linux builds in increasing version order."""
 import os,sys,time,tempfile,shutil,subprocess as sp,hashlib,json,zipfile,sqlite3,psutil
 from pathlib import Path
 tree=Path(__file__).resolve().parents[1]
@@ -18,6 +18,12 @@ def exercise(home,fail):
     shutil.copytree(Path(sys.argv[1]).resolve(),app)
     update=Path(sys.argv[2]).resolve()
     mode='rollback' if fail else 'upgrade'
+    current=json.loads((app/'UPDATE.json').read_text())
+    with zipfile.ZipFile(update) as z:
+        target=json.loads(z.read('Summon/UPDATE.json'))
+    assert current['package']==target['package']=='Summon-linux-x64.zip'
+    old,new=current['version'],target['version']
+    assert old!=new
     if fail:
         # The test target passes the real native health probe and fails
         # only when starting the actual installed host after both renames.
@@ -33,7 +39,7 @@ def exercise(home,fail):
             for info,body in entries.values():z.writestr(info,body)
     env={k:v for k,v in os.environ.items() if not k.startswith(('SUMMON_','NODE_'))}
     env.update(HOME=str(home),USERPROFILE=str(home),SLINT_SCALE_FACTOR='1',
-               SUMMON_OLD_FIXTURE=str(app),SUMMON_UPDATE_FIXTURE=str(update),SUMMON_DESKTOP_OFFLINE='1')
+               SUMMON_OLD_FIXTURE=str(app),SUMMON_UPDATE_FIXTURE=str(update),SUMMON_UPDATE_FIXTURE_VERSION=new,SUMMON_DESKTOP_OFFLINE='1')
     control=home/'.summon'
     control.mkdir(mode=0o700)
     saved={name:hashlib.sha256(name.encode()).digest() for name in ['settings','profiles','memory','sessions','queue']}
@@ -50,6 +56,12 @@ def exercise(home,fail):
     def click(a,b,delay=.38):
         x('mousemove','--window',wid,a,b,'click',1)
         time.sleep(delay)
+    def menu(action,version=old):
+        if version in ('1.1.0-rc.2','1.1.0-rc.3','1.1.0-rc.4'):
+            click({'update':690,'about':876,'window':935}[action],32)
+        else:
+            click(904,33)
+            click(904,{'update':166,'about':252,'window':296}[action])
     def shot(label):
         run('import','-window',wid,out/(mode+'-'+label+'.png'))
     def alive(p):
@@ -61,7 +73,7 @@ def exercise(home,fail):
     def stop():
         x('key','Escape')
         time.sleep(.3)
-        click(935,32)
+        menu('window',json.loads((app/'UPDATE.json').read_text())['version'])
         click(541,462)
         click(762,488)
         until(lambda:not alive(core),8)
@@ -71,7 +83,7 @@ def exercise(home,fail):
         until(intro.is_file)
         intro_time=intro.stat().st_mtime_ns
         shot('00-team')
-        click(690,32)
+        menu('update')
         shot('01-staged')
         click(770,251)
         click(770,251)
@@ -85,18 +97,18 @@ def exercise(home,fail):
         time.sleep(.65)
         click(855,656,.86)
         until(lambda:len(jobs())==1 and jobs()[0]['state']=='returned')
-        click(684,32)
+        menu('update')
         click(776,590)
         shot('02-deferred')
         assert alive(core) and alive(gui)
         x('key','Escape')
         time.sleep(.3)
         click(930,424)
-        click(760,652)
+        click(760 if old in ('1.1.0-rc.2','1.1.0-rc.3','1.1.0-rc.4') else 883,652)
         click(855,656,.78)
         until(lambda:jobs()[0].get('closed'))
         before=jobs()
-        click(684,32)
+        menu('update')
         click(776,590)
         shot('03-confirm')
         click(700,591,.04)
@@ -108,7 +120,7 @@ def exercise(home,fail):
         result=list(app.parent.glob('.summon-update-*/result.txt'))
         assert len(result)==1 and result[0].read_text().strip()==('restored' if fail else 'updated')
         version=json.loads((app/'UPDATE.json').read_text())['version']
-        assert version==('1.1.0-rc.2' if fail else '1.1.0-rc.3')
+        assert version==(old if fail else new)
         assert jobs()==before and len(jobs())==1
         assert intro.stat().st_mtime_ns==intro_time
         # A repeated guide would fill this draft. Check the
@@ -117,7 +129,7 @@ def exercise(home,fail):
             return sp.check_output(['import','-window',wid,'-crop','65x19+358+543','-depth','8','gray:-'],timeout=8)
         assert sum(p<130 for p in button_pixels())<25
         for name,val in saved.items():assert (control/name).read_bytes()==val
-        click(876,32)
+        menu('about',version)
         shot('05-restarted')
         print('PASS',mode,version,'same closed task, no replay, settings, profiles, memory, sessions and queue unchanged',flush=True)
     finally:

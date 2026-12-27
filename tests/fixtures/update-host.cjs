@@ -18,6 +18,6 @@ if(require.main===module){
 }else{
   const api=require(path.join(root,'src/pi/desktop-update.cjs'));
   const create=api.manager;
-  const m=catalog('1.1.0-rc.3','Summon-linux-x64.zip',fs.readFileSync(archive));
+  const m=catalog(process.env.SUMMON_UPDATE_FIXTURE_VERSION||'1.1.0-rc.3','Summon-linux-x64.zip',fs.readFileSync(archive));
   api.manager=options=>create({...options,offline:false,get:m.get});
 }
