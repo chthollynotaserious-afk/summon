@@ -98,7 +98,8 @@ def stage(folder, tag, commit, rid):
     assets = {name: dict(sha256=digest(data), size=len(data)) for name, data in files.items()}
     info = dict(assets=assets, tag=tag, commit=commit, release=int(rid))
     validate(info)
-    subprocess.run(['sha256sum', '--check', '--strict', 'SHA256SUMS'], cwd=folder, check=True)
+    expected = [item['sha256'] + '  ' + name for name, item in assets.items() if name != 'SHA256SUMS']
+    require(sorted(files['SHA256SUMS'].decode().splitlines()) == sorted(expected))
     for name, data in files.items():
         assets[name]['blob'] = store(data)
     body = json.dumps(info, sort_keys=True).encode()
