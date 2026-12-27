@@ -1,0 +1,312 @@
+'use strict';
+// Synthetic providers only. Even the classifier deliberately requests a
+// handoff, so a fall-through into Desk cannot masquerade as a safe refusal.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'pi-address-'));
+const {controller}=require('../../src/pi/control.cjs');
+const {ask,command}=require('../../src/pi/commands.cjs');
+const {execute}=require('../../src/pi/ui.cjs');
+const {base}=require('./pi-quota-clock.cjs');
+const cleanup=()=>fs.rmSync(home,{recursive:true,force:true});
+const kimi='opencode-go/kimi-k3.2-flash',ds='opencode-go/deepseek-v4.1-flash';
+let seq=0;
+function setup(desk,profile){
+  // Isolate jobs and counters, including the Desk ticket numbers in prompts.
+  fs.rmSync(path.join(home,'room.sqlite'),{force:true});
+  const project='address-'+(++seq);
+  const a={...base,id:'A',pool:project},b={...base,id:'B',pool:project+'b',target:'claude'};
+  const config={project,routes:[a,b],triage:desk};
+  if(profile==='same-session'){
+    a.remote=b.remote={environment:'shared',branch:'unit'};
+    b.target=a.target;
+  }
+  if(profile==='collision')b.id='codex';
+  const once=profile==='once';
+  if(once)Object.assign(a,{target:'agy',model:'gemini-4-neon-medium',effort:'medium',location:'local',localLead:true});
+  if(desk||once){
+    const local={...base,location:'local',pinnedOnly:true,expiresAt:Date.now()+3600000};
+    config.levels={[kimi]:['low','high'],[ds]:['low','high']};
+    config.routes.push({...local,id:'D',target:'kimi',model:kimi,effort:'high'},
+      {...local,id:'W',target:'ds',model:ds});
+  }
+  const c=controller(config),sent=[],attempts=[];
+  c.positions('lead',a.id);
+  if(profile!=='unpinned')c.positions('lead.b',profile==='same-route'?a.id:b.id);
+  if(desk||once){c.positions('triage','D');c.positions('work','W')}
+  return {config,c,sent,attempts,submit(q,prior){
+    attempts.push(q.position||q.target);
+    const j=c.reserve({...q,viaPi:true},prior);
+    assert.ok(c.claim(j.id)&&c.permit(j.id));
+    sent.push(j);
+    const output=j.position==='triage'?'{"action":"lead"}':once?'{"answer":"done"}':'@Lead @Claude 各自检查';
+    return c.receive(j.id,{state:'returned',output});
+  }};
+}
+
+// The terminal has a single leading @provider form and explicit member
+// lists. Do not extend a UI positive into a new implicit terminal fan-out.
+const blocked=[
+  '@Lead 和 @Claude 不要并行，按顺序处理',
+  '@Lead 先查，失败才交给 @Claude',
+  '只让 @Lead 看，不要发给 @Claude',
+  '@Lead 和 @Claude 不要分别执行',
+  '请 @Lead 和 @Claude 暂时别各自检查',
+  '请勿让 @Lead 与 @Claude 并行检查变更',
+  '不需要 @Lead、@Claude 分别给出结论',
+  '@Lead 和 @Claude 禁止并行处理',
+  '@Lead 和 @Claude 各自不要执行',
+  '@Lead 和 @Claude 各自检查，但不要同时开始',
+  '@Lead 和 @Claude 各自检查，不过仅发给前者',
+  '@Lead 与 @Claude 分别核对，排除 Claude',
+  '@Lead 和 @Claude 并行检查，B 暂缓',
+  '@Lead 和 @Claude 各自检查；撤销这次派单',
+  '@Lead 或 @Claude 各自检查',
+  '@Lead、@Claude 按顺序分别检查',
+  '@Lead、@Claude 分别检查，按先后次序进行',
+  '@Lead、@Claude 各自检查，后一位等前一位结束再开始',
+  '@Lead → @Claude 各自检查',
+  '@Lead 检查报告，失败时由 @Claude 独立处理',
+  '如果审批通过，@Lead、@Claude 各自检查',
+  '@Lead 和 @Claude 若有权限再分别执行',
+  '@Lead 和 @Claude 各自检查，仅在授权后执行',
+  '@Lead 和 @Claude 各自检查，前提是获批',
+  '@Lead 和 @Claude 可以并行处理吗？',
+  '@Lead 和 @Claude 各自检查？',
+  '@Lead 和 @Claude 讨论并行算法的优缺点',
+  '@Lead 和 @Claude 的职责分别是什么？',
+  '@Lead 和 @Claude 检查“各自检查”的文案',
+  '@Lead 和 @Claude `并行处理`',
+  '她写道：@Lead、@Claude 各自检查。',
+  '转述一下：@Lead 和 @Claude 各自检查',
+  '“@Lead、@Claude 各自检查”',
+  '『@Lead 与 @Claude 并行处理』',
+  '例子如下\n> @Lead 和 @Claude 各自检查',
+  '```text\n@Lead、@Claude 并行检查\n```',
+  '~~~\n@Lead 和 @Claude 各自检查\n~~~',
+  '“@Lead 各自检查',
+  "Don't ask @Codex and @Claude to review independently.",
+  '@Codex and @Claude do not review independently.',
+  "@Codex and @Claude shouldn’t work independently.",
+  'Never send to @Codex and @Claude independently.',
+  '@Codex and @Claude independently review, but send only to Claude.',
+  '@Codex and @Claude independently review if approved.',
+  'Unless I approve, @Codex and @Claude independently review.',
+  '@Codex and @Claude independently review one at a time.',
+  '@Codex and @Claude review independently? Wait for approval.',
+  'She wrote: @Codex and @Claude independently review.',
+  '＠Lead，@Claude：\n不要\n并行检查',
+  '请 @Lead、＠Claude 分别检查。\n但只给 @Lead 派单！',
+  '@Codex 和 @Claude 不要并行，按顺序处理',
+  '@Claude 审查，只有失败才转交 @Codex',
+  '@Codex 请联系 @Claude，不要给我派单',
+  '@Codex\n@Claude\n依次处理',
+  '请 @Claude 检查，@nobody 只旁听',
+  '不要发给 @Claude',
+  '如果通过，才交给 @Claude',
+  '@Claude 请勿派单',
+  '@Codex said: "review independently"',
+  '@Lead、@Claude 不是说好各自检查吗',
+  '@Lead 和 @Codex 不要分别处理',
+  '@Lead 和 @Claude 各自检查\n改为串行',
+  '@Lead 和 @Claude 各自检查，例如失败才交给第二人',
+  '@Lead 和 @Claude 各自检查，不要并行',
+  '请 @Lead、@Claude 各自检查，等确认后再派',
+  '请 @Lead、@Claude 各自检查，但不要给Claude发',
+  '请 @Lead、@Claude 各自检查，只有一个人要做',
+  '@Lead 和 @Claude 各自检查只是个例子',
+  '@Lead 和 @Claude 请分别检查？暂不派发。',
+  '除非收到通知，@Lead 和 @Claude 不能并行。',
+  '@Lead 和 @Claude 独立性是否足够？',
+  '@Lead 先查 @Claude 再做，各自检查各自的部分',
+  '只交给 @Claude；@Codex 不用参加。各自检查不是本次要求',
+  '@Codex and @Claude independently review, but not in parallel.',
+  '@Codex and @Claude independently review unless told otherwise.',
+  "@Codex & @Claude review independently; don't send this yet.",
+  'Do not send to @Claude',
+  'Only @Codex should look. No messages to @Claude.',
+  '@Lead 和 @Claude 讨论 \u2018各自检查\u2019 是否合适',
+  '举例：\n@Codex and @Claude independently review.',
+  '正确用法是「@Lead、@Claude 各自检查」',
+  '“@Lead 和 @Claude 各自检查”是什么意思？',
+  '他说：“不要打扰”\n> @Lead、@Claude 各自检查',
+  '@Codex 和 @Claude 串行\n并行处理只是反例',
+  '@Codex, @Claude: check independently only after approval',
+  '请 @Lead、@Claude 各自检查，顺序是 A → B',
+  '请 @Lead、@Claude 各自检查，第二人依赖第一人的结果',
+  '@Lead 和 @Claude 各自检查，取消并行。',
+  '@Lead 和 @Claude，各自检查；暂时不要发出去。',
+  '@Lead 和 @Claude 各自检查并行算法？',
+  '@Lead 和 @Claude：把「各自检查」改成「一起做」',
+  '请 @Lead 和 @Claude 依次独立检查',
+  '请不要@Lead和@Claude并行检查',
+  '@Codex 各自检查 @Claude 对并行的看法',
+  '请 @Codex 和 @Claude 不要同时做，分别等我确认',
+  '请 @Codex 和 @Claude 各自检查，先不要执行',
+  '两人按顺序处理：@Codex 和 @Claude 各自检查。',
+  '@Codex and @Claude: do NOT run in parallel; review independently later.',
+  '@Codex and @Claude independently review. Hold until I say go.',
+  '请 @Lead 和 @Claude 各自检查，等前者回执再让后者动手。',
+  '未经确认不要把任务分别交给 @Lead 和 @Claude',
+  '请 @Lead 和 @Claude 各自检查，不要发给后者',
+  '请 @Lead 和 @Claude 分别执行，但只需要一个人处理',
+  '请 @Lead 和 @Claude 各自检查，有空再说，暂时不要派发',
+  '请 @Lead 和 @Claude 各自检查，不要分别处理',
+  '请 @Lead 和 @Claude 各自检查，不着急，先等等',
+  '请勿@Claude',
+  '@Codex 和 @Claude，按顺序处理；“并行”禁止',
+  '示例：\n    @Codex and @Claude review independently',
+  '@Codex @Claude',
+  '@Codex 请检查；\n若失败，才让 @Claude 继续',
+  '@Lead 和 @Claude 各自检查，等我通知',
+  '请 @Lead 和 @Claude 各自核对，先等我确认再动手',
+  '@Lead 和 @Claude 各自检查，未获批准前不要动',
+  '@Lead 和 @Claude 各自检查的说法已经过时',
+  '@Lead 和 @Claude 各自检查也许更好',
+  '@Lead 和 @Claude 各自检查，Claude 先不用管',
+  '@Lead 和 @Claude 各自检查，还是只请 Claude 一个人吧',
+  '@Lead 和 @Claude 各自检查。后者只接收结果',
+  '@Lead 和 @Claude 各自检查：先 A 再 B',
+  '@Lead 和 @Claude 各自检查前先等批准',
+  '@Lead、@Claude 各自检查，别一起跑',
+  '@Lead、@Claude 各自检查，别发给第二个',
+  '@Lead、@Claude 各自检查，但这不是命令',
+  '‘@Lead、@Claude 各自检查’ 是示意',
+  '“示例”\n@Lead、@Claude 各自检查',
+  'Report: @Codex and @Claude independently check.',
+  '@Codex and @Claude independently review. Do not involve Claude.',
+  '@Codex and @Claude independently review, but only Codex should receive this.',
+  '@Codex and @Claude independently review, pending approval.',
+  '@Codex and @Claude independently review later, not now.',
+  '@Codex and @Claude independently review one after the other.',
+  'Do not run in parallel: @Codex and @Claude independently review.',
+  '@Codex 和 @Claude 各自检查；再由 B 复核。',
+  '只让 @Lead 看，不要发给 @Codex',
+  '别发给 @Codex 和 @Lead，各自检查只是例子',
+  '只给 @Codex，别再派给 @Codex',
+  '@Codex “测试” @Claude 各自检查'
+];
+const positive=[
+  '请 @Lead、＠claude 各自检查',
+  '@Lead 和 @Claude 分别执行只读检查，不要修改文件',
+  '让 @Lead 与 @Claude 并行处理这份报告',
+  '请 @Lead 和 @Claude 各自独立核对这两个数',
+  '@Lead 和 @Claude 请各自检查代码，不要提交或部署',
+  '@Lead 和 @Claude 各自检查 STOP 为什么不生效',
+  '＠Lead，@Claude：\n各自检查\n不要改代码',
+  '@Lead、@Claude 各自检查下面的日志\n```\n不要并行 @unknown\n```',
+  '@Lead 和 @Claude 各自检查“不要并行”这条提示',
+  '@Lead @Claude 各自检查 foo@example.com',
+  '@Lead、@Codex 和 @Claude 各自检查',
+  '@A 和 @B 各自检查',
+  '@Codex and @Claude independently review the diff.',
+  'Please @Codex & @Claude review independently, do not modify files.',
+  '@Codex and @Claude independently check why the test failed.',
+  '请 @Lead、@Claude 并行检查，禁止修改或删除文件',
+  '@Lead和@Claude各自检查这个问题。',
+  '请 @Lead 与 @Claude 分别给出结论，不要合并 main',
+  '请 @Lead 和 @Claude 各自检查这段不支持并行的代码',
+  '请 @Lead、@Claude 各自检查条件未满足的日志',
+  '@Codex and @Claude check independently. Do not change files.',
+  '请 @Lead 和 @Claude 各自检查，不用写报告',
+  '@Lead 和 @Claude 各自检查代码，不必运行测试',
+  '请 @Lead、@Claude 各自验证为什么不能并行',
+  '请 @Lead 和 @Claude 各自检查 “STOP” 的行为，不要真的停止',
+  '@Lead 与 @Claude 并行检查，失败不用重试',
+  '@Lead、@Claude 各自检查，注意不要改代码',
+  '请 @Lead，＠Claude 分别审核新版本，不要推送',
+  '请 @Lead 和 @Claude 各自检查代码\n> 只发送给 @Codex',
+  '@Codex and @Claude independently review the patch without editing files.',
+  '请 @Lead 和 @Claude 各自检查失败时的日志，不要覆盖文件',
+  '请 @Lead 和 @Claude 各自检查并行算法',
+  '@Codex and @Claude separately check the status.',
+  '@Codex and @Claude independently review the code.',
+  '@Codex & @Claude please check in parallel.',
+  '请 @Lead 与 @Claude 各自检查，不要修改代码或发消息',
+  '@Lead 和 @Claude 各自检查，先不要改动文件',
+  '请 @Lead 与 @Claude 各自检查『@other 不要派单』的显示',
+  '请 @Lead、@Claude 各自检查日志\n~~~text\n不要发给 @Claude\n~~~'
+];
+const cases=[];
+function add(channel,line,expected='',profile='',deskOptions=[false,true],approve=true){
+  for(const desk of deskOptions)cases.push({channel,line,expected,profile,desk,approve});
+}
+for(const line of blocked)for(const channel of ['ui','terminal'])add(channel,line);
+for(const line of positive)add('ui',line,'AB');
+add('ui','@Claude 和 @Lead 各自检查','BA');
+for(const line of ['@Codex 和 @Claude 各自检查','@Claude and @Codex independently review'])add('terminal',line);
+for(const [line,route] of [
+  ['@Codex 检查失败日志，不要修改文件','A'],
+  ['＠Claude：不必改代码，请指出风险','B'],
+  ['@Codex 解释“@Claude 和 @Lead 各自检查”','A'],
+  ['@Claude 检查代码\n```\n@Codex\n```','B'],
+  ['@Codex Explain why STOP does not work. Do not deploy.','A'],
+  ['@Claude 核对 foo@example.com 的格式','B'],
+  ['@Codex 只读，禁止写文件','A'],
+  ['@Codex 检查未通过的条件，先不要改动','A'],
+  ['@Codex 请解释“不要派单”这句话','A'],
+  ['@Claude 只检查不要改，分析并行失败的原因','B'],
+  ['@Claude Do not change anything. Explain STOP.','B'],
+  ['@Claude 不要忘记检查这个问题','B'],
+  ['@Codex 检查代码\n~~~js\n// @Claude 请复核\n~~~','A'],
+  ['@Codex 说明以下文字：\n> @Claude 各自检查','A']
+])for(const channel of ['ui','terminal'])add(channel,line,route);
+for(const line of ['请 @Lead 检查 @lead','请 @Lead、@codex、@A 检查','@Lead 解释「@Claude」','@Lead 只做静态检查，不要运行命令'])add('ui',line,'A');
+for(const profile of ['same-session','same-route'])add('ui','@Lead 和 @lead.b 各自检查','',profile);
+add('ui','@codex 检查','','collision');
+add('ui','@Claude 检查，禁止改代码','B','unpinned');
+add('ui','@Claude 不要执行派单','','unpinned');
+add('ui','@Lead 和 @Claude 各自检查','', '',[false,true],false);
+for(const channel of ['ui','terminal']){
+  for(const line of ['STOP','急停','/summon stop'])add(channel,line,'stop');
+  add(channel,'核对正文，不要修改文件','DA','',[true]);
+  add(channel,'核对正文，不要修改文件','','',[false]);
+  for(const op of ['/chat','/work','/mixed']){
+    add(channel,op+' @Codex 检查，失败才给 @Claude');
+    add(channel,op+' @Claude 和 @Codex 不要并行，按顺序处理');
+  }
+  add(channel,'/chat @Codex 不要修改代码，解释问题','A');
+  add(channel,'/summon run lead 检查代码，不要写入','A');
+  add(channel,'/summon once 只检查，不写文件','DA','once',[true]);
+  add(channel,'/summon run lead @Claude 不要并行');
+  add(channel,'/summon run lead @Claude 检查报告');
+  add(channel,'/summon run lead @Codex 检查报告','A');
+  add(channel,'/summon once @Claude 检查报告','','once',[true]);
+  add(channel,'/summon once @Lead 和 @Claude 按顺序分别检查','','once',[true]);
+}
+for(const line of ['/summon ask @Codex 和 @Claude 不要并行','/summon ask 只发给 @Claude，不要交给 @Codex',
+  '/summon ds @Codex 和 @Claude 不要并行','/summon ds @Codex 检查报告',
+  '/summon submit {"target":"codex","prompt":"@Lead 和 @Claude 不要并行"}',
+  '/summon handoff agy @Lead 和 @Claude 不要并行'])add('terminal',line);
+for(const op of ['work','discuss']){
+  const cmd='/summon '+op+' codex,claude ';
+  const modes=op==='work'?[false]:[false,true];
+  for(const line of ['不要并行，按顺序处理','只给 Codex 看，Claude 不参与','先检查，失败才交给另一位','Do not work independently.','@Codex only',
+    '等我批准后再发送','先处理完一个，再做第二个','不要分别执行','仅让 Claude 看','Do not send to Claude.',
+    'if the first fails, send it to Claude','Only Codex should review'])add('terminal',cmd+line,'','',modes);
+  add('terminal',cmd+'检查报告，不要写文件','AB','',modes);
+}
+
+async function exercise(row){
+  const {channel,line,desk,profile,approve}=row,r=setup(desk,profile),questions=[];
+  const confirm=async msg=>{questions.push(msg);return approve};
+  let message;
+  try{
+    if(channel==='ui')message=await execute(r,'default',line,confirm,()=>true);
+    else if(line.startsWith('/summon '))message=await command(r,line.slice(8),confirm);
+    else if(/^\/(chat|mixed|work) /.test(line))message=await command(r,'lead '+line.slice(1),confirm);
+    else message=await ask(r,line,confirm);
+  }catch(e){
+    if(e instanceof assert.AssertionError)throw e;
+    message=e.message;
+  }
+  const sent=r.sent.map(j=>j.route);
+  return {questions,sent,attempts:r.attempts,jobs:r.c.board().jobs.length,paused:r.c.preferences().paused,
+    message:sent.length||r.c.preferences().paused?'':message};
+}
+module.exports={cases,exercise,cleanup};
+if(require.main===module)(async()=>{
+  try{
+    for(const row of cases)console.log(JSON.stringify({...row,...await exercise(row)}));
+  }finally{cleanup()}
+})();

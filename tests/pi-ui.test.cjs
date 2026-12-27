@@ -66,6 +66,18 @@ test('only user mentions select recipients, ordered work never fans out',async()
   await assert.rejects(run(r,'请 @Lead 接着做'),/busy/);
   assert.equal(r.sent.length,2);
 });
+test('negated parallelism never creates a dispatch question, even for an approving operator',async()=>{
+  const r=setup('negated');
+  r.c.positions('lead.b','B');
+  const input='@Lead 和 @Claude 不要并行，按顺序处理',questions=[];
+  let message;
+  try{
+    message=await run(r,input,async msg=>{questions.push(msg);return true});
+  }catch(e){message=e.message}
+  assert.deepEqual({input,questions,sent:r.sent.map(j=>j.route+'/'+j.target),jobs:r.c.board().jobs.length},
+    {input,questions:[],sent:[],jobs:0});
+  assert.match(message,/分步|澄清/);
+});
 test('weekly remaining boundary across preview, claim, final permit and fresh refill',async()=>{
   const r=setup('line'),{c}=r;
   const read=async pct=>{
