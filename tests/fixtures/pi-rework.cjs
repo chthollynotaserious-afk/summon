@@ -74,4 +74,3 @@ function desktop(runtime){
   return {win,send,last,frames,act};
 }
 module.exports={setup,desktop,dialogue,raw,replies,trace};
-

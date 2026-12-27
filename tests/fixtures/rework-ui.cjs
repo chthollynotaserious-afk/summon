@@ -51,4 +51,3 @@ async function main(){
 }
 process.on('exit',()=>{try{fs.rmSync(home,{recursive:true,force:true})}catch{}});
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1});
-

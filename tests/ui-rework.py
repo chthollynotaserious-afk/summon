@@ -111,7 +111,7 @@ def native(p,lang):
         until(p,lambda s:s.get('paused'))
         time.sleep(.4)
         snap('stop')
-        print('PASS',lang,'native · 3 Desk calls, one local read, 0 query/greeting/decline calls, 1 rejected tool reply, 1 real text reply, quota, STOP')
+        print('PASS',lang,'native · 3 Desk calls, one local read, 0 query/greeting/decline calls, 1 rejected tool reply, 1 simulated text reply, quota, STOP')
     except BaseException:
         snap('failure')
         raise
