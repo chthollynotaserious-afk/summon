@@ -2,6 +2,8 @@
 
 mod launcher;
 mod shell;
+#[cfg(windows)]
+mod win_idle;
 mod wire;
 use serde_json::json;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
@@ -329,9 +331,13 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         return launcher::run();
     }
+    let backend = slint::BackendSelector::new();
     #[cfg(windows)]
-    launcher::ensure_default_font();
-    slint::BackendSelector::new()
+    let backend = {
+        launcher::ensure_default_font();
+        win_idle::configure(backend)
+    };
+    backend
         .with_winit_window_attributes_hook(|attrs| {
             if attrs.title == "Summon Notice" {
                 attrs.with_active(false)

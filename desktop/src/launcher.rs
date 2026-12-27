@@ -129,7 +129,10 @@ fn start() -> Result<(), &'static str> {
 pub fn run() -> Result<(), slint::PlatformError> {
     if let Err(message) = start() {
         #[cfg(windows)]
-        ensure_default_font();
+        {
+            ensure_default_font();
+            super::win_idle::configure(slint::BackendSelector::new()).select()?;
+        }
         eprintln!("{message}");
         let popup = LaunchError::new()?;
         popup.set_message(message.into());
