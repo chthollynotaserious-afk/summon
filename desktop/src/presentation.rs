@@ -60,10 +60,12 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
         r.display_body = labels::local_text(&item.body, english).into();
         return r;
     }
-    if !english || matches!(kind, List::Raw | List::Memory(false)) {
+    if (!english && !matches!(kind, List::Ticket))
+        || matches!(kind, List::Raw | List::Memory(false))
+    {
         return r;
     }
-    r.tag = en(&item.tag).into();
+    r.tag = labels::label(&item.tag, english).into();
     match kind {
         List::Activity => {
             if item.origin == "default"
@@ -92,8 +94,11 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
             {
                 // Display the host's warning above the original reply. The
                 // selectable quote and its preview both retain the raw bytes.
-                r.display_body =
-                    format!("{}\n{answer}", en("回复待核 · 未验收 · 不能直接用作产物")).into();
+                r.display_body = format!(
+                    "{}\n{answer}",
+                    labels::label("回复待核 · 未验收 · 不能直接用作产物", english)
+                )
+                .into();
             }
             if !item.quotable
                 && (item.busy
@@ -102,7 +107,7 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
                         "待核实" | "失败" | "阻塞" | "已取消" | "请求中断"
                     ))
             {
-                r.body = labels::error(&item.body, true).into();
+                r.body = labels::error(&item.body, english).into();
             }
         }
         List::Route => r.subtitle = labels::tier(&item.subtitle).into(),
@@ -160,6 +165,16 @@ fn reset(value: &str) -> String {
 pub fn meter(q: &wire::Quota, english: bool) -> Meter {
     let mut result = super::meter(q);
     if !english {
+        result.tag = if let Some(base) = q
+            .tag
+            .strip_suffix(" · 停派")
+            .or_else(|| q.tag.strip_suffix(" 停派"))
+        {
+            format!("{base} · 已暂停").into()
+        } else {
+            labels::label(&q.tag, false).into()
+        };
+        result.detail = labels::label(&q.subtitle, false).into();
         return result;
     }
     // Built-in time windows use a sampled date. A user-supplied pool title
@@ -315,6 +330,28 @@ mod tests {
     }
 
     #[test]
+    fn localized_warning_keeps_the_original_quote_and_quota_name() {
+        let raw = Item {
+            title: "Lead".into(),
+            body: "回复待核 · 未验收 · 不能直接用作产物\n已回复 {0}".into(),
+            quotable: true,
+            ..Default::default()
+        };
+        for english in [false, true] {
+            let shown = localized(&raw, List::Ticket, english);
+            assert_eq!(shown.body.as_str(), raw.body);
+            assert!(shown.display_body.ends_with("\n已回复 {0}"));
+            assert!(!shown.display_body.starts_with("回复待核"));
+            let message = labels::error(
+                "A{0} 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。",
+                english,
+            );
+            assert!(message.starts_with("A{0}"));
+            assert!(!message.contains("停派线"));
+        }
+    }
+
+    #[test]
     fn presentation_does_not_change_quota_policy_or_fake_dates() {
         let q = wire::Quota {
             title: "Codex · 周余量".into(),
@@ -326,6 +363,7 @@ mod tests {
             ..Default::default()
         };
         let value = meter(&q, true);
+        assert_eq!(meter(&q, false).tag, "上次 9.9% · 已暂停");
         assert_eq!(value.title, "Codex · Weekly");
         assert_eq!(value.tag, "Last 9.9% · On hold");
         assert_eq!(value.detail, "As of 08:00 · Reset unknown");
@@ -342,7 +380,7 @@ mod tests {
         );
         assert!(!unknown.known);
         assert_eq!(unknown.title, "My CLI / 默认");
-        assert_eq!(unknown.detail, "Unverified · Reset unknown");
+        assert_eq!(unknown.detail, "Quota and reset time unknown");
     }
 
     #[test]

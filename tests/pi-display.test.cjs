@@ -31,3 +31,14 @@ test('translate only the trusted confirmation envelope, never the request, route
   const reply='已结束\n\n任务记录\n群 one\n岗位 work · 路线 a\n\n任务记录\n群 b\n岗位 lead · 路线 x';
   assert.ok(display.result(reply,true,'show').startsWith(reply.slice(0,reply.lastIndexOf('\n\n任务记录'))));
 });
+test('status and quota text stays local to interface fields',()=>{
+  assert.equal(display.error('已回复',false),'等你检查');
+  assert.equal(display.error('已验证',true),'Checks passed');
+  const low='weekly quota below stop line: cli-2';
+  assert.match(display.error(low,false),/^cli-2 本周剩余额度低于你设置的下限/);
+  assert.match(display.error(low,true),/^cli-2 has less weekly quota/);
+  for(const english of [false,true]){
+    const other='user: '+low;
+    assert.equal(display.error(other,english),other);
+  }
+});
