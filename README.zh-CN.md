@@ -28,7 +28,7 @@ Windows 可执行文件没有 Authenticode 签名。下载后先用 `Get-FileHas
 2. 收到 `[DEMO codex]` 的 1270 后，另发 `@Review 请复核活动预算：800 + 350 + 120 = 1270`。确认只把这一行给 Review。第二张单会回报合计一致。
 3. 点右侧工单看详情，逐单点「结束」释放岗位。重新试时把第二条中的 1270 改成 1271，可以看到「合计不符」。结束只结单，验收需另行验证。
 
-**中途想补一句？** 在一个任务运行时点「插话」，点名另一个空闲岗位，例如 `@Review 单独核对印刷费 120 元是否已列入清单`。核对后单独确认。插话会开新单，正在运行的 CLI 收不到补写内容。若复核依赖 Lead 的结果，就等回执到达后再发。
+**中途想补一句？** 在 rc.2 或使用普通 CLI 时，任务运行中点「插话」，点名另一个空闲岗位，例如 `@Review 单独核对印刷费 120 元是否已列入清单`。核对后单独确认。插话会开新单，正在运行的 CLI 收不到补写内容。若复核依赖 Lead 的结果，就等回执到达后再发。
 
 ## 从旧版升级
 
@@ -91,6 +91,18 @@ node scripts/pi-clients.cjs trust "$env:SUMMON_PI_CLIENTS" "REPLACE_WITH_REVIEWE
 - 按[内置路线模板](config/pi.example.json)在项目配置中添加本机 OpenCode Go 的 `opencode-go/kimi-k3.2-flash` 路线。Windows 用 `SUMMON_PI_OPENCODE` 指定原生可执行文件的绝对路径。设定有效的 `expiresAt`（UTC 毫秒）、`pool: "go"`、`pinnedOnly: true`，核实只读及订阅权限。确认余额支付及自动充值均关闭后才设 `SUMMON_PI_GO=balance-off`。用 `SUMMON_PI_ENABLE` 列出获准的内置路线 ID，以逗号隔开。
 - 启动前设 `SUMMON_PI_TRIAGE` 为 **项目 ID 的精确值**，在 `SUMMON_PI_LEVELS` 中按模型列出已核实的从低到高档位。重启宿主，在 Pi 用 `/summon slot set triage kimi-final` 绑定实际路线 ID。问诊锁定第二档，Work 用第一档，不能填 `default`。按需绑定 Lead 和 Work。关闭时清除 `SUMMON_PI_TRIAGE` 并重启宿主。
 - 普通问诊的第一次确认会把原话发给 Kimi，**消耗一次真实调用**。需要转给 Lead 或 Work 时再次确认，含糊、超时或格式错误会停止转交。问诊不授予写入权限。另行预授权的 `/summon once` 有不同的调用上限，详见[岗位与问诊](docs/pi-slots.md)。
+
+## 读取原生记忆
+
+**桌面源码构建 1.1.0-rc.3** 新增[只读记忆面板与六项支持矩阵](docs/desktop/native-memory.md)。上方的 rc.2 下载包尚未包含。用 `--project` 加项目绝对路径打开，点「记忆」，核对来源和范围，再授权、检索、预览或撤销。可选其他 profile，无需编写清单或迁移数据。全局内容和归属待确认的目录单独授权。只读项目不能派单。
+
+Codex 与 Claude Code 已用 Linux 客户端和合成数据核对。Antigravity IDE 的 Knowledge Items 仅验证了格式样本，AGY CLI 1.6.4 长期记忆读取仍未确认。在已配置的 `--live` 项目引用时，先选一行，再点名一个岗位并单独确认。接收方可保留原文。
+
+## 接续原生会话
+
+**桌面源码构建 1.1.0-rc.4** 支持[按项目和 profile 选择原会话](docs/desktop/native-sessions.md)。rc.2 下载包没有这个入口。在已核验的真实项目中，用「会话」授权发现，核对 ID 并绑定岗位，再发 `@Lead 优先核对印刷费`。看清确认框里的「实时插话」或「空闲续聊」。普通 CLI 的「插话」仍是另发独立工单。
+
+Linux 离线实测了 Codex 的同轮回执、Claude Code 的空闲续聊。AGY 仅尝试发现，未认证会提示原因。IDE 和 Windows 真机支持范围请先看矩阵。会话控制与记忆授权分开，解绑不会中断原任务。
 
 ## 权限与额度
 

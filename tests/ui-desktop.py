@@ -46,6 +46,9 @@ if WIN:
             tray_host=sp.Popen(['stalonetray','-c','/dev/null','--geometry','1x1+0+0','--icon-size','20',
                                '--icon-gravity','NW','--grow-gravity','NW'])
     operator_cmd = [loader,WIN,r'tests\fixtures\cli-catalog.cjs']
+if '--sessions' in sys.argv:
+    assert not WIN and not DEMO
+    operator_cmd=['node','tests/fixtures/session-catalog.cjs']
 operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
 
@@ -210,7 +213,9 @@ def launch(copies=1):
     cmd=[APP/'Summon'] if APP!=ROOT else ['node','scripts/desktop.cjs']
     if WIN:
         cmd=[loader,APP/'Summon.exe']
-    if APP!=ROOT and not DEMO:
+    if '--memory-local' in sys.argv:
+        cmd+=['--project',env['SUMMON_PROJECT_ROOT']]
+    elif APP!=ROOT and not DEMO:
         cmd.append('--live')
     if APP==ROOT and DEMO:
         cmd.append('--demo')
@@ -458,6 +463,26 @@ def rooms():
           'group isolation, resume, explicit pair, two real CLI calls per profile, no replay',flush=True)
 
 
+def synthetic_memory():
+    assert not WIN and not DEMO
+    home=Path(data['root'])
+    root=home/'Reading Club'
+    root.mkdir()
+    env.update(SUMMON_PROJECT_ROOT=str(root),CODEX_HOME=str(home/'.codex'),CLAUDE_CONFIG_DIR=str(home/'.claude'))
+    stores=[
+        ('.codex/memories/MEMORY.md',f'# Task Group: 读书会\nscope: 当前活动\napplies_to: cwd={root}; reuse_rule=local\n\n## 复盘\n- 预算要预留场地押金 200 元。\n'),
+        ('.codex/memories/memory_summary.md','个人偏好示例，需单独授权。'),
+        ('.claude/projects/'+re.sub(r'[^A-Za-z0-9]','-',str(root))+'/memory/MEMORY.md','活动报名上限为 36 人。'),
+        ('.gemini/antigravity/knowledge/bookclub/metadata.json',json.dumps({'title':'会场安排','summary':'本周使用二楼阅读室。','references':[{'type':'workspace','value':str(root)}]})),
+        ('.gemini/antigravity/knowledge/bookclub/artifacts/entry.md','核对签到表，保留三个机动名额。')
+    ]
+    for name,body in stores:
+        item=home/name
+        item.parent.mkdir(parents=True,exist_ok=True)
+        item.write_text(body,encoding='utf8')
+    return home/stores[0][0]
+
+
 def budget_demo():
     """Record only the clean demo window. Keep the off-screen test ledger private."""
     if WIN or not OUT or not DEMO:
@@ -540,6 +565,12 @@ try:
             raise RuntimeError('Refusing a demo outside the temporary user directory')
         if ledger_home.parent.exists():
             raise RuntimeError('Refusing a demo launch outside the fresh test home')
+    if '--memory' in sys.argv or '--memory-local' in sys.argv:
+        memory_doc=synthetic_memory()
+        if '--memory-local' in sys.argv:
+            identity=hashlib.sha256(env['SUMMON_PROJECT_ROOT'].encode()).hexdigest()
+            ledger_home=local(data['root'])/'.summon/desktop-projects'/identity
+            ledger=(ledger_home/'room.sqlite').as_uri()+'?mode=ro'
     launch(3)
     initial=gui.pid
     launch()
@@ -648,6 +679,83 @@ try:
         print('PASS minimum window, actual STOP during guide, zero external calls',flush=True)
         sys.exit(0)
     key('Escape')
+    if '--sessions' in sys.argv:
+        shot('00-sessions')
+        click(992,103)
+        shot('01-seats')
+        click(847,290)
+        shot('02-consent')
+        assert '发现原生会话' in read_text(352,271)
+        approve()
+        time.sleep(.75)
+        shot('03-list')
+        click(847,290)
+        shot('04-bind')
+        assert '控制此会话' in read_text(352,271)
+        approve()
+        time.sleep(.45)
+        shot('05-bound')
+        key('Escape')
+        enter('@Lead 优先检查 PINE-FIRST')
+        shot('06-steer')
+        preview=read_text(352,271)
+        assert '实时插话' in preview and '当前回合' in preview,preview
+        assert exchange('methods')==[]
+        approve()
+        status(1,'returned')
+        shot('07-steered')
+        assert exchange('methods')==['turn/steer']
+        close_job()
+        enter('@Lead 在原会话继续核对')
+        shot('08-continue')
+        assert '空闲续聊' in read_text(352,271)
+        approve()
+        status(2,'returned')
+        shot('09-resumed')
+        assert exchange('methods')==['turn/steer','turn/start']
+        close_job()
+        click(992,103)
+        click(874,281,.45)
+        shot('10-unbound')
+        key('Escape')
+        enter('@Lead 解绑后检查')
+        assert exchange('methods')==['turn/steer','turn/start'] and len(jobs())==2
+        shutdown()
+        print('PASS Slint discover, grant, steer, same-session continuation, revoke, no fallback')
+        sys.exit(0)
+    if '--memory-local' in sys.argv:
+        assert not jobs()
+        click(192,744)
+        shot('01-local')
+        click(874,252)
+        auth=read_text(355,272)
+        assert 'Reading Club' in auth and 'Codex' in auth,auth
+        approve()
+        click(813,252)
+        click(359,246)
+        paste('预算')
+        key('Return')
+        time.sleep(.5)
+        click(400,300)
+        shot('02-only')
+        assert '押金 200' in read_text(360,282)
+        # Refresh from the original file in place. No import step.
+        memory_doc.write_text(memory_doc.read_text().replace('押金 200','押金 350'))
+        click(260,657)
+        click(400,300)
+        shot('03-new')
+        body=read_text(360,282)
+        assert '押金 350' in body and '200' not in body,body
+        click(355,657)
+        click(874,252)
+        assert '不自动发送' in read_text(355,272)
+        key('Escape')
+        key('Escape')
+        assert not jobs() and exchange('counts')==[0,0,0]
+        shutdown()
+        assert not (live_home/'room.sqlite').exists()
+        print('PASS --project, grant, original file refresh 200 to 350, revoke, no live ledger or CLI')
+        sys.exit(0)
     if '--record-demo' in sys.argv:
         budget_demo()
         sys.exit(0)
@@ -688,6 +796,55 @@ try:
     click(477,316,.6)
     assert 'profile blue' in read_text(356,270)
     approve()
+    if '--memory' in sys.argv:
+        click(192,744)
+        shot('01-sources')
+        def enable_at(y, label):
+            click(872,y)
+            auth=read_text(350,270)
+            assert label in auth and 'Reading Club' in auth and '不自动发送' in auth,auth
+            approve()
+            click(813,y)
+        def lookup(word,expect,num=1):
+            click(355,246)
+            key('ctrl+a')
+            paste(word)
+            key('Return')
+            time.sleep(.45)
+            shot('02-search-'+str(num))
+            click(395,300)
+            shot('03-preview-'+str(num))
+            body=read_text(360,282)
+            assert expect in body,body
+        enable_at(252,'Codex')
+        lookup('预算','押金 200')
+        click(857,657)
+        shot('04-choice')
+        enter('@Lead 请核对活动预算')
+        shot('05-confirm')
+        preview=read_text(333,522)
+        assert '押金 200' in preview and 'profile blue' in preview,preview
+        approve()
+        shot('06-result')
+        status(1,'returned')
+        assert exchange('counts')==[1,0,0]
+        with sqlite3.connect(ledger,uri=True) as db:
+            assert not db.execute("select 1 from records where v like '%押金%'").fetchone()
+        close_job()
+        click(192,744)
+        click(872,252)
+        shot('07-revoked')
+        enable_at(393,'Claude')
+        lookup('报名','36 人',2)
+        click(355,657)
+        enable_at(464,'Antigravity')
+        lookup('签到','机动名额',3)
+        click(355,657)
+        key('Escape')
+        assert exchange('counts')==[1,0,0]
+        shutdown()
+        print('PASS native memory, three separate grants, search and preview, one CLI quote, no private body in ledger, revoke')
+        sys.exit(0)
     if '--rooms' in sys.argv:
         rooms()
         sys.exit(0)

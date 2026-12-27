@@ -24,7 +24,9 @@ pub struct Item {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
-    pub project: String,
+    pub project_name: String,
+    pub library_only: bool,
+    pub activity: Vec<Item>,
     pub group: String,
     pub groups: Vec<Item>,
     pub members: Vec<Item>,
@@ -50,11 +52,35 @@ pub enum Frame {
         id: String,
         message: String,
         details: Option<String>,
+        #[serde(default)]
+        setting: bool,
     },
     Note {
         title: String,
         body: String,
         panel: bool,
+    },
+    Sessions {
+        stage: String,
+        info: String,
+        items: Vec<Item>,
+    },
+    Library {
+        stage: String,
+        label: String,
+        info: String,
+        id: String,
+        items: Vec<Item>,
+        #[serde(default)]
+        source: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        more: bool,
+        #[serde(default)]
+        previous: bool,
     },
     Local {
         stage: String,

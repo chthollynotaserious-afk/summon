@@ -1,6 +1,6 @@
 'use strict';
-// Only a human-selected manifest can name files. Never discover profiles,
-// invoke providers, follow includes or add these records to Summon memory.
+// The legacy reader is manifest-only. Native readers share its content guards,
+// never its grants. Neither imports data into Summon memory.
 const fs=require('node:fs'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const {hash,check}=require('../store.cjs');
@@ -131,14 +131,12 @@ function contextReader(project,manifest){
       if(kind==='work')return {...meta,...progress(provider,b.root,b.file,raw)};
       const needle=query.trim().toLowerCase(),items=[];
       const fingerprint=hash(JSON.stringify([project,provider,g.nonce,updated,hash(raw)]));
-      // Reject an entire credential-bearing document rather than trying to
-      // salvage adjacent lines of a multiline value.
-      check(!/PRIVATE KEY|BEGIN [A-Z ]+ KEY|(?:password|secret|token|credential|api[_ -]?key|authorization|cookie|密钥|密码|口令)\s*["']?\s*[:=]|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza)[\w-]{8,}/i.test(raw.normalize('NFKC')));
+      guardDocument(raw);
       let number=0;
       for(const line of raw.split(/\r?\n/)){
         number++;
         const value=line.trim();
-        if(!value||value.length>512||!safe(value)||/[A-Za-z0-9_+/=-]{36,}/.test(value))continue;
+        if(!readable(value))continue;
         const id=hash(fingerprint+':'+number);
         if(reference?reference!==id:!value.toLowerCase().includes(needle))continue;
         items.push({id,number,value});
@@ -150,4 +148,10 @@ function contextReader(project,manifest){
   }
   return {sources,enable,revoke,read};
 }
-module.exports={contextReader};
+function guardDocument(raw){
+  // Reject an entire credential-bearing document rather than trying to
+  // salvage adjacent lines of a multiline value.
+  check(!/PRIVATE KEY|BEGIN [A-Z ]+ KEY|(?:password|secret|token|credential|api[_ -]?key|authorization|cookie|密钥|密码|口令)\s*["']?\s*[:=]|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza)[\w-]{8,}/i.test(raw.normalize('NFKC')));
+}
+const readable=value=>!!value&&value.length<=512&&safe(value)&&!/[A-Za-z0-9_+/=-]{36,}/.test(value);
+module.exports={contextReader,guardDocument,readable};

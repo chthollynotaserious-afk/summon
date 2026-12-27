@@ -432,8 +432,11 @@ async function command(r,args,confirm){
         check(c.board().choices[name.split('.')[0]]?.includes(route),'client unavailable for position');
         r.clients.verify();
         const generation=c.board().generation;
-        await human('确认绑定空闲岗位 '+name+' · 不派发任务\n'+[route,client.cli.label,'profile '+client.cli.profile,
-          client.model,client.effort,client.cli.protocol,'额度未知 · 只读与订阅由用户声明'].join(' · '));
+        const before=config.routes.find(x=>x.id===prior?.route);
+        const old=before?.cli&&prior.state!=='unavailable'?before.cli.label+' / '+before.cli.profile+' · '+before.model+' / '+before.effort:prior?.route;
+        await human('确认绑定空闲岗位 '+name+' · 不派发任务\n原绑定  '+(old||'无')+
+          '\n新绑定  '+[client.cli.label,'profile '+client.cli.profile,client.model,client.effort,'第 '+client.cli.tier+' 档'].join(' · ')+
+          '\n'+route+' · '+client.cli.protocol+'\n额度未知 · 只读与订阅由用户声明');
         r.clients.verify();
         check(generation===c.board().generation,'position changed');
       }

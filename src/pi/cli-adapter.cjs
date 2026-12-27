@@ -33,6 +33,7 @@ function reply(bytes,r,id){
   return {state:'returned',output,provider};
 }
 async function send(project,r,{prompt,id,signal,permit},revision){
+  if(!['text','json-v1'].includes(r.cli.protocol))return {state:'blocked',reason:'requires_bound_session'};
   const current=snapshot(project);
   const program=current.programs?.get(r.id),selected=current.routes.find(x=>x.id===r.id);
   if(!program||current.revision!==revision||selected.cli.seal!==r.cli.seal)
@@ -76,4 +77,4 @@ async function send(project,r,{prompt,id,signal,permit},revision){
     try{fs.rmSync(cwd,{recursive:true,force:true})}catch{}
   }
 }
-module.exports={send};
+module.exports={send,environment};

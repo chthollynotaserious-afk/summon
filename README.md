@@ -28,7 +28,7 @@ Imagine a book club spending 800 on a venue, 350 on refreshments and 120 on prin
 2. When `[DEMO codex]` returns 1270, send `@Review Check the event budget: 800 + 350 + 120 = 1270`. Confirm that Review receives only that line. The second reply should report a match.
 3. Open each ticket on the right and click **结束** (close) to free the role. Try 1271 in the second message next time to see a mismatch. Acceptance requires separate verification.
 
-**Need to interject?** While a job runs, click **插话** and address another idle role, for example `@Review Check whether the list includes 120 for printing`. Review and confirm the new ticket separately. The running CLI keeps its original input. If Review needs Lead’s result, wait for that receipt first.
+**Need to interject?** On rc.2 or with ordinary CLIs, click **插话** while a job runs and address another idle role, for example `@Review Check whether the list includes 120 for printing`. Review and confirm the new ticket separately. The running CLI keeps its original input. If Review needs Lead’s result, wait for that receipt first.
 
 ## Updating from an older version
 
@@ -91,6 +91,18 @@ Click a desktop member or choose **换绑** in group settings to select a CLI, p
 - Add a local OpenCode Go route for `opencode-go/kimi-k3.2-flash` to the project using the [built-in route template](config/pi.example.json). On Windows set `SUMMON_PI_OPENCODE` to the native executable’s absolute path. Set a valid `expiresAt` (UTC milliseconds), `pool: "go"` and `pinnedOnly: true`. Verify read-only access and subscription coverage. Set `SUMMON_PI_GO=balance-off` only after disabling balance payments and auto-recharge. List authorized built-in route IDs in `SUMMON_PI_ENABLE`, separated by commas.
 - Set `SUMMON_PI_TRIAGE` to the **exact project ID** and supply verified effort levels in ascending order per model in `SUMMON_PI_LEVELS`. Restart the host. In Pi, bind the actual route ID with `/summon slot set triage kimi-final`. Triage needs the second level, Work the first. Neither accepts `default`. Bind Lead and Work as needed. To disable Desk, unset `SUMMON_PI_TRIAGE` and restart the host.
 - In regular triage, the first approval sends the original request to Kimi and **uses a real model call**. Routing to Lead or Work needs another approval. Ambiguity, timeout or malformed output stops the handoff. Triage grants no write access. The separately preauthorized `/summon once` flow has its own call limits. See [roles and triage](docs/pi-slots.md).
+
+## Read native memory
+
+**Desktop source build 1.1.0-rc.3** adds a [read-only memory panel and six-client support table](docs/desktop/native-memory.md). The rc.2 downloads above predate it. Use `--project` with an absolute project folder and choose **记忆**. Check the location and scope, grant access, search, preview and revoke. Select another profile without writing a manifest or moving data. Global or uncertain matches require separate permission. This mode disables dispatch.
+
+Linux checks used real Codex and Claude Code binaries with synthetic inputs. Antigravity IDE Knowledge Items were tested with fixtures. AGY CLI 1.6.4 long-term memory remains unverified. Quoting from a configured `--live` project needs an explicit line selection, one recipient and separate approval. The recipient may keep the text.
+
+## Continue a native session
+
+**Desktop source build 1.1.0-rc.4** adds [project and profile scoped sessions](docs/desktop/native-sessions.md). The rc.2 downloads predate this feature. Open **会话** in a reviewed live project, authorize discovery, verify the ID and bind the role. Send `@Lead Check printing costs first`. Check whether the prompt says **实时插话** (current turn) or **空闲续聊** (next turn). Regular CLI interjections still create a separate ticket.
+
+Codex same-turn steering and Claude Code idle continuation ran against local fixtures with real Linux clients. AGY discovery requires authentication. Check the matrix for IDE and Windows limitations. Memory access requires separate consent. Unbinding leaves the original task alone.
 
 ## Permissions and quota
 

@@ -84,7 +84,7 @@ fn find_node(root: &Path) -> Option<PathBuf> {
 }
 
 fn start() -> Result<(), &'static str> {
-    let usage = "请直接双击试用离线演示，或在设置好项目环境变量后通过 --live 打开自己的项目。";
+    let usage = "双击试用演示，用 --project 加项目绝对路径只读查看，或配置后通过 --live 打开项目。";
     let path = env::current_exe().map_err(|_| usage)?;
     let root = path.parent().ok_or(usage)?;
     let script = root.join("scripts").join("desktop.cjs");
@@ -112,6 +112,15 @@ fn start() -> Result<(), &'static str> {
             command.arg("--demo");
         }
         [arg] if arg == "--live" => {}
+        [flag, folder] if flag == "--workspace" && Path::new(folder).is_absolute() => {
+            command.arg("--workspace").arg(folder);
+        }
+        [flag, folder] if flag == "--project" && Path::new(folder).is_absolute() => {
+            command.arg("--project").arg(folder);
+        }
+        [folder] if Path::new(folder).is_absolute() => {
+            command.arg("--project").arg(folder);
+        }
         _ => return Err(usage),
     }
     #[cfg(windows)]

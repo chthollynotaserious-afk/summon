@@ -15,7 +15,7 @@ function checkLimits(limits,permitted=targets){
       v.every(t=>permitted.includes(t))&&new Set(v).size===v.length:
       ['independent','noBuild','existingOnly','mixed'].includes(k)&&v===true),'invalid constraints');
 }
-const {builtins:targets,targetIds,clientRoute}=require('./clients.cjs');
+const {builtins:targets,targetIds,clientRoute,sessionRoute}=require('./clients.cjs');
 const notSent=j=>j.state==='blocked'&&!Object.values(j.tokens||{}).some(n=>n>0)&&
   (!j.dispatched||j.reason==='verified_not_sent'&&valid(j.evidence)&&!j.remoteId||
     j.reason==='not_started'&&Boolean(j.local));
@@ -220,20 +220,34 @@ function controller(config){
       (active(s)||!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
         (s.project!==project||!get(root(s.task))?.accepted))));
   }
-  function installClients(next,revision){
+  function installClients(next,revision,exchange){
     const fixed=routes.filter(r=>!clientRoute(r));
     check(!demo&&config.clientsEnabled&&revision&&next.every(clientRoute)&&
       !next.some(x=>fixed.some(r=>r.id===x.id||r.id.toLowerCase()===x.target)),'duplicate or invalid client route');
-    tx((get,put,del,db)=>{
+    let rollback;
+    try{tx((get,put,del,db)=>{
       const slots=rows(db);
+      // Only native catalog edits carry an exchange. Seal the gap between
+      // rendering a change and committing it, including concurrent Pi hosts.
+      if(exchange){
+        check(get(catalogKey)===config.clientRevision&&get(generation)===exchange.generation,
+          '岗位或清单已更改，请重新核对。');
+        for(const pin of Object.values(get(members)||{})){
+          const old=routes.find(r=>clientRoute(r)&&r.id===pin.route);
+          if(old)check(next.some(r=>r.id===old.id&&routeKey(r)===routeKey(old)),
+            '请先解除相关岗位绑定。');
+        }
+      }
       for(const s of slots){
         if(s.project!==project||s.location!=='cli'||s.demo!==demo)continue;
         if(!active(s)&&(s.closed||s.accepted||get(root(s.task))?.accepted||s.state!=='returned'))continue;
+        check(!exchange,'请先处理在途、待核实或待验收的 CLI 工单。');
         const proposed=next.find(x=>x.id===s.route);
         check(proposed&&routeKey(proposed)===job(get,s.id).routeHash,'client busy or awaiting acceptance');
       }
       if(get(catalogKey)!==revision){put(catalogKey,revision);invalidate(put)}
-    });
+      if(exchange)rollback=exchange.publish();
+    })}catch(e){rollback?.();throw e}
     routes.splice(0,routes.length,...fixed,...next);
     config.clientRevision=revision;
     delete config.clientError;
@@ -404,7 +418,7 @@ function controller(config){
     const discussion=phase==='discuss'||q.lead==='chat';
     const limits=prior?.limits??q.limits;
     checkLimits(limits,targetIds(routes.filter(r=>!clientRoute(r)||r.cli.roles.includes('review'))));
-    const positionMode=role==='lead'&&!q.turn?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
+    const positionMode=role==='lead'&&!q.turn&&!q.sessionRef?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
     const instruction=positionMode&&wish.lead(positionMode);
     const reviewScope=limits?.independent||limits?.reviewers?
       {independent:true,reviewers:limits.reviewers?.slice().sort().join(',')}:undefined;
@@ -581,6 +595,13 @@ function controller(config){
       const route=choose(effective(get),{...request,allow:allow.filter(x=>payloads.has(x)),
         deprioritize,previous:!background?p.previous:undefined},usage,now,windows);
       const id=randomUUID(),targetId=route.target;
+      if(sessionRoute(route)||q.sessionRef){
+        check(sessionRoute(route)&&role&&auth&&!demo&&!q.turn&&!q.parent&&!q.privateContext&&
+          require('./native-session.cjs').approved(q,route),'请在桌面「会话」绑定并单独确认原生会话');
+      }
+      const privacy=q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
+      if(privacy.privateContext)check(auth&&role&&!demo&&route.location!=='linux'&&!route.manual,
+        '本地记忆只能发送到已授权且不另存任务原文的岗位');
       let bindingVersion=null;
       if(native(route)){
         const dest=sessionKey(route),b=binding(get,dest);
@@ -597,7 +618,7 @@ function controller(config){
       const number=(p.lastNumber||0)+1;
       p.lastNumber=number;put(key('number',project,demo,number),id);
       if(auth||rollback){
-        const plan={group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
+        const plan={...privacy,group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
           model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
           ...(route.cli?{profile:route.cli.profile,client:route.cli.label}:{}),
           scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
@@ -608,7 +629,7 @@ function controller(config){
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+      const j={...privacy,group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
@@ -662,10 +683,52 @@ function controller(config){
       save(put,j);return true;
     });
   }
+  // A supplement is charged to the same ticket and never opens another
+  // worker. The proof is valid for one in-flight thread and turn only.
+  function supplement(id,control,turn,auth,commit=false){
+    refreshPolicy();
+    return tx((get,put,del,db)=>{
+      const j=job(get,id),t=get(root(j.task));
+      check(j.sessionControl===control&&j.sessionTurn===turn&&!j.sessionPending&&j.location==='cli'&&
+        j.state==='running'&&j.dispatched&&!j.stopRequested&&current(get,j)&&permittedWork(get,j)&&
+        !stopped(view(get),j.task)&&!belowFloor(get)&&!memory.conflicted(get,project)&&t.used<t.budget,
+        '会话已更改、暂停或预算不足');
+      const route=resolvePosition(get,j.position,get(members)?.[j.position]);
+      check(sessionRoute(route)&&routeKey(route)===j.routeHash&&get(catalogKey)===config.clientRevision&&
+        auth.generation===get(generation)&&auth.group===(j.group||'default')&&Date.now()<auth.expires&&
+        describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id),routes)).find(s=>s.id===j.route)?.state==='idle',
+        '确认、绑定或授权已变化');
+      const used=key('approval',project,demo,auth.nonce);
+      check(valid(auth.nonce)&&!get(used),'确认已使用');
+      if(commit){
+        put(used,id);t.used++;put(root(j.task),t);
+        j.sessionPending=true;save(put,j);
+      }
+    });
+  }
+  function sessionAck(id,control,turn,method,index){
+    return tx((get,put)=>{
+      const j=job(get,id);
+      check(j.sessionControl===control&&j.dispatched&&j.state==='running'&&
+        /^[a-f0-9]{64}$/.test(turn)&&(!j.sessionTurn||j.sessionTurn===turn&&j.sessionPending)&&
+        Number.isSafeInteger(index)&&index>(j.sessionAckIndex||0)&&
+        (j.sessionPending||j.sessionMode==='steer'?method==='turn/steer':['turn/start','--resume'].includes(method)),'回执与原会话不符');
+      j.sessionTurn=turn;j.sessionPending=false;j.sessionAckIndex=index;
+      if(method==='turn/steer')j.steerCount=(j.steerCount||0)+1;
+      j.reason=method==='turn/steer'?'同轮已接收 · 等待结束':'原会话已接收 · 等待结束';
+      save(put,j);
+    });
+  }
   function receive(id,r){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       check(owns(get,j),'native session binding changed');
+      // A recipient can echo the full quoted fragment. Withhold bodies even
+      // for late receipts, before any job, replay or acceptance persistence.
+      if(j.privateContext&&r.state==='returned'){
+        check(typeof r.output==='string'&&r.output.trim()&&r.output.length<=1024*1024,'invalid output');
+        r={...r,output:'本地记忆引用 · 已回执，正文不留存',diff:undefined,semantics:undefined,observed:undefined};
+      }
       check(['returned','waiting','unknown','blocked','failed','cancelled'].includes(r.state),'invalid receipt');
       if(r.remoteId!=null)check(valid(r.remoteId)&&(!j.remoteId||j.remoteId===r.remoteId),'remote identity mismatch');
       let continuations;
@@ -965,6 +1028,7 @@ function controller(config){
   function candidate(id){
     return tx(get=>{
       const j=job(get,id);
+      check(!j.privateContext&&!j.sessionControl,'本地记忆及会话回执不留存正文，只可结单');
       check(!stopped(view(get),j.task),'paused');
       check(!j.closed&&!demo&&j.source!=='demo'&&j.state==='returned'&&current(get,j)&&!get(root(j.task)).accepted,'stale or demo candidate');
       return j;
@@ -973,6 +1037,7 @@ function controller(config){
   function stage(id,{version,digest,prompt,legacyWork}){
     return tx((get,put)=>{
       const j=job(get,id);
+      check(!j.privateContext&&!j.sessionControl,'本地记忆及会话回执不留存正文，只可结单');
       check(!j.closed&&(!j.position||!['plan','review'].includes(j.phase)&&j.step==='main')&&j.state==='returned'&&!j.acceptance&&current(get,j)&&version===j.version&&digest===j.digest&&
         !get(root(j.task)).accepted,'stale or mismatched candidate');
       check(!stopped(view(get),j.task)&&!j.discussion&&j.phase!=='discuss','paused or discussion only');
@@ -996,6 +1061,7 @@ function controller(config){
   function verification(id,result,request){
     return tx((get,put)=>{
       const j=job(get,id),t=get(root(j.task));
+      check(!j.privateContext&&!j.sessionControl,'本地记忆及会话回执不留存正文，只可结单');
       if(result?.failed===true){
         check(j.verification?.state==='checking'&&j.verification.nonce===result.nonce,'check superseded');
         j.verification.state='failed';save(put,j);return;
@@ -1036,6 +1102,7 @@ function controller(config){
   function review(id,{version,digest,tests,proof},requireRun=false){
     return tx((get,put)=>{
       const j=job(get,id),t=get(root(j.task));
+      check(!j.privateContext&&!j.sessionControl,'本地记忆及会话回执不留存正文，只可结单');
       check(!t.closed&&!j.closed&&j.position!=='triage'&&!j.acceptance&&(demo||j.source!=='demo')&&j.state==='returned'&&current(get,j)&&!t.accepted,'stale or closed');
       check(!stopped(view(get),j.task)&&j.discussion===false&&j.phase!=='discuss','paused or discussion only');
       check(version===j.version,'version mismatch');
@@ -1056,7 +1123,7 @@ function controller(config){
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {board,supplement,sessionAck,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
 module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

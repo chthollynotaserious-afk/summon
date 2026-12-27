@@ -1,0 +1,116 @@
+import { Ink, Action, Label, Small, Badge, Rule, Hit } from "kit.slint";
+
+component StatusButton inherits Hit {
+    in property <string> label;
+    in property <int> count;
+    hint: label + " " + count;
+    height: 35px;
+    width: caption.preferred-width + number.width + 30px;
+    background: self.hover ? Ink.hover : Ink.panel;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        caption := Label {
+            text: root.label;
+            color: root.count == 0 ? Ink.mute : Ink.text;
+            font-size: 13px;
+        }
+        number := Badge { label: "" + root.count; strong: root.count > 0; }
+    }
+}
+
+export component Header inherits Rectangle {
+    in property <string> project;
+    in property <bool> demo;
+    in property <bool> readonly;
+    in property <bool> paused;
+    in property <bool> update-ready;
+    in property <bool> interactive;
+    in property <int> running;
+    in property <int> pending;
+    callback show(string);
+    private property <bool> compact: self.width < 960px;
+    height: 68px;
+    background: Ink.paper;
+    HorizontalLayout {
+        padding-left: root.compact ? 16px : 24px;
+        padding-right: 20px;
+        padding-top: 16px;
+        padding-bottom: 17px;
+        spacing: root.compact ? 6px : 9px;
+        if !root.compact: Rectangle {
+            width: 25px;
+            Path {
+                x: 1px; y: 8px; width: 21px; height: 19px;
+                stroke: Ink.text; stroke-width: 1.7px;
+                commands: "M 2 3 Q 2 1 4 1 L 9 1 L 12 4 L 20 4 Q 22 4 22 6 L 22 17 Q 22 19 20 19 L 4 19 Q 2 19 2 17 Z M 2 8 L 22 8";
+            }
+        }
+        Label {
+            text: root.project;
+            font-weight: 680; font-size: root.compact ? 16px : 18px;
+            min-width: 72px;
+            horizontal-stretch: 1;
+        }
+        if root.demo || root.readonly: Badge {
+            label: root.demo ? (root.compact ? "演示" : "离线演示") : "只读";
+        }
+        StatusButton {
+            label: root.compact ? "在途" : "运行中"; count: root.running; active: root.interactive;
+            clicked => { root.show("active"); }
+        }
+        StatusButton {
+            label: "待确认"; count: root.pending; active: root.interactive;
+            clicked => { root.show("review"); }
+        }
+        if !root.compact: Rectangle { width: 8px; }
+        Rectangle {
+            width: 1px;
+            Rectangle { y: 7px; height: 21px; background: Ink.rule; }
+        }
+        Action { label: root.compact ? "迷你" : "迷你窗"; active: root.interactive;
+            clicked => { root.show("mini"); } }
+        Action { label: "设置"; active: root.interactive;
+            clicked => { root.show("settings"); } }
+        Action {
+            label: root.update-ready ? "更多 •" : "更多"; primary: root.update-ready;
+            active: root.interactive; clicked => { root.show("more"); }
+        }
+        Action {
+            label: root.paused ? (root.compact ? "恢复" : "恢复派单") : (root.compact ? "暂停" : "暂停派单");
+            line: true; active: root.interactive; width: root.compact ? 54px : 86px;
+            clicked => { root.show("pause"); }
+        }
+        Action { label: "■   急停"; danger: true; width: 80px; clicked => { root.show("stop"); } }
+    }
+}
+
+export component MoreMenu inherits Rectangle {
+    in property <bool> dark;
+    in property <bool> update-ready;
+    callback show(string);
+    width: 228px;
+    height: 292px;
+    border-radius: 12px;
+    border-color: Ink.rule;
+    border-width: 1px;
+    background: Ink.paper;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 5px;
+    drop-shadow-color: #00000020;
+    TouchArea {}
+    VerticalLayout {
+        padding: 11px;
+        spacing: 5px;
+        Action { label: root.dark ? "切换到浅色" : "切换到深色"; clicked => { root.show("theme"); } }
+        Action { label: "刷新状态"; clicked => { root.show("refresh"); } }
+        Action { label: root.update-ready ? "更新已就绪" : "桌面更新"; primary: root.update-ready;
+            clicked => { root.show("update"); } }
+        Rule {}
+        Action { label: "新手引导"; clicked => { root.show("guide"); } }
+        Action { label: "关于 Summon"; clicked => { root.show("about"); } }
+        Rule {}
+        Action { label: "窗口与退出"; line: true; clicked => { root.show("window"); } }
+    }
+}

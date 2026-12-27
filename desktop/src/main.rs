@@ -84,7 +84,10 @@ fn present(app: &App, s: &View) {
         .map(|g| g.title.as_str())
         .unwrap_or("群聊");
     app.set_group_name(title.into());
-    app.set_project(s.project.as_str().into());
+    app.set_project(s.project_name.as_str().into());
+    app.set_library_only(s.library_only);
+    app.set_active_jobs(rows(s.activity.iter().filter(|j| j.busy)));
+    app.set_pending_jobs(rows(s.activity.iter().filter(|j| !j.busy)));
     app.set_members(rows(&s.members));
     app.set_quick_seats(rows(s.members.iter().take(3)));
     app.set_groups(rows(&s.groups));
@@ -134,6 +137,7 @@ fn member(app: &App, s: &View, seat: &str) {
 struct Display {
     view: Option<Box<View>>,
     confirmation: Option<String>,
+    jump: Option<(String, String)>,
 }
 impl Display {
     fn receive(&mut self, app: &App, frame: Frame) {
@@ -157,13 +161,20 @@ impl Display {
                     app.set_draft("".into());
                 }
                 present(app, &s);
+                if let Some((group, number)) = self.jump.take() {
+                    if s.group == group && s.jobs.iter().any(|job| job.key == number) {
+                        app.set_ticket(number.into());
+                    }
+                }
                 self.view = Some(s)
             }
             Frame::Question {
                 id,
                 message,
                 details,
+                setting,
             } => {
+                app.set_setting_confirm(setting);
                 self.confirmation = Some(id);
                 app.set_question(message.into());
                 app.set_preview(details.unwrap_or_default().into());
@@ -176,6 +187,48 @@ impl Display {
                 app.set_preview("".into());
                 if app.get_modal() == "confirm" {
                     app.set_modal("".into());
+                }
+            }
+            Frame::Sessions { stage, info, items } => {
+                app.set_session_stage(stage.as_str().into());
+                app.set_session_info(info.into());
+                app.set_session_rows(rows(&items));
+                if stage == "clear" {
+                    if app.get_modal() == "sessions" {
+                        app.set_modal("".into());
+                    }
+                } else if self.confirmation.is_none() {
+                    app.set_modal("sessions".into());
+                }
+            }
+            Frame::Library {
+                stage,
+                label,
+                info,
+                id,
+                items,
+                source,
+                body,
+                query,
+                more,
+                previous,
+            } => {
+                app.set_library_stage(stage.as_str().into());
+                app.set_library_items(rows(&items));
+                app.set_library_label(label.into());
+                app.set_library_id(id.into());
+                app.set_library_info(info.into());
+                app.set_library_source(source.into());
+                app.set_library_body(body.into());
+                app.set_library_query(query.into());
+                app.set_library_more(more);
+                app.set_library_previous(previous);
+                if stage == "clear" {
+                    if app.get_modal() == "library" {
+                        app.set_modal("".into());
+                    }
+                } else if self.confirmation.is_none() {
+                    app.set_modal("library".into());
                 }
             }
             Frame::Local {
@@ -277,6 +330,15 @@ impl Display {
                     );
                 }
             }
+            op if op.starts_with("sess-") => {
+                pipe.send(json!({"action":"sessions","op":&op[5..],"group":group,"id":arg}));
+            }
+            op if op.starts_with("lib-") => {
+                pipe.send(
+                    json!({"action":"library","op":&op[4..],"group":group,"id":arg,
+                    "arg":app.get_library_query().as_str()}),
+                );
+            }
             "drop" => pipe.send(json!({"action":"drop","path":arg,"group":group})),
             "clear" | "choose" | "use" => {
                 pipe.send(json!({"action":action,"id":arg,"group":group}))
@@ -300,6 +362,19 @@ impl Display {
                 }
             }
             "create" => pipe.send(json!({"action":"create","name":arg})),
+            "jump" => {
+                let target = app.get_selected_group().to_string();
+                if self.view.as_ref().is_some_and(|state| {
+                    state
+                        .activity
+                        .iter()
+                        .any(|j| j.key == arg && j.origin == target)
+                }) {
+                    self.jump = Some((target.clone(), arg.into()));
+                    pipe.send(json!({"action":"switch","group":target}));
+                    pipe.send(json!({"action":"send","line":format!("/summon show {arg}"),"group":target}));
+                }
+            }
             "switch" => pipe.send(json!({"action":"switch","group":arg})),
             "refresh" | "theme" => pipe.send(json!({"action":action})),
             "member" => {
@@ -338,6 +413,15 @@ fn shortcuts(app: &App) {
             WindowEvent::RedrawRequested if first_frame => {
                 first_frame = false;
                 fit_display(&a);
+            }
+            WindowEvent::DroppedFile(path)
+                if a.get_modal() == "library"
+                    && matches!(a.get_library_stage().as_str(), "root" | "sources") =>
+            {
+                if let Some(local) = path.to_str() {
+                    a.set_library_query(local.into());
+                }
+                return EventResult::PreventDefault;
             }
             WindowEvent::DroppedFile(path)
                 if a.get_modal().is_empty() && a.get_citation().is_empty() =>
@@ -398,6 +482,10 @@ fn shortcuts(app: &App) {
                     }
                     if a.get_modal() == "upgrade" {
                         a.invoke_act("update".into(), "cancel".into());
+                    } else if a.get_modal() == "sessions" {
+                        a.invoke_act("sess-dismiss".into(), "".into());
+                    } else if a.get_modal() == "library" {
+                        a.invoke_act("lib-dismiss".into(), "".into());
                     }
                     if a.get_modal() == "confirm" {
                         a.invoke_act("reject".into(), "".into());

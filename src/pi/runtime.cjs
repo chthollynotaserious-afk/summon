@@ -134,6 +134,7 @@ function runtime(config){
       request.step==='final-'+request.candidate&&request.previewDigest===hash(request.prompt),'unverified final preview');
     const j=c.reserve({...request,viaPi:true},prior),route=bound(j);
     const {id,prompt}=j;
+    if(request.sessionRef)return require('./native-session.cjs').dispatch(c,j,request,route);
     if(route.manual){
       check(j.target==='agy'&&request.handoff===true&&c.claim(id),'manual approval required');
       let argv;
