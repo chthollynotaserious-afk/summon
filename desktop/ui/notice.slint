@@ -1,0 +1,31 @@
+import { Ink, Small, Label, Action } from "kit.slint";
+
+export component Notice inherits Window {
+    title: "Summon Notice";
+    icon: @image-url("mark.svg");
+    width: 316px;
+    height: 96px;
+    no-frame: true;
+    always-on-top: true;
+    background: Ink.paper;
+    in property <bool> dark;
+    in property <string> summary;
+    callback open();
+    callback dismiss();
+    changed dark => { Ink.dark = root.dark; }
+    Rectangle {
+        border-width: 1px;
+        border-color: Ink.rule;
+        VerticalLayout {
+            padding: 13px;
+            HorizontalLayout {
+                Small { text: "Summon"; horizontal-stretch: 1; }
+                Action { label: "关闭"; small: true; clicked => { root.dismiss(); } }
+            }
+            HorizontalLayout {
+                Label { text: root.summary; horizontal-stretch: 1; font-weight: 600; }
+                Action { label: "查看"; small: true; primary: true; clicked => { root.open(); } }
+            }
+        }
+    }
+}

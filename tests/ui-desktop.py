@@ -135,7 +135,7 @@ def close_job():
 
 def shutdown():
     click(935,32)
-    click(541,414)
+    click(541,462)
     click(762,488)
     until(lambda:not alive(core) and not alive(gui))
 
@@ -177,6 +177,7 @@ try:
     assert jobs()[0]['id']==first['id']
     shot('04-restored')
     click(935,420)
+    shot('04-detail')
     detail=read_text(356,253)
     assert first['id'] in detail and detail.count('plain blue')==1
     key('Escape')
@@ -197,6 +198,12 @@ try:
     enter('@Lead 检查确认后的回执')
     approve()
     status(2,'returned')
+    main=wid
+    wid=x('search','--sync','--onlyvisible','--name','^Summon Notice$').splitlines()[-1]
+    assert int(x('getwindowpid',wid))==gui.pid
+    shot('05-notification')
+    wid=main
+    x('windowfocus',wid)
     assert jobs()[-1]['route']==data['b']+'.plus'
     assert exchange('counts')==[1,1,0]
     shot('05-dark')
@@ -208,10 +215,19 @@ try:
     enter('@Lead 进行急停测试 __timeout__')
     approve()
     until(lambda:exchange('counts')==[2,1,0])
-    click(1072,36)
+    key('ctrl+m')
+    main=wid
+    wid=x('search','--sync','--onlyvisible','--name','^Summon Mini$').splitlines()[-1]
+    assert int(x('getwindowpid',wid))==gui.pid
+    shot('06-mini')
+    click(266,94)
     status(3,'unknown')
+    shot('07-interrupted')
+    click(43,96)
+    wid=main
+    x('windowfocus',wid)
     assert jobs()[-1]['reason']=='cli_interrupted'
-    shot('06-stop')
+    shot('08-stop')
     click(998,33)
     approve()
     assert len(jobs())==3 and exchange('counts')==[2,1,0]

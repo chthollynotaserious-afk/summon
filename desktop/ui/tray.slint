@@ -1,0 +1,16 @@
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("mark.svg");
+    title: "Summon";
+    tooltip: "Summon · 打开窗口";
+    visible: true;
+    callback command(string);
+    clicked => { root.command("show"); }
+    Menu {
+        MenuItem { title: "打开 Summon"; activated => { root.command("show"); } }
+        MenuItem { title: "迷你窗"; activated => { root.command("mini"); } }
+        MenuItem { title: "急停"; activated => { root.command("stop"); } }
+        MenuSeparator {}
+        MenuItem { title: "退出 GUI，保留核心"; activated => { root.command("exit"); } }
+        MenuItem { title: "停止核心…"; activated => { root.command("shutdown"); } }
+    }
+}

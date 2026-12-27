@@ -1,0 +1,32 @@
+import { Ink, Label, Small, Action, Badge } from "kit.slint";
+
+export component Mini inherits Window {
+    title: "Summon Mini";
+    icon: @image-url("mark.svg");
+    width: 344px;
+    height: 126px;
+    always-on-top: true;
+    background: Ink.paper;
+    in property <bool> dark;
+    in property <string> status;
+    in property <int> count;
+    callback command(string);
+    changed dark => { Ink.dark = root.dark; }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 13px;
+        HorizontalLayout {
+            spacing: 12px;
+            Label { text: "Summon"; font-weight: 700; font-size: 18px; }
+            Small { text: "在途 " + root.count; horizontal-stretch: 1; }
+            Badge { label: root.status; strong: true; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Action { label: "打开"; line: true; clicked => { root.command("show"); } }
+            Action { label: "隐藏"; clicked => { root.command("hide"); } }
+            Rectangle { horizontal-stretch: 1; }
+            Action { label: "■   急停"; width: 110px; danger: true; clicked => { root.command("stop"); } }
+        }
+    }
+}

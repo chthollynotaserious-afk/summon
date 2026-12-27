@@ -12,7 +12,8 @@ const clip=(s,n)=>s.length<=n?s:s.slice(0,n).toWellFormed()+'…';
 const role=x=>x[0].toUpperCase()+x.slice(1);
 const time=t=>Number.isSafeInteger(t)?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
 const tag=j=>j.accepted?'已验收':j.closed?'已结束':j.stopRequested&&j.state==='running'?'请求中断':
-  j.verification?.state==='passed'?'已验证':j.state==='returned'?'待验收':j.state==='unknown'?'待核实':labels[j.state]||j.state;
+  j.verification==='passed'?'已验证':j.verification==='checking'?'验证中':
+    j.state==='returned'?'待验收':j.state==='unknown'?'待核实':labels[j.state]||j.state;
 function projection(r,s,group,dark){
   const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
   const description=route=>{
@@ -59,7 +60,10 @@ function projection(r,s,group,dark){
     const cli=profiles.get(route);
     quotas.push({title:cli?cli.label+' / '+cli.profile:pool,tag:q.fresh?q.available+' / '+q.limit:'未知',
       subtitle:q.fresh?'池 '+pool+' · 重置 '+time(q.resetAt):'未读取可核实额度'});
-    if(q.fresh)deadlines.push(q.resetAt);
+    if(q.fresh){
+      const samples=r.config.routes.filter(x=>x.quota?.observedAt===q.observedAt);
+      deadlines.push(q.resetAt,...samples.map(x=>q.observedAt+(x.quota.maxAgeMs??300000)+1));
+    }
   }
   return {kind:'state',project:s.project,group,groups,members,choices,jobs,quotas,
     paused:!!s.paused,halted:!!s.halted,floor:s.floor,demo:s.demo,dark,desk:s.desk,
@@ -73,11 +77,12 @@ function attach(runtime,write,shutdown){
   const settings=tx(get=>get(key))||{};
   let dark=settings.dark===true;
   const s={epoch:0,group:settings.group||'default',until:Infinity,expired(){
+    operation=null;emit({kind:'cancel'});
     note('确认已过期','请重新提交并核对收件人。');refresh();
   }};
   chat.sessions.set('native',s);
   const save=()=>tx((_,put)=>put(key,{group:s.group,dark}));
-  let closed=false,last,operation,generation,change,deadline,seen=0;
+  let closed=false,last,operation,generation,change,deadline,seen=0,observed,limits;
   const emit=e=>{if(!closed)write(e)};
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
   function cancel(){
@@ -95,7 +100,12 @@ function attach(runtime,write,shutdown){
     }
     generation=snapshot.generation;
     const view=projection(runtime,snapshot,s.group,dark);
-    if(!s.pending)emit({kind:'cancel'});
+    const settled=new Map(snapshot.jobs.map(j=>[j.number,j.state]));
+    const balance=JSON.stringify([view.halted,view.quotas.filter(q=>q.tag!=='未知').map(q=>q.tag)]);
+    if(observed&&snapshot.jobs.some(j=>!['reserved','running','waiting'].includes(j.state)&&
+        observed.get(j.number)!==j.state))emit({kind:'notify',event:'receipt'});
+    if(limits!==undefined&&balance!==limits)emit({kind:'notify',event:'quota'});
+    observed=settled;limits=balance;
     const serialized=JSON.stringify(view);
     if(force||last!==serialized){last=serialized;emit(view)}
     clearTimeout(deadline);
@@ -130,7 +140,7 @@ function attach(runtime,write,shutdown){
       if(action==='shutdown'){
         check(data.confirmed===true,'请确认停止核心');
         check(!operation&&!s.pending&&!c.board().jobs.some(j=>['reserved','running','waiting'].includes(j.state)||
-          j.verification?.state==='checking'),'有在途或待确认的操作，请先处理或仅退出窗口');
+          j.verification==='checking'),'有在途或待确认的操作，请先处理或仅退出窗口');
         return shutdown();
       }
       if(action==='switch'||action==='create'){

@@ -146,3 +146,18 @@ test('interjection explicitly asks for one new independent ticket and STOP bypas
   assert.ok(!f.c.status().paused);
   assert.equal(f.c.board().jobs.length,2);
 });
+
+test('native quota notice contains no body or identifier, low weekly balance blocks an already previewed turn',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);
+  const q=await w.preview('@Lead 不能出现在通知中的文字');
+  await require('../src/pi/quota.cjs').updateCodex(f.project,async()=>({
+    primary:{windowDurationMins:10080,usedPercent:90.1,resetsAt:Math.floor(Date.now()/1000)+600},
+  }));
+  await until(()=>w.view().halted);
+  assert.equal(w.view().floor,10);
+  assert.deepEqual(w.last('notify'),{kind:'notify',event:'quota'});
+  await w.answer(q);
+  assert.equal(f.c.board().jobs.length,0);
+  assert.equal(f.calls(f.a).length,0);
+});

@@ -54,6 +54,9 @@ pub enum Frame {
         body: String,
         panel: bool,
     },
+    Notify {
+        event: String,
+    },
     Cancel,
     Show,
     Quit,

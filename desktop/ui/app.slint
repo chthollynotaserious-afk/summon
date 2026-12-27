@@ -5,6 +5,7 @@ export { Row }
 
 export component App inherits Window {
     title: "Summon";
+    icon: @image-url("mark.svg");
     preferred-width: 1136px;
     preferred-height: 780px;
     min-width: 870px;
@@ -40,6 +41,7 @@ export component App inherits Window {
     in-out property <bool> interject;
     private property <bool> free: modal == "";
     callback act(string,string);
+    callback signal(string);
     changed dark => {
         Ink.dark = root.dark;
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
@@ -286,6 +288,7 @@ export component App inherits Window {
                     alignment: start;
                     spacing: 12px;
                     Small { text: "窗口和核心可独立退出。重新打开同一项目即可恢复状态。"; }
+                    Action { label: "迷你窗    Ctrl + M"; line: true; clicked => { root.modal = ""; root.act("mini",""); } }
                     Action { label: "隐藏窗口"; line: true; clicked => { root.modal = ""; root.act("hide",""); } }
                     Action { label: "退出 GUI，保留核心"; primary: true; clicked => { root.act("exit",""); } }
                     Action { label: "停止核心并退出 GUI"; line: true; clicked => { root.modal = "shutdown"; } }

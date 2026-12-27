@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod shell;
 mod wire;
 use serde_json::json;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
@@ -116,6 +117,7 @@ impl Display {
                 app.set_question(message.into());
                 app.set_preview(details.unwrap_or_default().into());
                 app.set_modal("confirm".into());
+                app.invoke_signal("approval".into());
             }
             Frame::Cancel => {
                 self.confirmation = None;
@@ -139,14 +141,17 @@ impl Display {
                     app.set_modal("detail".into());
                 }
             }
-            Frame::Show => restore(app),
+            Frame::Show => app.invoke_signal("show".into()),
+            Frame::Notify { event } => app.invoke_signal(event.into()),
             Frame::Quit => quit(),
         }
+        app.invoke_signal("update".into());
     }
     fn action(&mut self, app: &App, pipe: &Pipe, action: &str, arg: &str) {
         let group = app.get_group().to_string();
         match action {
             "exit" => quit(),
+            "mini" => app.invoke_signal("mini".into()),
             "hide" => {
                 let _ = app.hide();
             }
@@ -211,6 +216,8 @@ fn shortcuts(app: &App) {
             {
                 if mods.control_key() && e.physical_key == PhysicalKey::Code(KeyCode::KeyQ) {
                     quit();
+                } else if mods.control_key() && e.physical_key == PhysicalKey::Code(KeyCode::KeyM) {
+                    a.invoke_signal("mini".into());
                 } else if mods.control_key()
                     && mods.shift_key()
                     && e.physical_key == PhysicalKey::Code(KeyCode::KeyS)
@@ -238,7 +245,27 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("Use the supplied launcher or node scripts/desktop.cjs --demo");
         std::process::exit(2)
     }
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(|attrs| {
+            if attrs.title == "Summon Notice" {
+                attrs.with_active(false)
+            } else {
+                attrs
+            }
+        })
+        .select()?;
     let app = App::new()?;
+    let shell = shell::Shell::new(&app)?;
+    let owner = app.as_weak();
+    app.on_signal(move |event| {
+        let Some(main) = owner.upgrade() else { return };
+        match event.as_str() {
+            "show" => shell.show(&main),
+            "mini" => shell.open_mini(&main),
+            "update" => shell.update(&main),
+            event => shell.notify(&main, event),
+        }
+    });
     let state = Arc::new(Mutex::new(Display::default()));
     let allow = state.clone();
     let view = app.as_weak();
