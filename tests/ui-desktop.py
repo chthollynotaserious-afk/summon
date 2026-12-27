@@ -40,7 +40,10 @@ if WIN:
         trial=tempfile.TemporaryDirectory(prefix='summon-wine-demo-')
         os.environ.update(HOME=trial.name,WINEPREFIX=str(Path(trial.name)/'wine'))
         if '--wine-tray' in sys.argv:
-            tray_host=sp.Popen(['stalonetray','-c','/dev/null','--geometry','1x1+1480+890','--icon-size','20',
+            # Wine 10 can keep GetWindowRect for an embedded Explorer icon at
+            # (0, 0) even when XEmbed has moved it elsewhere. Use the same
+            # origin for both and still click the real X11 icon below.
+            tray_host=sp.Popen(['stalonetray','-c','/dev/null','--geometry','1x1+0+0','--icon-size','20',
                                '--icon-gravity','NW','--grow-gravity','NW'])
     operator_cmd = [loader,WIN,r'tests\fixtures\cli-catalog.cjs']
 operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
