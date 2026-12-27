@@ -24,9 +24,14 @@ for(const row of fs.readFileSync(file('MANIFEST.sha256'),'utf8').trimEnd().split
 }
 assert(manifest.has(win?'Summon.exe':'Summon'));
 for(const required of ['scripts/pi-clients.cjs','scripts/example-cli-bridge.cjs','config/pi.clients.example.json',
-  'src/pi/runtime.cjs','src/pi/ui.cjs','src/pi/desktop.cjs','licenses/Cargo.lock','licenses/crates.txt']){
+  'README.md','README.en.md','src/pi/runtime.cjs','src/pi/demo.cjs','src/pi/ui.cjs','src/pi/desktop.cjs','licenses/Cargo.lock','licenses/crates.txt']){
   assert(manifest.has(required),required);
 }
+for(const [name,src] of [['README.md','TRIAL.md'],['README.en.md','README.en.md'],['licenses/Cargo.lock','Cargo.lock']])
+  assert.equal(digest(file(name)),digest(path.join(checkout,'desktop',src)),name);
+for(const notice of ['LICENSE','licenses/third-party.txt','licenses/rust-library.txt',...(win?['licenses/mingw-w64.txt']:[])])
+  assert(manifest.has(notice)&&fs.statSync(file(notice)).size>0,notice);
+assert.equal(manifest.has('runtime/node.exe'),manifest.has('runtime/LICENSE.txt'));
 const files=fs.readdirSync(app,{recursive:true,withFileTypes:true}).filter(entry=>!entry.isDirectory());
 assert(files.every(entry=>entry.isFile()));
 assert.equal(files.length,manifest.size+1);

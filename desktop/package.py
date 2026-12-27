@@ -29,7 +29,7 @@ CORE = (
 ).split()
 PI = (
     'approval artifact cli cli-adapter client clients cloud commands config control '
-    'desktop-drop desktop go local-context memory mentions quota read-text routing '
+    'demo desktop-drop desktop go local-context memory mentions quota read-text routing '
     'runtime ui usage'
 ).split()
 FILES = ['LICENSE', 'plugins/summon/skills/delegate/SKILL.md',
@@ -151,6 +151,7 @@ def main():
     if not entries['Summon'+exe].startswith(b'MZ' if win else b'\x7fELF'):
         raise ValueError('unexpected target binary')
     entries['README.md']=(DESKTOP/'TRIAL.md').read_bytes()
+    entries['README.en.md']=(DESKTOP/'README.en.md').read_bytes()
     entries['licenses/crates.txt'],entries['licenses/third-party.txt']=credits(args.target)
     entries['licenses/rust-library.txt']=rust_notices()
     entries['licenses/Cargo.lock']=(DESKTOP/'Cargo.lock').read_bytes()

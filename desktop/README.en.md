@@ -1,0 +1,29 @@
+# Summon Desktop v1.1.0-rc.1
+
+[简体中文](README.md) · Pre-release with a Chinese interface. The Windows executables were tested in Wine. Native Windows validation is pending.
+
+Extract the entire ZIP to a trusted folder. Keep the directory layout intact. Windows portable includes Node.js 24.22.3. Windows lite and Linux use Node.js 24 on your PATH. Use x64 and install a Chinese font. Linux needs an X11 or XWayland session, Fontconfig and FreeType. No service or system-wide login is installed.
+
+## Try the two-ticket exercise
+
+1. Double-click `Summon.exe` or run `./Summon` on Linux. The default offline demo uses a separate ledger in `~/.summon/desktop-demo`. No account, model or network is needed.
+2. Enter `@Lead Total the event budget: 800 + 350 + 120` and press **Ctrl + Enter**. Check the recipient, scope and full text. You can press Esc to reject, then try again and click **同意本次** to approve once.
+3. When Lead returns 1270, send `@Review Check the event budget: 800 + 350 + 120 = 1270` as a new message. Review and approve it separately. Try changing 1270 to 1271 to see a mismatch. The exercise runs a local integer sum. Other messages echo the supplied text.
+4. Open each ticket on the right and choose **结束** to close it. Formal acceptance requires a separately reviewed test suite. Use **插话** to address a different idle role while a job is running. It needs its own confirmation and leaves the original CLI input intact.
+5. Dragging in a file or folder shows a local preview. Select one small UTF-8 text file (up to 8192 bytes), name one recipient and check the outgoing text before approving. Sensitive-content detection can miss secrets.
+
+## Control the session
+
+**暂停** blocks new work. **急停**, standalone `STOP` or **Ctrl + Shift + S** also requests interruption of controlled local processes. Verify unknown outcomes on the original ticket before trying again. Resuming does not resend.
+
+The **窗口** menu offers hide, mini window (**Ctrl + M**), quit GUI (**Ctrl + Q**) and stop core. Quitting the GUI leaves approved work running without notifications. Reopen the same project to reconnect. To exit completely, wait until idle, choose **停止核心并退出 GUI** and confirm.
+
+## Your own tools
+
+Only use `.\Summon.exe --live` or `./Summon --live` when you have reviewed your project configuration and CLI permissions. Set `SUMMON_PI_CONFIG` to the absolute project configuration path in that shell. Use `SUMMON_PI_CLIENTS` for a private, user-approved catalog outside the project. Check the executable, fixed arguments, optional script, per-profile home, scope and cost. The examples in `config/pi.clients.example.json` are disabled. Keep credentials out of these files and use the CLI's own login. Your read-only and billing declarations cannot verify the account.
+
+Run `node scripts/pi-clients.cjs review <catalog>`, then `node scripts/pi-clients.cjs trust <catalog> <reviewed SHA256>` only after inspecting that exact configuration. Portable users can run `.\runtime\node.exe` in place of `node`. Click **刷新** beside **成员** to refresh. Click an idle role to change the tool. Changes to the catalog require review and trust again. Stop the old core before changing startup settings. See the [versioned guide](https://github.com/chthollynotaserious-afk/summon/blob/v1.1.0-rc.1/README.md) for the full steps and cost controls.
+
+## Verify or remove
+
+This unsigned trial includes `MANIFEST.sha256`, `LICENSE` and `licenses/`. Portable also includes `runtime/LICENSE.txt`. Check the archive against the release's SHA256SUMS before running it. To remove it, stop the core and remove the extracted folder. Your ledger and private configuration remain outside the app directory.
