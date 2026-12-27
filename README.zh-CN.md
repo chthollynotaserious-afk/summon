@@ -4,23 +4,25 @@
 
 **把自己的 AI 命令行工具放进一个本地群聊。** 让 Lead 先算一笔预算，等回执到了，再挑出要复核的数字交给 Review。每次派单都能查看收件人、原文和回执。岗位可以换绑 Codex、Claude Code、Antigravity 或自己的 CLI，旧单仍可查看。
 
-**[下载 Windows x64 便携版 · 内置 Node，免编译](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip)**　[预发布 v1.1.0-rc.1](https://github.com/chthollynotaserious-afk/summon/releases/tag/v1.1.0-rc.1) · [SHA256SUMS](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/SHA256SUMS)
+**[下载 Windows x64 便携版 · 内置 Node，免编译](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-windows-x64-portable.zip)**　[预发布 v1.1.0-rc.2](https://github.com/chthollynotaserious-afk/summon/releases/tag/v1.1.0-rc.2) · [SHA256SUMS](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/SHA256SUMS)
 
 | 选择一个包 | 下载后需要什么 | 完整解压后在 `Summon` 目录启动 |
 | --- | --- | --- |
-| [Windows x64 便携版](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip) · 38.80 MiB | 已带 Node.js 24.22.3，推荐初次使用 | 双击 `Summon.exe` |
-| [Windows x64 轻量版](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64.zip) · 5.47 MiB | PATH 中有 Node.js 24 | 双击 `Summon.exe` |
-| [Linux x64](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-linux-x64.zip) · 6.82 MiB | Node.js 24、glibc ≥ 2.39、libgcc、X11 或 XWayland、Fontconfig、FreeType、中文字体 | `./Summon`，若执行位丢失先运行 `chmod +x Summon` |
+| [Windows x64 便携版](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-windows-x64-portable.zip) · 38.89 MiB | 已带 Node.js 24.22.3，推荐初次使用 | 双击 `Summon.exe` |
+| [Windows x64 轻量版](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-windows-x64.zip) · 5.56 MiB | PATH 中有 Node.js 24 | 双击 `Summon.exe` |
+| [Linux x64](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-linux-x64.zip) · 6.91 MiB | Node.js 24、glibc ≥ 2.39、libgcc、X11 或 XWayland、Fontconfig、FreeType、中文字体 | `./Summon`，若执行位丢失先运行 `chmod +x Summon` |
 
-包未签名。下载后先用 `Get-FileHash .\Summon-windows-x64-portable.zip` 或 `sha256sum Summon-linux-x64.zip` 对照摘要，再解压整个 ZIP。保留子目录。Windows 版已用 Wine 运行，真机输入法、托盘、混合 DPI 与权限仍待验证。
+Windows 可执行文件没有 Authenticode 签名。下载后先用 `Get-FileHash .\Summon-windows-x64-portable.zip` 或 `sha256sum Summon-linux-x64.zip` 对照摘要，再解压整个 ZIP。保留子目录。Windows 版已用 Wine 运行，真机输入法、托盘、混合 DPI 与权限仍待验证。
 
 ![Linux 原生窗口实录，从输入预算、确认给 Lead、收到合计，到另行确认给 Review 并收到复核回执](docs/desktop/budget.gif)
 
-*真实桌面录屏，使用合成数字和本地加法替身。两种练习句式可换整数，其他消息回显原文。没有调用模型或读取真实订阅。[静态截图](docs/desktop/budget.png) · [深色界面](docs/desktop/wine-accepted.png) · [发送确认](docs/desktop/approval.png)*
+*rc.1 真实桌面录屏，使用合成数字和本地加法替身。两种练习句式可换整数，其他消息回显原文。没有调用模型或读取真实订阅。[静态截图](docs/desktop/budget.png) · [深色界面](docs/desktop/wine-accepted.png) · [发送确认](docs/desktop/approval.png)*
 
 ## 两张工单复核一笔预算
 
-直接启动进入**离线演示**。无需登录、联网或订阅。假设办一场读书会，场地费 800 元、茶歇 350 元、印刷费 120 元。
+直接启动进入**离线演示**，无需登录或订阅。首启可点「填入离线示例」，再按提示亲自确认。跳过后可在「关于 → 新手引导」[重看六步提示](docs/desktop/onboarding.md)。
+
+假设办一场读书会，场地费 800 元、茶歇 350 元、印刷费 120 元。
 
 1. 输入 `@Lead 请合计活动预算：800 + 350 + 120`，按 **Ctrl + Enter**。核对收件人、权限和实际发送全文，点「同意本次」。按 Esc 可拒绝。
 2. 收到 `[DEMO codex]` 的 1270 后，另发 `@Review 请复核活动预算：800 + 350 + 120 = 1270`。确认只把这一行给 Review。第二张单会回报合计一致。
@@ -28,15 +30,21 @@
 
 **中途想补一句？** 在一个任务运行时点「插话」，点名另一个空闲岗位，例如 `@Review 单独核对印刷费 120 元是否已列入清单`。核对后单独确认。插话会开新单，正在运行的 CLI 收不到补写内容。若复核依赖 Lead 的结果，就等回执到达后再发。
 
+## 从旧版升级
+
+**rc.2 首次带有[桌面更新器](docs/desktop/updates.md)。** 使用旧版时，请先处理完工单并停止旧核心，再手动下载一次，解压到新目录。原有配置和数据留在应用目录外。
+
+启动时及每 12 小时会向本仓库的 GitHub Releases 检查更新，已核验签名和摘要的同型包会自动暂存。点「更新」可查看进度、手动检查或关闭自动检查。仅在空闲且确认重启后安装。若希望完全离线演示，启动前设 `SUMMON_DESKTOP_OFFLINE=1`。
+
 ## 桌面空闲实测
 
-以下是 v1.1.0-rc.1 在 Debian 13 x64 上完成离线任务后，前台静置 12 秒的采样。每格为结束时 RSS 和占单核的平均 CPU。零表示采样期未计到 CPU 时间。[原始读数、包体和复验步骤](docs/desktop/v1.1.0-rc.1.md)
+以下是 v1.1.0-rc.2 在 Debian 13 x64 上完成离线任务后，前台静置 12 秒的采样。每格为结束时 RSS 和占单核的平均 CPU。零表示采样期未计到 CPU 时间。[原始读数、包体和复验步骤](docs/desktop/v1.1.0-rc.2.md)
 
 | 解压包与运行环境 | GUI | Node 核心 | 外部 CLI |
 | --- | ---: | ---: | --- |
-| 便携版 · Wine 10 | 70.4 MiB · 4.00% | 139.5 MiB · 0.08% | 已退出 |
-| 轻量版 · Wine 10 | 70.9 MiB · 1.83% | 140.0 MiB · 0.00% | 已退出 |
-| Linux · Xvfb | 25.7 MiB · 0.50% | 52.3 MiB · 0.08% | 已退出 |
+| 便携版 · Wine 10 | 70.6 MiB · 1.08% | 141.7 MiB · 0.00% | 已退出 |
+| 轻量版 · Wine 10 | 70.9 MiB · 1.50% | 141.9 MiB · 0.17% | 已退出 |
+| Linux · Xvfb | 26.1 MiB · 1.16% | 55.5 MiB · 0.17% | 已退出 |
 
 采样排除 Wine 服务和测试工具，各进程可能共享内存。实际 CLI 工作时另计，Windows 真机暂无数据。资源读数无法说明模型消耗或 token 节省。
 

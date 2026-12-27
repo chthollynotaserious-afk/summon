@@ -4,23 +4,25 @@
 
 **Bring your AI command-line tools into one local group chat.** Ask Lead to total a budget, then send Review just the figures you want checked. Each ticket shows the recipient, outgoing text and reply. Switch an idle role between Codex, Claude Code, Antigravity or your own CLI and keep the earlier tickets.
 
-**[Download Windows x64 portable · Node included, no build needed](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip)**　[Pre-release v1.1.0-rc.1](https://github.com/chthollynotaserious-afk/summon/releases/tag/v1.1.0-rc.1) · [SHA256SUMS](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/SHA256SUMS)
+**[Download Windows x64 portable · Node included, no build needed](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-windows-x64-portable.zip)**　[Pre-release v1.1.0-rc.2](https://github.com/chthollynotaserious-afk/summon/releases/tag/v1.1.0-rc.2) · [SHA256SUMS](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/SHA256SUMS)
 
 | Pick one download | Requirements | Start inside the extracted `Summon` folder |
 | --- | --- | --- |
-| [Windows x64 portable](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip) · 38.80 MiB | Includes Node.js 24.22.3. Recommended for a first run. | Double-click `Summon.exe` |
-| [Windows x64 lite](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64.zip) · 5.47 MiB | Node.js 24 on PATH | Double-click `Summon.exe` |
-| [Linux x64](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-linux-x64.zip) · 6.82 MiB | Node.js 24, glibc ≥ 2.39, libgcc, X11 or XWayland, Fontconfig, FreeType and a Chinese font | Run `./Summon`. If needed, run `chmod +x Summon` first. |
+| [Windows x64 portable](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-windows-x64-portable.zip) · 38.89 MiB | Includes Node.js 24.22.3. Recommended for a first run. | Double-click `Summon.exe` |
+| [Windows x64 lite](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-windows-x64.zip) · 5.56 MiB | Node.js 24 on PATH | Double-click `Summon.exe` |
+| [Linux x64](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.2/Summon-linux-x64.zip) · 6.91 MiB | Node.js 24, glibc ≥ 2.39, libgcc, X11 or XWayland, Fontconfig, FreeType and a Chinese font | Run `./Summon`. If needed, run `chmod +x Summon` first. |
 
-The archives are unsigned. Compare `Get-FileHash .\Summon-windows-x64-portable.zip` or `sha256sum Summon-linux-x64.zip` with the published checksum. Extract the whole ZIP and keep its subfolders. The UI is in Chinese. Windows binaries ran in Wine. Input methods, tray, mixed DPI and permissions still need native Windows testing.
+The Windows binaries have no Authenticode signature. Compare `Get-FileHash .\Summon-windows-x64-portable.zip` or `sha256sum Summon-linux-x64.zip` with the published checksum. Extract the whole ZIP and keep its subfolders. The UI is in Chinese. Windows binaries ran in Wine. Input methods, tray, mixed DPI and permissions still need native Windows testing.
 
 ![Native Linux desktop recording of a budget request, approval for Lead, a receipt and a second approval and reply from Review](docs/desktop/budget.gif)
 
-*Actual desktop recording in Chinese with synthetic inputs. A local stand-in adds integers in the two exercise formats. Other messages echo the input. No model or subscription was used. [Still image](docs/desktop/budget.png) · [Dark mode](docs/desktop/wine-accepted.png) · [Approval dialog](docs/desktop/approval.png)*
+*Actual rc.1 desktop recording in Chinese with synthetic inputs. A local stand-in adds integers in the two exercise formats. Other messages echo the input. No model or subscription was used. [Still image](docs/desktop/budget.png) · [Dark mode](docs/desktop/wine-accepted.png) · [Approval dialog](docs/desktop/approval.png)*
 
 ## Check an event budget in two tickets
 
-The default **offline demo** needs no login, network or subscription. Imagine a book club spending 800 on a venue, 350 on refreshments and 120 on printing.
+The default **offline demo** needs no login or subscription. On first launch, choose **填入离线示例** to fill in the example, then review the ticket yourself. Skip at any time or replay the [six steps](docs/desktop/onboarding.md) from **关于 → 新手引导**.
+
+Imagine a book club spending 800 on a venue, 350 on refreshments and 120 on printing.
 
 1. Enter `@Lead Total the event budget: 800 + 350 + 120` and press **Ctrl + Enter**. Check the recipient, permissions and full text, then choose **同意本次** (approve once). Esc declines.
 2. When `[DEMO codex]` returns 1270, send `@Review Check the event budget: 800 + 350 + 120 = 1270`. Confirm that Review receives only that line. The second reply should report a match.
@@ -28,15 +30,21 @@ The default **offline demo** needs no login, network or subscription. Imagine a 
 
 **Need to interject?** While a job runs, click **插话** and address another idle role, for example `@Review Check whether the list includes 120 for printing`. Review and confirm the new ticket separately. The running CLI keeps its original input. If Review needs Lead’s result, wait for that receipt first.
 
+## Updating from an older version
+
+**rc.2 is the first version with [desktop updates](docs/desktop/updates.md).** Finish outstanding tickets and stop the older core, then download once and extract into a fresh folder. Keep settings and user data outside the application folder.
+
+The installed app checks this repository’s GitHub Releases on startup and every 12 hours. It stages the matching package after signature and digest checks. Open **更新** to see progress, check manually or disable automatic checks. Installation requires an idle core and your confirmation to restart. For a fully offline demo, set `SUMMON_DESKTOP_OFFLINE=1` before launch.
+
 ## Desktop at idle
 
-These v1.1.0-rc.1 readings cover 12 seconds with the window visible after offline tasks on Debian 13 x64. Each cell shows final RSS and mean CPU as a percentage of one core. A zero means no CPU time registered in this sample. [Measurements, ZIP sizes and reproduction](docs/desktop/v1.1.0-rc.1.md)
+These v1.1.0-rc.2 readings cover 12 seconds with the window visible after offline tasks on Debian 13 x64. Each cell shows final RSS and mean CPU as a percentage of one core. A zero means no CPU time registered in this sample. [Measurements, ZIP sizes and reproduction](docs/desktop/v1.1.0-rc.2.md)
 
 | Extracted package and environment | GUI | Node core | External CLI |
 | --- | ---: | ---: | --- |
-| Portable · Wine 10 | 70.4 MiB · 4.00% | 139.5 MiB · 0.08% | Exited |
-| Lite · Wine 10 | 70.9 MiB · 1.83% | 140.0 MiB · 0.00% | Exited |
-| Linux · Xvfb | 25.7 MiB · 0.50% | 52.3 MiB · 0.08% | Exited |
+| Portable · Wine 10 | 70.6 MiB · 1.08% | 141.7 MiB · 0.00% | Exited |
+| Lite · Wine 10 | 70.9 MiB · 1.50% | 141.9 MiB · 0.17% | Exited |
+| Linux · Xvfb | 26.1 MiB · 1.16% | 55.5 MiB · 0.17% | Exited |
 
 These process samples exclude Wine services and test tools. RSS can include shared memory. Active CLIs add their own costs. Native Windows measurements are pending. The figures say nothing about model usage or token savings.
 
