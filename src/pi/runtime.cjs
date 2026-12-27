@@ -8,13 +8,17 @@ const {controller,digestText,routeKey,lookupKey,active}=require('./control.cjs')
 const cloud=require('./cloud.cjs'),go=require('./go.cjs');
 const {systemEnv}=require('../summon.cjs');
 const {poolPolicy}=require('./routing.cjs');
+const {windowsRoute}=require('./clients.cjs');
 
 // No resident process. The only payload sent to a hidden worker is a single
 // reserved text turn and its selected route, on a private pipe.
 function launch(payload){
   return new Promise(resolve=>{
     const env={...systemEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
-    if(payload.route.cli){
+    if(windowsRoute(payload.route)){
+      for(const key of ['SUMMON_PI_WINDOWS','SUMMON_PI_CONFIG','SUMMON_PROJECT_ROOT','SUMMON_PI_ENABLE','SUMMON_PI_CLAUDE','SUMMON_PI_SUBSCRIPTION'])
+        if(process.env[key])env[key]=process.env[key];
+    }else if(payload.route.cli){
       env.SUMMON_PI_CLIENTS=process.env.SUMMON_PI_CLIENTS;
       env.SUMMON_PI_SUBSCRIPTION=process.env.SUMMON_PI_SUBSCRIPTION;
     }
@@ -87,11 +91,13 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
       }
       return c.receive(id,{state:'unknown',reason:'inspect_local_room'});
     }
-    const plugin=route.location==='cli';
-    const adapter=plugin?require('./cli-adapter.cjs'):route.location==='local'?go:cloud;
+    const plugin=route.location==='cli',windows=windowsRoute(route);
+    if(route.location==='local'&&['codex','claude'].includes(j.target))
+      check(windows&&j.position===route.cli.position&&j.position.split('.')[0]==='review','invalid Windows review');
+    const adapter=windows?require('./windows-text.cjs'):plugin?require('./cli-adapter.cjs'):route.location==='local'?go:cloud;
     // The dispatched worker owns its child. Never kill a PID read from disk.
     let timer,result;
-    if(adapter===go||plugin){
+    if(adapter===go||plugin||windows){
       const stop=new AbortController();
       q.signal=stop.signal;
       timer=setInterval(()=>{
@@ -111,9 +117,9 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
         return c.receive(id,{...a,state:valid?'returned':'unknown',source:'agy-local',
           ...(!valid?{reason:'inspect_original_lead'}:{})});
       }
-      result=plugin?await adapter.send(project,route,q,clientRevision):await adapter.send(route,q);
+      result=plugin||windows?await adapter.send(project,route,q,clientRevision):await adapter.send(route,q);
     }finally{clearInterval(timer)}
-    return c.receive(id,{...result,source:plugin?'local-cli':route.location==='local'?'opencode':'official-cloud'});
+    return c.receive(id,{...result,source:windows?'windows-cli':plugin?'local-cli':route.location==='local'?'opencode':'official-cloud'});
   }catch{
     const latest=c.job(id);
     if(active(latest))c.receive(id,{state:latest.dispatched?'unknown':'blocked',reason:'check_original'});
@@ -129,7 +135,7 @@ function runtime(config){
     return r;
   }
   async function submit(request,prior){
-    if(clients.bound(request.position))clients.verify();
+    if(clients.bound(request.position))clients.verify(request.position);
     if(request.target==='kimi')check(request.acceptance===true&&typeof request.prompt==='string'&&
       request.step==='final-'+request.candidate&&request.previewDigest===hash(request.prompt),'unverified final preview');
     const j=c.reserve({...request,viaPi:true},prior),route=bound(j);

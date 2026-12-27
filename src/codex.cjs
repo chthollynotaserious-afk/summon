@@ -11,6 +11,9 @@ function command(q,env){
   if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME;
   const exe=locate('codex_cli')||(process.platform==='win32'?undefined:'codex');
   check(exe,'missing Codex CLI');
+  return {exe,env,args:readOnlyArgs(q),input:prompt(q)};
+}
+function readOnlyArgs(q){
   const off=['shell_tool','unified_exec','shell_snapshot','hooks','multi_agent','multi_agent_v2',
     'apps','plugins','remote_plugin','browser_use','computer_use','image_generation','memories',
     'goals','view_image','code_mode'];
@@ -20,7 +23,7 @@ function command(q,env){
     '-c','web_search="disabled"','-c','project_doc_max_bytes=0',
     ...off.flatMap(k=>['--disable',k]),'--model',q.model,
     '-c','model_reasoning_effort='+JSON.stringify(q.effort),'-'];
-  return {exe,env,args,input:prompt(q)};
+  return args;
 }
 function subscription(cmd,cwd){
   return new Promise(resolve=>{
@@ -40,4 +43,4 @@ function decode(q,events){
     tokens:Object.fromEntries(Object.entries(done[0].usage||{}).filter(([k,v])=>/token/i.test(k)&&Number.isSafeInteger(v))),
     ...(q.share?{evidence:require('./media.cjs').evidence(q,events)}:{})};
 }
-module.exports={command,subscription,decode};
+module.exports={command,readOnlyArgs,subscription,decode};

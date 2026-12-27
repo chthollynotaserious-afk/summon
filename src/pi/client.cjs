@@ -4,7 +4,8 @@
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os');
 const {locate}=require('../paths.cjs');
 function clientState(r){
-  if(require('./clients.cjs').clientRoute(r))return r.online?'approved':'unchecked';
+  const {clientRoute,windowsRoute}=require('./clients.cjs');
+  if(clientRoute(r)||windowsRoute(r))return r.online?'approved':'unchecked';
   if(r.manual)return 'manual';
   const win=process.platform==='win32',go=['ds','kimi'].includes(r.target);
   let name;

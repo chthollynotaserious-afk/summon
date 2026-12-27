@@ -28,9 +28,12 @@ function reply(bytes,r,id){
       Object.keys(obj).every(k=>['version','id','profile','model','effort','output'].includes(k)),'bad receipt');
     output=obj.output;provider={model:obj.model,effort:obj.effort};
   }
+  return {state:'returned',output:safeOutput(output),provider};
+}
+function safeOutput(output){
   check(typeof output==='string'&&output.trim()&&output.isWellFormed()&&
     !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]|PRIVATE KEY|Bearer\s+\S|sk-[\w-]{12}|(?:password|api[_-]?key|token|密钥|口令)["']?\s*[:=]/i.test(output),'invalid client output');
-  return {state:'returned',output,provider};
+  return output;
 }
 async function send(project,r,{prompt,id,signal,permit},revision){
   if(!['text','json-v1'].includes(r.cli.protocol))return {state:'blocked',reason:'requires_bound_session'};
@@ -40,9 +43,13 @@ async function send(project,r,{prompt,id,signal,permit},revision){
     return {state:'blocked',reason:'cli_binding_changed'};
   const {executable,args,home,timeoutMs}=program,profile=r.cli.profile;
   const input=r.cli.protocol==='text'?prompt:JSON.stringify({version:1,id,profile,model:r.model,effort:r.effort,prompt})+'\n';
+  return run({executable,args,timeoutMs},environment(home,profile),input,signal,permit,bytes=>reply(bytes,r,id));
+}
+// Shared bounded stdio transport. The caller must supply an already verified
+// program and an isolated environment. The command never sees the Pi config.
+async function run({executable,args,timeoutMs},env,input,signal,permit,decode){
   const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'summon-turn-'));
   try{
-    const env=environment(home,profile);
     if(signal.aborted||!permit())return {state:'blocked',reason:'not_permitted'};
     return await new Promise(resolve=>{
       const child=spawn(executable,args,{cwd,env,shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
@@ -68,7 +75,7 @@ async function send(project,r,{prompt,id,signal,permit},revision){
         clearTimeout(timer);signal.removeEventListener('abort',cancel);
         if(reason||code!==0)return resolve({state:reason==='cli_timeout'||reason==='cli_interrupted'?'unknown':'failed',
           reason:reason||'cli_exit_failed'});
-        try{resolve(reply(Buffer.concat(chunks),r,id))}
+        try{resolve(decode(Buffer.concat(chunks)))}
         catch{resolve({state:'failed',reason:'cli_invalid_receipt'})}
       });
       child.stdin.end(input);
@@ -77,4 +84,4 @@ async function send(project,r,{prompt,id,signal,permit},revision){
     try{fs.rmSync(cwd,{recursive:true,force:true})}catch{}
   }
 }
-module.exports={send,environment};
+module.exports={send,environment,run,safeOutput};

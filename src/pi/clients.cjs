@@ -15,6 +15,10 @@ const sessionProtocols=Object.freeze(['codex-proxy','codex-stdio','claude-resume
 const sessionRoute=r=>clientRoute(r)&&sessionProtocols.includes(r.cli.protocol);
 const targetIds=routes=>[...new Set([...builtins,...routes.filter(clientRoute).map(r=>r.target)])];
 const windows=process.platform==='win32';
+// Local review stays on its original target and quota pool. It never becomes
+// a generic catalog entry, even if an unrelated catalog is refreshed.
+const windowsReview=r=>windows&&r?.location==='local'&&['codex','claude'].includes(r.target);
+const windowsRoute=r=>windowsReview(r)&&r.windowsText===true&&r.cli?.protocol==='windows-text'&&/^[a-f0-9]{64}$/.test(r.cli.seal);
 const token=x=>typeof x==='string'&&/^[\w][\w./:-]{0,79}$/.test(x);
 const publicName=x=>typeof x==='string'&&!/(?:sk-|gh[pousr]_|bearer |api[-_]?key|password|secret|token)[\w-]{5,}/i.test(x);
 const shape=(obj,keys)=>check(obj&&typeof obj==='object'&&!Array.isArray(obj)&&
@@ -130,7 +134,7 @@ function proposed(file,input){
       entries.push({route,exec:{executable,args,home,timeoutMs,...(native?{sessionRoot:c.sessionRoot}:{})}});
     }
   }
-  return {entries,project:input.project,proof:hash(JSON.stringify([file,input,entries.map(e=>e.route.cli.seal)]))};
+  return {entries,digests:cache,project:input.project,proof:hash(JSON.stringify([file,input,entries.map(e=>e.route.cli.seal)]))};
 }
 
 // The standalone operator tool only records trust after a manual review.
@@ -173,7 +177,7 @@ function approved(project,manifest,approval,env){
     });
     return {configured:true,revision,routes,programs};
 }
-module.exports={builtins,sessionRoute,sessionProtocols,targetIds,clientId,clientRoute,absolute,inspect,trust,snapshot,external,proposed,approved};
+module.exports={builtins,sessionRoute,sessionProtocols,targetIds,clientId,clientRoute,windowsReview,windowsRoute,absolute,inspect,trust,snapshot,external,proposed,approved};
 
 // Only the summaries below are exposed to the UI. Commands can inspect or
 // reload this single launcher-selected source. They cannot change trust.
@@ -200,15 +204,24 @@ function manager(config,c){
     if(enabled)install(snapshot(project,process.env,config.managed));
     return list();
   }
-  function verify(){
+  function pinned(position){
+    const pin=position&&c.positions().find(p=>p.name===position);
+    return pin&&config.routes.find(x=>x.id===pin.route);
+  }
+  function verify(position){
+    const r=pinned(position);
+    if(windowsRoute(r)){
+      require('./windows-text.cjs').verify(project,r);
+      return;
+    }
     const next=enabled&&snapshot(project,process.env,config.managed);
     if(!next?.revision||next.revision!==config.clientRevision)config.clientError='client_catalog_changed';
     check(!config.clientError,'client catalog changed, refresh required');
   }
   function bound(position){
-    if(!enabled||!position)return false;
-    const pin=c.positions().find(p=>p.name===position);
-    return pin&&config.routes.some(x=>clientRoute(x)&&x.id===pin.route);
+    if(!position||!enabled&&!config.routes.some(windowsRoute))return false;
+    const r=pinned(position);
+    return windowsRoute(r)||enabled&&clientRoute(r);
   }
   return {enabled,list,refresh,bound,verify};
 }

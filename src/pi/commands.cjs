@@ -2,7 +2,7 @@
 const {randomUUID}=require('node:crypto');
 const {compatible,clarify}=require('./mentions.cjs');
 const approval=require('./approval.cjs');
-const {clientRoute}=require('./clients.cjs');
+const {clientRoute,windowsReview,windowsRoute}=require('./clients.cjs');
 const conversation=require('./conversation.cjs');
 const {parseStrictJson:parse}=require('../strict-json.cjs');
 const {check,hash}=require('../store.cjs');
@@ -472,7 +472,7 @@ function clientAddress(r,line,mode){
   const first=/^[@＠]([\w.-]+)(?=[\s:：]|$)/i.exec(line)?.[1].toLowerCase();
   const role=mode&&(mode==='work'?'work':'lead');
   if(!first&&!role)return;
-  const pins=r.c.positions(),routes=r.config.routes.filter(clientRoute);
+  const pins=r.c.positions(),routes=r.config.routes.filter(x=>clientRoute(x)||windowsReview(x));
   const found=pins.filter(p=>routes.some(x=>x.id===p.route)&&
     (first?[p.target,p.name,p.route].includes(first):p.name===role));
   if(!found.length&&!routes.some(x=>first===x.id||first===x.target))return;
@@ -511,7 +511,7 @@ async function ask(r,line,confirm,mode,localCommand=false){
     const ctl=/^(锁定|接管|释放)\s+(codex|claude|agy|ds)(?:\s+(\d+))?$/i.exec(s);
     if(ctl)return command(r,({锁定:'lock',接管:'take',释放:'release'})[ctl[1]]+' '+ctl[2].toLowerCase()+(ctl[3]?' '+ctl[3]:''),confirm);
   }
-  if(r.clients?.enabled){
+  if(r.clients?.enabled||r.config?.routes?.some(windowsReview)){
     const selected=clientAddress(r,s,mode);
     if(selected===false)return clarify;
     if(selected)return json(await positionTurn(r,confirm,selected));
@@ -562,19 +562,21 @@ async function command(r,args,confirm){
       if(a==='grant')return workGrant(r,name,route,confirm);
       if(a==='revoke'&&!route)return revokeWork(c,name,confirm);
       check((a==='set'&&valid(route)&&route!=='-')||(a==='drop'&&!route),'slot set <name> <route> | slot drop <name>');
-      const client=a==='set'&&config.routes.find(x=>clientRoute(x)&&x.id===route);
+      const client=a==='set'&&config.routes.find(x=>(clientRoute(x)||windowsRoute(x))&&x.id===route);
       if(client){
         const prior=c.positions().find(p=>p.name===name);
         check(!prior?.number,'client busy or awaiting acceptance');
-        check(c.board().choices[name.split('.')[0]]?.includes(route),'client unavailable for position');
-        r.clients.verify();
+        check((!windowsRoute(client)||name===client.cli.position)&&c.board().choices[name.split('.')[0]]?.includes(route),'client unavailable for position');
+        const verify=()=>windowsRoute(client)?require('./windows-text.cjs').verify(config.project,client):r.clients.verify();
+        verify();
         const generation=c.board().generation;
         const before=config.routes.find(x=>x.id===prior?.route);
         const old=before?.cli&&prior.state!=='unavailable'?before.cli.label+' / '+before.cli.profile+' · '+before.model+' / '+before.effort:prior?.route;
         await human('确认绑定空闲岗位 '+name+' · 不派发任务\n原绑定  '+(old||'无')+
-          '\n新绑定  '+[client.cli.label,'profile '+client.cli.profile,client.model,client.effort,'第 '+client.cli.tier+' 档'].join(' · ')+
+          '\n新绑定  '+[client.cli.label,'profile '+client.cli.profile,client.model,client.effort,
+            ...(windowsRoute(client)?[]:['第 '+client.cli.tier+' 档'])].join(' · ')+
           '\n'+route+' · '+client.cli.protocol+'\n额度未知 · 只读与订阅由用户声明');
-        r.clients.verify();
+        verify();
         check(generation===c.board().generation,'position changed');
       }
       return json(c.positions(name,a==='drop'?'-':route));
@@ -602,7 +604,12 @@ async function command(r,args,confirm){
     case 'floor':check(/^\d+(?:\.\d+)?$/.test(rest),'expected weekly remaining percent');return '周剩余停工线 '+c.weeklyFloor(Number(rest))+'%';
     case 'quota':{
       check(!config.demo,'demo');
-      const errors=await require('./autofresh.cjs').refresh(config.project,rest);
+      // The built-in collectors use the default account. A Windows review
+      // profile cannot prove that identity matches. Never use it to refill a gate.
+      const local=new Set(config.routes.filter(windowsReview).map(x=>x.target));
+      const names=rest==='all'?['agy','codex','go','claude']:[rest];
+      const errors=await require('./autofresh.cjs').refresh(config.project,local.size?names.filter(x=>!local.has(x)):rest);
+      for(const name of names)if(local.has(name))errors.push(name+' 暂不可用，保留上次限制');
       return [...errors.filter(Boolean),r.ui?quotaReport(c):status(r)].join('\n');
     }
     case 'usage':return usage.format(usageQuery(r,rest));

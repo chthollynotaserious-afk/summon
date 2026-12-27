@@ -8,7 +8,7 @@ const receipts=require('./receipts.cjs');
 const memory=require('./memory.cjs');
 const quota=require('./quota.cjs');
 const {artifact,currentSuite,verify}=require('./artifact.cjs');
-const {choose,describe}=require('./routing.cjs');
+const {choose,describe,balance}=require('./routing.cjs');
 const key=(type,...parts)=>'pi:'+type+':'+hash(JSON.stringify(parts));
 const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9][\w.-]{0,127}$/.test(x);
 function checkLimits(limits,permitted=targets){
@@ -17,7 +17,8 @@ function checkLimits(limits,permitted=targets){
       v.every(t=>permitted.includes(t))&&new Set(v).size===v.length:
       ['independent','noBuild','existingOnly','mixed'].includes(k)&&v===true),'invalid constraints');
 }
-const {builtins:targets,targetIds,clientRoute,sessionRoute}=require('./clients.cjs');
+const {builtins:targets,targetIds,clientRoute,windowsReview,windowsRoute,sessionRoute}=require('./clients.cjs');
+const sealed=r=>clientRoute(r)||windowsRoute(r);
 const notSent=j=>j.state==='blocked'&&!Object.values(j.tokens||{}).some(n=>n>0)&&
   (!j.dispatched||j.reason==='verified_not_sent'&&valid(j.evidence)&&!j.remoteId||
     j.reason==='not_started'&&Boolean(j.local));
@@ -27,13 +28,13 @@ const jobKey=id=>key('job',id);
 const productChecks=(t,j)=>[...new Set(['run',...t.required,...(j.independent?['independent']:[])])];
 const leaseKey=target=>key('owner',target);
 const owner=(get,t)=>get(leaseKey(t))||{epoch:0,manual:false};
-const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(clientRoute(r)?[r.cli.seal]:[])]));
+const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(sealed(r)?[r.cli.seal]:[])]));
 // Read-only lookup may follow a renamed endpoint, never a changed
 // destination or model. Dispatch and retry continue to use the exact pin.
 const lookupKey=r=>routeKey({...r,id:'',remote:r.remote&&
   Object.fromEntries(Object.keys(r.remote).sort().map(k=>[k,r.remote[k]]))});
 const native=r=>Boolean(r.remote?.session||r.remote?.conversation);
-const sessionKey=r=>clientRoute(r)?r.cli.identity:hash(JSON.stringify([r.target,r.remote?.session||r.remote?.conversation||
+const sessionKey=r=>sealed(r)?r.cli.identity:hash(JSON.stringify([r.target,r.remote?.session||r.remote?.conversation||
   (r.remote?.environment?[r.remote.environment,r.remote.branch]:r.id)]));
 const rows=db=>db.prepare("SELECT v FROM records WHERE k GLOB 'pi:slot:*' ORDER BY rowid DESC")
   .all().map(x=>JSON.parse(x.v));
@@ -226,7 +227,7 @@ function controller(config){
   // pin hashes, leases, original tickets and per-project generation on reload.
   const catalogKey=key('client-revision',project);
   function clientBusy(get,slots,route,except){
-    return clientRoute(route)&&(owner(get,route.target).manual||slots.some(s=>s.location==='cli'&&s.sessionKey===sessionKey(route)&&
+    return sealed(route)&&(owner(get,route.target).manual||slots.some(s=>s.location===route.location&&s.sessionKey===sessionKey(route)&&
       (active(s)||!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
         (s.project!==project||!get(root(s.task))?.accepted))));
   }
@@ -270,7 +271,7 @@ function controller(config){
       for(const name of ['triage','lead','review','work','work.guest']){
         choices[name]=routes.filter(r=>{
           try{
-            resolvePosition(get,name,{route:r.id,grant:name==='work.guest'});
+            resolvePosition(get,name==='review'&&windowsRoute(r)?r.cli.position:name,{route:r.id,grant:name==='work.guest'});
             return available.some(x=>x.id===r.id&&x.state==='idle')&&!clientBusy(get,all,r);
           }catch{return false}
         }).map(r=>r.id);
@@ -313,6 +314,11 @@ function controller(config){
     check(r&&r.online===true&&r.authorized===true&&!r.disabled&&!r.manual&&allowed(get,r)&&
       (!pin.hash||pin.hash===routeKey(r)),'position unavailable or binding changed');
     check(!r.globalSwitch,'global switching unsupported');
+    if(windowsRoute(r)){
+      check(kind==='review'&&name===r.cli.position&&!pin.grant&&r.readOnlyVerified&&r.noExtraCost,
+        'Windows client requires approved review position');
+      return r;
+    }
     if(clientRoute(r)){
       check(!config.clientError&&r.readOnlyVerified&&r.noExtraCost&&r.cli.roles.includes(kind)&&
         (kind!=='work'||r.cli.tier===1&&name==='work')&&!pin.grant,'client capability not approved');
@@ -390,6 +396,7 @@ function controller(config){
         const next=route==='-'?null:resolvePosition(get,name,{route,grant});
         if(next){
           if(clientRoute(next))check(config.clientRevision===get(catalogKey)&&!clientBusy(get,all,next),'client busy or catalog changed');
+          if(windowsRoute(next))check(!clientBusy(get,all,next),'client busy or awaiting acceptance');
           check(describe(effective(get,true),[]).find(x=>x.id===route)?.state==='idle','invalid or restricted route');
         }
         if(next?old?.hash!==routeKey(next):old){
@@ -596,18 +603,19 @@ function controller(config){
       if(role)t.positioned=true;
       const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
       check(!belowFloor(get,target),'weekly quota below stop line: '+target);
-      if(location==='cli'){
-        check(clientRoute(selected)&&!q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&
-          (auth||rollback)&&config.clientRevision===get(catalogKey),'client needs fresh position confirmation');
+      const winReview=windowsRoute(selected);
+      if(location==='cli'||winReview){
+        check((winReview||clientRoute(selected)&&config.clientRevision===get(catalogKey))&&
+          !q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&(auth||rollback),'client needs fresh position confirmation');
       }
-      check(location==='cloud'||location==='cli'||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
+      check(location==='cloud'||location==='cli'||winReview||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
         'explicit local dependency required');
       const aliases=q.materials??[];
       check(Array.isArray(aliases)&&aliases.length<=4&&aliases.every(valid)&&new Set(aliases).size===aliases.length&&
         (aliases.length?location==='linux'&&q.reason==='file':q.reason!=='file'),'explicit file scope required');
       const allow=selected?[selected.id]:q.allow??t.allow;
       check(Array.isArray(allow)&&allow.every(x=>t.allow.includes(x)),'outside task scope');
-      const request={target,location,...(location==='cli'?{pinned:true}:{}),reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
+      const request={target,location,...(location==='cli'||winReview?{pinned:true}:{}),reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
         general:role?target==='ds':q.general===true,...(role==='triage'?{triage:true}:{}),acceptance:target==='kimi'&&q.acceptance===true&&phase==='review'};
       if(target==='kimi'&&role!=='triage'){
         const a=job(get,q.candidate);
@@ -964,6 +972,9 @@ function controller(config){
         const l=owner(get,t);return [t,{epoch:l.epoch,manual:l.manual,mine:l.manual&&l.project===project}];
       }));
       const states=describe(effective(get,readOnly),loadUsage(get,all,routes)).map((r,i)=>{
+        // Keep historical limits active in effective(), but a previous
+        // account's remaining balance is not a verified profile reading.
+        if(windowsReview(routes[i]))r.quota=balance([],[],Date.now()).quota;
         if(native(routes[i])){
           const b=binding(get,sessionKey(routes[i]));
           if(b.own||b.valid&&b.moving&&[b.meta.sender,b.meta.recipient].includes(mine)){
@@ -974,6 +985,7 @@ function controller(config){
         return r;
       });
       function observed(target){
+        if(routes.some(r=>windowsReview(r)&&r.target===target))return null;
         const v=quota.current(get,project,Date.now(),target);
         // A short-window refresh cannot lift an earlier weekly stop or
         // supply the absent weekly percentage, timestamp or reset.
