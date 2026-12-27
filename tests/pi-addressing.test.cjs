@@ -20,8 +20,8 @@ for(const channel of ['ui','terminal'])for(const desk of [false,true]){
           assert.equal(questions.length,0);
           if(!stop)assert.match(message,/分步|澄清|未开启/);
         }else if(expected[0]==='D'){
-          assert.match(questions[0],/问诊/);
-          assert.equal(questions.length,row.profile==='once'?1:channel==='ui'?4:2);
+          assert.match(questions[0],/Kimi/);
+          assert.equal(questions.length,row.profile==='once'?1:2);
         }else if(channel==='ui'){
           assert.equal(questions.length,1);
           assert.ok(questions[0].includes(row.line));

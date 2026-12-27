@@ -161,7 +161,6 @@ def live(browser,width,desk=False,context=False,mentions=False):
         if desk:
             send('复杂任务')
             page.click('#yes')
-            page.click('#yes')
             page.wait_for_selector('#yes')
             expect(page.locator('#confirm > pre')).to_contain_text('lead')
             assert read('swap')=='swapped'

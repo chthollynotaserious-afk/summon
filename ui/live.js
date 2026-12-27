@@ -13,7 +13,7 @@ $('#chat').before(title);
 const detail=el('details'),body=el('pre');
 detail.append(el('summary','查看发送全文与材料'),body);
 $('#confirm pre').after(detail);
-const role=name=>({triage:'Desk',lead:'Lead',work:'Work'})[name]||name;
+const role=name=>({triage:'Kimi',lead:'Lead',work:'Work'})[name]||name;
 const phase=value=>({exhausted:'额度停派',idle:'空闲',busy:'占用中',running:'执行中',unavailable:'不可用',reserved:'已预留',
   offline:'离线',waiting:'待回执',manual:'人工接管',stale:'旧版本',returned:'已返回',
   failed:'失败',blocked:'已阻止',unknown:'结果不明',cancelled:'已取消',expired:'已到期',revoked:'已撤销'})[value]||value;
@@ -110,7 +110,7 @@ const time=n=>new Date(n).toLocaleString();
 function render(){
   const s=state;
   $('header small').textContent=(s.demo?'Pi 离线演示':'Pi 本机账本')+' · '+s.project+(s.paused?' · 已暂停新派发':'')+(s.blockedTargets?.length?' · 额度停派 '+s.blockedTargets.join('、'):'');
-  $('#deskSw').textContent=s.desk?'Desk 已开':'Desk 未开';$('#deskSw').disabled=true;
+  $('#deskSw').textContent=s.desk?'Kimi 已开':'Kimi 未开';$('#deskSw').disabled=true;
   $('#pauseBtn').textContent=s.paused?'恢复':'暂停';
   const group=s.groups.find(g=>g.id===s.group);
   title.replaceChildren(el('strong',group.name),el('small','项目共享 '+s.team.length+' 个岗位'));

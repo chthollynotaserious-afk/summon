@@ -89,7 +89,9 @@ fn present(app: &App, s: &View) {
     app.set_quick_seats(rows(s.members.iter().take(3)));
     app.set_groups(rows(&s.groups));
     app.set_jobs(rows(&s.jobs));
-    app.set_recent(rows(s.jobs.iter().take(4)));
+    let pending = s.jobs.iter().filter(|j| j.pending);
+    app.set_pending_count(pending.clone().count() as i32);
+    app.set_recent(rows(pending.take(4)));
     app.set_messages(rows(s.jobs.iter().take(24).rev()));
     app.set_quotas(rows(&s.quotas));
     app.set_paused(s.paused);
@@ -97,6 +99,8 @@ fn present(app: &App, s: &View) {
     app.set_demo(s.demo);
     app.set_dark(s.dark);
     app.set_desk(s.desk);
+    app.set_can_verify(s.can_verify);
+    app.set_access(s.access.as_str().into());
     app.set_cli_error(s.cli_error);
     app.set_floor(s.floor.to_string().into());
     app.set_running(s.running);
@@ -146,6 +150,12 @@ impl Display {
                 app.set_preview(details.unwrap_or_default().into());
                 app.set_modal("confirm".into());
                 app.invoke_signal("approval".into());
+            }
+            Frame::RestoreDraft {group,text} => {
+                if app.get_group().as_str()==group && app.get_draft().is_empty() {
+                    app.set_draft(text.into());
+                    app.invoke_focus_input();
+                }
             }
             Frame::Cancel => {
                 self.confirmation = None;
@@ -215,6 +225,7 @@ impl Display {
             "hide" => {
                 let _ = app.hide();
             }
+            "access" => pipe.send(json!({"action":"access","id":arg,"group":group})),
             "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
             "approve" | "reject" => {
                 if let Some(id) = self.confirmation.take() {

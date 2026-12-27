@@ -145,7 +145,9 @@ async function send(route,q,exec=execute){
       OPENCODE_DISABLE_PROJECT_CONFIG:'1'}};
     fs.writeFileSync(file,JSON.stringify({model,share:'disabled',update:'disable',warming:false,snapshots:false,
       compaction:{auto:false,background:false},permissions:[deny('*')],
-      agents:{[agent]:{mode:'primary',model,...(route.target==='ds'?{steps:1}:{}),description:'One text reply only',permissions:[deny('*')]},
+      // On Windows OpenCode 2.6.7 can consume steps:1 with reasoning alone.
+      // Keep tool denial and the single visible reply check in both profiles.
+      agents:{[agent]:{mode:'primary',model,...(route.target==='ds'?{...(process.env.SUMMON_DS_DEFAULT_STEPS==='1'?{}:{steps:1}),prompt:'只读回答，不使用任何工具。仅有这一轮，务必在本轮输出最终可见的正文。简短问题直接给出答案，不要只思考或汇报计划。严格遵守用户指定的数量和格式，要求一句或一份成稿时只给成稿，不加前言、解释或备选。'}:{}),description:'One text reply only',permissions:[deny('*')]},
         title:{disabled:true},summary:{disabled:true},compaction:{disabled:true}},
       policies:[deny('provider.use'),{action:'provider.use',resource:'opencode-go',effect:'allow'},
         ...['tool.use','plugin.use','mcp.use','websearch.use','skill.use','integration.connect'].map(deny)]

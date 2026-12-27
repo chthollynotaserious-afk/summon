@@ -221,10 +221,11 @@ test('Go weekly stop, recovery, rolling exhaustion and Claude are independent',a
 test('Desk output and details describe intent without exposing protocol or offering acceptance',async()=>{
   const {deskSummary,show}=require('../src/pi/commands.cjs');
   const output='{"action":"chat"}';
-  assert.match(deskSummary(output),/日常对话/);
-  assert.match(deskSummary('not-json'),/无法识别/);
+  assert.match(deskSummary(output),/没有保存回答/);
+  assert.match(deskSummary('not-json'),/没能读懂/);
   const detail=show({position:'triage',number:1,state:'returned',output,model:'sample',effort:'low'});
-  assert.match(detail,/无需验证或验收/);
+  assert.match(detail,/Kimi #1/);
+  assert.equal(deskSummary(JSON.stringify({action:'chat',reply:'你好！'})),'你好！');
   assert.doesNotMatch(detail,/action|--work/);
 });
 test('Claude pending publication keeps the previous hold without refreshing its age',async()=>{

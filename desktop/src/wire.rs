@@ -20,6 +20,7 @@ pub struct Item {
     pub route: String,
     pub enabled: bool,
     pub busy: bool,
+    pub pending: bool,
 }
 
 #[derive(Deserialize)]
@@ -38,6 +39,10 @@ pub struct View {
     pub demo: bool,
     pub dark: bool,
     pub desk: bool,
+    #[serde(default)]
+    pub can_verify: bool,
+    #[serde(default)]
+    pub access: String,
     pub cli_error: bool,
     pub running: i32,
     pub unresolved: i32,
@@ -67,6 +72,7 @@ pub enum Frame {
     Notify {
         event: String,
     },
+    RestoreDraft { group: String, text: String },
     Cancel,
     Show,
     Quit,
