@@ -143,12 +143,19 @@ function trust(file,proof){
   fs.renameSync(tmp,file+'.trusted');
   return stamp;
 }
-function snapshot(project,env=process.env){
+function snapshot(project,env=process.env,managed){
   const file=env.SUMMON_PI_CLIENTS;
   if(!file)return {configured:false,routes:[]};
   try{
+    if(managed)check(file===managed.file&&project===managed.project,'managed project changed');
     const manifest=inspect(file),approval=read(file+'.trusted','approval');
-    return approved(project,manifest,approval,env);
+    // A standalone review does not grant this managed workspace the
+    // subscription declaration from an earlier desktop approval.
+    if(managed&&manifest.entries.length)check(approval.desktop===project&&approval.subscription==='no-overage',
+      'desktop approval required');
+    const next=approved(project,manifest,approval,env);
+    if(managed)check(next.routes.every(r=>r.online),'desktop authorization changed');
+    return next;
   }catch{
     // Never include native filesystem diagnostics, profile paths or arguments.
     return {configured:true,error:'client_manifest_unavailable_or_changed',routes:[]};
@@ -190,11 +197,11 @@ function manager(config,c){
     readOnly:r.readOnlyVerified?'USER_DECLARED':'UNKNOWN',subscription:r.noExtraCost?'USER_DECLARED':'UNKNOWN'
   }))});
   function refresh(){
-    if(enabled)install(snapshot(project));
+    if(enabled)install(snapshot(project,process.env,config.managed));
     return list();
   }
   function verify(){
-    const next=enabled&&snapshot(project);
+    const next=enabled&&snapshot(project,process.env,config.managed);
     if(!next?.revision||next.revision!==config.clientRevision)config.clientError='client_catalog_changed';
     check(!config.clientError,'client catalog changed, refresh required');
   }

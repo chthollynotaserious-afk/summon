@@ -100,14 +100,15 @@ function balances(r,s,profiles){
   }
   quotas.sort((a,b)=>Number(b.weekly)-Number(a.weekly));
   const pools=new Set();
-  for(const {pool,quota:q,id:route} of s.routes){
+  for(const {pool,quota:q,id:route,target} of s.routes){
     if(pools.has(pool)||s.quota[pool]?.windows.length)continue;
     pools.add(pool);
     const cli=profiles.get(route);
     const fresh=q.fresh===true&&Number.isSafeInteger(q.limit)&&q.limit>0&&
       Number.isSafeInteger(q.available)&&q.available>=0&&q.available<=q.limit;
-    quotas.push({title:cli?cli.label+' / '+cli.profile:pool,weekly:false,fresh,held:fresh&&q.available===0,
-      ...(fresh?{remaining:q.available/q.limit}:{}),tag:fresh?q.available+' / '+q.limit:'未知',
+    const held=!!s.blockedTargets?.includes(target)||fresh&&q.available===0;
+    quotas.push({title:cli?cli.label+' / '+cli.profile:pool,weekly:false,fresh,held,
+      ...(fresh?{remaining:q.available/q.limit}:{}),tag:(fresh?q.available+' / '+q.limit:'未知')+(held?' · 停派':''),
       subtitle:fresh?'池 '+pool+' · '+resetTime(q.resetAt):'未读取可核实额度 · 重置未知'});
     if(fresh){
       const samples=r.config.routes.filter(x=>x.quota?.observedAt===q.observedAt);

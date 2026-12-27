@@ -565,6 +565,11 @@ test('member suggestions use the actual seat, quota and pause state without prob
     [{id:'weekly',remaining:.08,resetAt:Date.now()+100000}],Date.now());
   await w.act('refresh');
   assert.equal(member('lead').mentionable,false);
+  assert.deepEqual(w.last('notify'),{kind:'notify',event:'quota'});
+  const pool=name=>w.view().quotas.find(x=>x.title.endsWith('/ '+name));
+  assert.equal(pool('blue').tag,'未知 · 停派');
+  assert.equal(pool('blue').remaining,undefined);
+  assert.equal(pool('green').tag,'未知');
   assert.equal(member('review').mentionable,true);
   assert.deepEqual(f.c.board().jobs,[]);
   assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[0,0,0]);

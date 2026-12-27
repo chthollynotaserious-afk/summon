@@ -247,3 +247,15 @@ test('opening or checking a stale CLI card never installs a different trusted ca
   assert.equal(next.items[0].tag,'可用');
   assert.deepEqual([f.calls(f.a),f.calls(f.b)],[[],[]]);
 });
+test('a managed project cannot reuse its old subscription declaration on an operator-only refresh',async t=>{
+  const a=setup(t),{scope,op,f,r}=a;
+  await a.propose(a.a);
+  const old=r.config.clientRevision;
+  // A valid standalone review has a fresh proof but no desktop authorization.
+  const {inspect,trust}=require('../src/pi/clients.cjs');
+  trust(scope.file,inspect(scope.file).proof);
+  const result=await op('refresh');
+  assert.equal(result.items[0].tag,'异常');
+  assert.equal(r.config.clientRevision,old);
+  assert.deepEqual(f.calls(f.a),[]);
+});
