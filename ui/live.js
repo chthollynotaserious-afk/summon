@@ -46,20 +46,36 @@ async function api(data,path='/api'){
 // Keep only the original text or a local formatting closure, never a
 // translation as the source for another translation or for dispatch.
 const logText=new WeakMap();
+// Styling only. Keep the fences, whitespace and every other character,
+// including HTML-looking code, as literal text even after locale changes.
+function messageText(parent,value){
+  parent.replaceChildren();
+  let start=0,fence=-1;
+  for(const line of value.matchAll(/^\x60{3}[^\n]*/gm)){
+    if(fence<0)fence=line.index;
+    else if(/^\x60{3}\s*$/.test(line[0])){
+      const end=line.index+line[0].length;
+      parent.append(value.slice(start,fence),el('code',value.slice(fence,end)));
+      start=end;fence=-1;
+    }
+  }
+  parent.append(value.slice(start));
+}
 function paintLog(bubble){
   const source=logText.get(bubble);
   if(!source)return;
   const value=source(),open=bubble.firstElementChild?.open;
   if(value.length>280||value.split('\n').length>6){
     const more=el('details');more.open=!!open;
-    more.append(el('summary',t('fullLog')),el('div',value));bubble.replaceChildren(more);
-  }else bubble.textContent=value;
+    const body=el('div');messageText(body,value);
+    more.append(el('summary',t('fullLog')),body);bubble.replaceChildren(more);
+  }else messageText(bubble,value);
 }
 function log(value,mine=false,group=state?.group){
   if(!logs.has(group))logs.set(group,el('div'));
   const item=el('div','',mine?'m me':'m');
   const bubble=el('div','','bub');
-  if(mine)bubble.textContent=value;
+  if(mine)messageText(bubble,value);
   else{logText.set(bubble,value);paintLog(bubble)}
   item.append(bubble);logs.get(group).append(item);
   if(state?.group===group){

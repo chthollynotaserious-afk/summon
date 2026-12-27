@@ -9,9 +9,16 @@ const {setup,raw,replies}=require('./pi-rework.cjs');
 const en=process.argv.includes('--en'),web=process.argv.includes('--web');
 const answers=en?[{action:'clarify',reply:'Do you mean physical memory on this computer?'},
   {action:'chat',reply:'I can only pass text along with the request.'},{action:'dispatch'}]:replies.slice(0,3);
-const sample=setup('Studio',{delay:1900,answers,work:j=>j.prompt.includes('DSML-TEST')?raw:
+const typeTest=process.argv.includes('--type');
+const sample=setup('Studio',{delay:typeTest?0:1900,answers,work:j=>j.prompt.includes('DSML-TEST')?raw:
   j.prompt.includes('TYPE-TEST')?'Invoice / 金额核对\n\x60\x60\x60js\nconst total = 800 + 350 + 120\n\x60\x60\x60\n本组输入的三笔金额合计 1,270 元。 The invoice matches the three items you listed.':
     en?'The three amounts add up to 1,270.':'三笔金额合计 1,270 元。'});
+if(typeTest){
+  // A long public model identifier in the read-only renderer fixture.
+  const route=sample.config.routes.find(r=>r.target==='codex'&&r.id==='B');
+  route.model='fixture-multilingual-2026-extended-translation-preview-v4.1';
+  sample.c.positions('lead','B');
+}
 const {save}=require('../../src/pi/quota.cjs');
 function balance(percent){
   const now=Date.now();

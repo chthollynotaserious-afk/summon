@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Summon UI v2</title>
 <style>
-:root{color-scheme:light;--bg:#f2f3f5;--panel:#fff;--ink:#1d1f23;--dim:#6f7682;--line:#e0e3e8;--mine:#cfe4ff;--ac:#2f6fed;--ok:#1a8a55;--warn:#b07a10;--bad:#c93c3c}
-:root[data-theme=dark]{color-scheme:dark;--bg:#16171a;--panel:#202226;--ink:#e8e9ec;--dim:#959aa4;--line:#33363c;--mine:#1f3a66;--ac:#6c9bff;--ok:#4cc38a;--warn:#e0b23a;--bad:#ff7b72}
+:root{color-scheme:light;--bg:#f2f3f5;--panel:#fff;--ink:#1d1f23;--dim:#606873;--line:#e0e3e8;--mine:#cfe4ff;--ac:#2f6fed;--ok:#1a8a55;--warn:#b07a10;--bad:#c93c3c}
+:root[data-theme=dark]{color-scheme:dark;--bg:#16171a;--panel:#202226;--ink:#e8e9ec;--dim:#aab0ba;--line:#33363c;--mine:#1f3a66;--ac:#6c9bff;--ok:#4cc38a;--warn:#e0b23a;--bad:#ff7b72}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei UI",system-ui,"Noto Sans CJK SC",sans-serif;height:100vh;display:flex;flex-direction:column}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 header b{font-size:16px}header small{color:var(--dim)}header .sp{margin-left:auto}
 textarea,input,select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
@@ -76,7 +76,7 @@ small,.muted{color:var(--dim);font-size:12px}
 .room-title small{flex:none}
 .live #chat{padding:16px 20px}
 .live .response{min-width:0}
-.live .thinking:not([hidden]){display:flex;align-items:center;gap:9px;padding:4px 0 12px;font-size:14px;color:var(--muted)}
+.live .thinking:not([hidden]){display:flex;align-items:center;gap:9px;padding:4px 0 12px;font-size:14px;color:var(--dim)}
 .dots{display:inline-flex;align-items:center;gap:4px}
 .dots i{width:5px;height:5px;background:currentColor;border-radius:50%;animation:summon-wait 1.14s ease-in-out infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
@@ -116,6 +116,22 @@ small,.muted{color:var(--dim);font-size:12px}
 .live #set .row select{flex:1;min-width:0}
 .live #set .row b{overflow-wrap:anywhere}
 .live #set hr{border:none;border-top:1px solid var(--line);margin:16px 0 8px}
+/* Keep the composer and history on the same reading column. */
+.live section{--reading-width:800px}
+.live #chat>div{width:100%;max-width:var(--reading-width);margin-inline:auto}
+.live form.in,.live #confirm{padding-inline:max(20px,(100% - var(--reading-width))/2)}
+.live .bub,.live form.in textarea{font-size:16px;line-height:1.6}
+.bub code{font:0.94em/1.55 Consolas,"DejaVu Sans Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.live .who,.live small,.live .seat small,.live aside .card,.live #confirm details,.live .history button,
+.live #quota button,.live .task button,.live #need button{font-size:13px}
+.live .card b,.live aside h3,.live #confirm p,.live #confirm pre{font-size:14px}
+.live .card,.live .seat>div,.live .seat small,.live .line{overflow-wrap:anywhere}
+.live .seat>div,.live .line>*{min-width:0}
+@media(min-width:761px) and (max-width:1024px){
+ .live nav{width:124px;padding-inline:6px}
+ .live aside{width:282px;padding-inline:10px}
+ .live .m{max-width:96%}
+}
 @media(max-width:760px){
  .live header{gap:6px;padding:8px 10px}
  .live header b{font-size:16px}
