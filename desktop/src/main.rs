@@ -14,7 +14,21 @@ use wire::{Frame, Item, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Row, ClientDraft } from "ui/app.slint";
+    export { App, Row, Meter, ClientDraft } from "ui/app.slint";
+}
+
+fn meter(q: &wire::Quota) -> Meter {
+    let fraction = q.remaining.filter(|n| (0.0..=1.0).contains(n));
+    Meter {
+        title: q.title.as_str().into(),
+        tag: q.tag.as_str().into(),
+        detail: q.subtitle.as_str().into(),
+        fraction: fraction.unwrap_or_default(),
+        known: fraction.is_some(),
+        weekly: q.weekly,
+        fresh: q.fresh,
+        held: q.held,
+    }
 }
 
 fn row(item: &Item) -> Row {
@@ -97,7 +111,9 @@ fn present(app: &App, s: &View) {
     app.set_pending_count(pending.clone().count() as i32);
     app.set_recent(rows(pending.take(4)));
     app.set_messages(rows(s.jobs.iter().take(24).rev()));
-    app.set_quotas(rows(&s.quotas));
+    app.set_quotas(ModelRc::new(VecModel::from(
+        s.quotas.iter().map(meter).collect::<Vec<_>>(),
+    )));
     app.set_paused(s.paused);
     app.set_halted(s.halted);
     app.set_demo(s.demo);
@@ -127,14 +143,35 @@ fn member(app: &App, s: &View, seat: &str) {
         app.set_ticket("".into());
         app.set_detail_title(format!("{} · {}", pin.title, pin.tag).into());
         app.set_detail_text(
-            "任务在途、结果未知或待验收期间无法换绑。请先查看原单，完成验收或结束任务。".into(),
+            format!("{} · {}\n\n任务在途、结果未知或待验收期间无法换绑。请先查看原单，完成验收或结束任务。", pin.subtitle, pin.body).into(),
         );
         app.set_modal("detail".into());
         return;
     }
     let role = seat.split('.').next().unwrap_or(seat);
     app.set_seat(seat.into());
-    app.set_routes(rows(s.choices.get(role).into_iter().flatten()));
+    let temporary = !pin.origin.is_empty();
+    app.set_can_unbind(pin.enabled && !temporary);
+    app.set_seat_status(if temporary {
+        pin.origin.as_str().into()
+    } else if pin.enabled {
+        format!("当前  {}  ·  {}", pin.subtitle, pin.body).into()
+    } else {
+        "未绑定  ·  请选择此岗位可用的 CLI、profile、模型和档位".into()
+    });
+    let options = s
+        .choices
+        .get(role)
+        .into_iter()
+        .flatten()
+        .filter(|_| !temporary);
+    let selected = options.clone().find(|r| {
+        r.key == pin.route
+            && r.subtitle == pin.body
+            && (pin.subtitle.is_empty() || r.title == pin.subtitle)
+    });
+    app.set_selected_route(selected.map(|r| r.key.as_str()).unwrap_or_default().into());
+    app.set_routes(rows(options));
     app.set_modal("member".into());
 }
 
@@ -497,14 +534,18 @@ fn shortcuts(app: &App) {
             }
             WindowEvent::DroppedFile(path)
                 if a.get_modal() == "clients"
-                    && matches!(a.get_client_stage().as_str(), "project" | "scan") =>
+                    && matches!(a.get_client_stage().as_str(), "project" | "scan" | "form") =>
             {
                 if let Some(local) = path.to_str() {
                     let mut d = a.get_client_form();
-                    if a.get_client_stage() == "project" {
-                        d.folder = local.into();
-                    } else {
-                        d.scan_dir = local.into();
+                    match a.get_client_stage().as_str() {
+                        "project" => d.folder = local.into(),
+                        "scan" => {
+                            a.set_client_items(Default::default());
+                            a.set_client_info("".into());
+                            d.scan_dir = local.into();
+                        }
+                        _ => d.executable = local.into(),
                     }
                     a.set_client_form(d);
                 }

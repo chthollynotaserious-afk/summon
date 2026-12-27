@@ -6,7 +6,8 @@ import { Ink, Row, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticke
 import { SessionPanel } from "sessions.slint";
 import { LibraryPanel } from "library.slint";
 import { Clients, ClientDraft } from "clients.slint";
-export { Row, ClientDraft }
+import { Meter, QuotaRow, FloorDialog } from "quota.slint";
+export { Row, Meter, ClientDraft }
 
 component PermissionOption inherits Hit {
     in property <string> title;
@@ -92,7 +93,10 @@ export component App inherits Window {
     in property <[Row]> recent;
     in property <int> pending-count;
     in property <[Row]> messages;
-    in property <[Row]> quotas;
+    in property <[Meter]> quotas;
+    in property <bool> can-unbind;
+    in property <string> seat-status;
+    in property <string> selected-route;
     in property <[Row]> routes;
     in property <[Row]> files;
     in property <string> file-name;
@@ -103,7 +107,7 @@ export component App inherits Window {
     in-out property <ClientDraft> client-form;
     in-out property <string> client-stage;
     in-out property <string> client-info;
-    in property <[Row]> client-items;
+    in-out property <[Row]> client-items;
     in property <string> client-body;
     in property <string> client-id;
     in property <string> client-project;
@@ -344,7 +348,10 @@ export component App inherits Window {
                             padding-bottom: 7px;
                             padding-left: 8px;
                             Label { text: "额度"; font-size: 16px; font-weight: 670; }
-                            Small { text: "   分池周停派线 " + root.floor + "%"; horizontal-stretch: 1; }
+                            Rectangle { width: 10px; }
+                            Action { label: "周停派线 " + root.floor + "%"; line: true; small: true; active: root.free && !root.library-only;
+                                clicked => { root.modal = "floor"; } }
+                            Rectangle { horizontal-stretch: 1; }
                             Action { label: "用量"; small: true; active: root.free; clicked => { root.act("send","/summon usage"); } }
                         }
                         if !root.demo: HorizontalLayout {
@@ -354,13 +361,7 @@ export component App inherits Window {
                             Small { text: "自动刷新"; }
                         }
                         if root.quotas.length == 0: Small { text: "  剩余额度未知"; }
-                        for q in root.quotas: HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            height: 29px;
-                            Label { text: q.title; horizontal-stretch: 1; font-size: 13px; }
-                            Small { text: q.tag; }
-                        }
+                        for q in root.quotas: QuotaRow { info: q; floor-percent: root.floor.to-float(); }
                     }
                 }
             }
@@ -404,7 +405,7 @@ export component App inherits Window {
         Rectangle {
             width: min(parent.width - 42px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 736px : 550px);
             height: min(parent.height - 26px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 614px :
-                root.modal == "access" ? 408px : root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
+                root.modal == "floor" ? 315px : root.modal == "access" ? 408px : root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             background: Ink.paper;
@@ -422,6 +423,7 @@ export component App inherits Window {
                         font-size: 20px;
                         font-weight: 650;
                         text: root.modal == "confirm" ? "请核对本次授权" :
+                            root.modal == "floor" ? "设置分池周停派线" :
                             root.modal == "access" ? "如何批准 Summon 操作？" :
                             root.modal == "detail" ? root.detail-title :
                             root.modal == "clients" ? "管理 CLI" :
@@ -447,17 +449,22 @@ export component App inherits Window {
                     Action { label: "关闭"; small: true; line: true; clicked => { root.leave(); } }
                 }
                 Rule {}
+                if root.modal == "floor": FloorDialog {
+                    current: root.floor;
+                    cancel => { root.leave(); }
+                    apply(value) => { root.modal = ""; root.act("send","/summon floor " + value); }
+                }
                 if root.modal == "clients": Clients {
                     draft <=> root.client-form;
                     stage <=> root.client-stage;
                     info <=> root.client-info;
-                    entries: root.client-items;
+                    entries <=> root.client-items;
                     body: root.client-body;
                     id: root.client-id;
                     project: root.client-project;
                     folder: root.client-folder;
                     editable: root.client-editable;
-                    show-help: root.height > 440px;
+                    show-help: root.height >= 580px;
                     protocols: ["text","json-v1","codex-proxy","codex-stdio","claude-resume","agy-acp"];
                     request(op,key) => { root.act("cli-" + op,key); }
                 }
@@ -656,7 +663,7 @@ export component App inherits Window {
                 }
                 if root.modal == "member": VerticalLayout {
                     spacing: 10px;
-                    Small { text: "仅显示可用组合。点击选择 CLI、独立配置、模型和档位。"; }
+                    Label { text: root.seat-status; font-weight: 600; }
                     Small { text: "外部 CLI 的订阅和只读依据用户声明，登录、额度未核实。"; }
                     choices := ScrollView {
                         horizontal-scrollbar-policy: always-off;
@@ -668,7 +675,8 @@ export component App inherits Window {
                             for r in root.routes: Hit {
                                 height: 77px;
                                 hint: r.title + " " + r.subtitle;
-                                background: self.hover ? Ink.hover : Ink.panel;
+                                active: r.key != root.selected-route;
+                                background: self.hover ? Ink.hover : self.active ? Ink.panel : Ink.dim;
                                 clicked => { root.modal = ""; root.act("send","/summon slot set " + root.seat + " " + r.key); }
                                 VerticalLayout {
                                     padding: 11px;
@@ -677,7 +685,7 @@ export component App inherits Window {
                                         spacing: 9px;
                                         Label { text: r.title; font-weight: 650; horizontal-stretch: 1; }
                                         Label { text: r.subtitle; }
-                                        Badge { label: r.tag; }
+                                        Badge { label: r.key == root.selected-route ? "当前" : r.tag; strong: r.key == root.selected-route; }
                                     }
                                     Small { text: r.body; }
                                 }
@@ -687,8 +695,9 @@ export component App inherits Window {
                     HorizontalLayout {
                         alignment: end;
                         spacing: 10px;
-                        Action { label: "解绑岗位"; line: true; clicked => { root.modal = ""; root.act("cli-unbind",root.seat); } }
-                        Action { label: "刷新清单"; primary: true; clicked => { root.modal = ""; root.act("send","/summon clients refresh"); } }
+                        Action { label: "解绑岗位"; line: true; active: root.can-unbind; clicked => { root.modal = ""; root.act("cli-unbind",root.seat); } }
+                        Action { label: "刷新清单"; line: true; clicked => { root.modal = ""; root.act("send","/summon clients refresh"); } }
+                        Action { label: "管理 CLI"; primary: true; clicked => { root.act("cli-open",""); } }
                     }
                 }
                 if root.modal == "groups": VerticalLayout {

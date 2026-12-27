@@ -54,3 +54,30 @@ fn catalog_drafts_and_approval_are_isolated_from_chat() {
     assert!(app.get_client_form().executable.is_empty());
     assert_eq!(app.get_draft(), "keep my message");
 }
+
+#[test]
+fn quota_fractions_and_weekly_markers_do_not_invent_values() {
+    for value in [None, Some(1.01), Some(-0.01), Some(f32::NAN)] {
+        let m = meter(&wire::Quota {
+            remaining: value,
+            ..Default::default()
+        });
+        assert!(!m.known);
+    }
+    let value = serde_json::from_value(json!({
+        "title":"Blue", "subtitle":"重置未知", "remaining":0.0,
+        "weekly":true, "held":true, "fresh":false
+    }))
+    .unwrap();
+    let m = meter(&value);
+    assert!(m.known && m.weekly && m.held && !m.fresh);
+    assert_eq!(m.fraction, 0.);
+    assert_eq!(m.detail, "重置未知");
+    let m = meter(&wire::Quota {
+        remaining: Some(1.),
+        fresh: true,
+        ..Default::default()
+    });
+    assert!(m.known && m.fresh && !m.weekly && !m.held);
+    assert_eq!(m.fraction, 1.);
+}

@@ -23,6 +23,18 @@ pub struct Item {
     pub pending: bool,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Quota {
+    pub title: String,
+    pub tag: String,
+    pub subtitle: String,
+    pub remaining: Option<f32>,
+    pub weekly: bool,
+    pub fresh: bool,
+    pub held: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
@@ -34,7 +46,7 @@ pub struct View {
     pub members: Vec<Item>,
     pub choices: HashMap<String, Vec<Item>>,
     pub jobs: Vec<Item>,
-    pub quotas: Vec<Item>,
+    pub quotas: Vec<Quota>,
     pub paused: bool,
     pub halted: bool,
     pub floor: f64,
@@ -118,7 +130,10 @@ pub enum Frame {
     Notify {
         event: String,
     },
-    RestoreDraft { group: String, text: String },
+    RestoreDraft {
+        group: String,
+        text: String,
+    },
     Cancel,
     Show,
     Quit,
