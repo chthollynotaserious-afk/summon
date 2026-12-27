@@ -224,11 +224,14 @@ test('STOP fences the running client and a low weekly reading blocks new client 
     primary:{windowDurationMins:10080,usedPercent:80,resetsAt:Math.floor(Date.now()/1000)+900}}));
 });
 
+// On Windows point this explicitly at a local build of fixtures/cli-echo-win.c.
+const echoProgram=process.platform==='linux'?'/usr/bin/cat':
+  process.platform==='win32'?process.env.SUMMON_TEST_WIN_ECHO:undefined;
 test('a standalone executable with spaces receives raw text without an interpreter or shell',
-  {skip:process.platform!=='linux'||!fs.existsSync('/usr/bin/cat')},async t=>{
+  {skip:!echoProgram},async t=>{
   const {a,root,c,load,bind,terminal,say}=setup(t);
-  const executable=path.join(root,'Local Program With Spaces');
-  fs.copyFileSync('/usr/bin/cat',executable);fs.chmodSync(executable,0o700);
+  const executable=path.join(root,'Local Program With Spaces'+(process.platform==='win32'?'.exe':''));
+  fs.copyFileSync(echoProgram,executable);fs.chmodSync(executable,0o700);
   const native={...a,executable,script:undefined,args:[],variants:[{...a.variants[0],args:[]}]};
   await load([native]);await bind(native,'entry','review.a');
   const line='@review.a echo "$(literal)"\n保留换行 ; &';

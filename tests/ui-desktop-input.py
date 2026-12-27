@@ -22,10 +22,15 @@ def x(*args):
 
 
 def key(*keys):
-    # Send independent gestures. Consecutive Ctrl chords in one xdotool
-    # invocation can lose the second modifier under XIM on a busy display.
+    # xdotool's combined shortcut may release Ctrl before the letter. XIM
+    # can then insert a literal "c" instead of performing a copy. Keep the
+    # modifier held for the whole keystroke as on a physical keyboard.
     for chord in keys:
-        x('key','--clearmodifiers','--delay',85,chord)
+        if chord.startswith('ctrl+'):
+            x('keydown','Control_L','sleep','.12','key','--delay',85,
+              chord[5:],'sleep','.12','keyup','Control_L')
+        else:
+            x('key','--clearmodifiers','--delay',85,chord)
         time.sleep(.10)
     time.sleep(.15)
 

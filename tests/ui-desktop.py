@@ -25,6 +25,9 @@ loader = os.environ.get('WINELOADER')
 operator_cmd = ['node','tests/fixtures/cli-catalog.cjs']
 trial = None
 tray_host = None
+if '--check-wine-idle' in sys.argv and not (WIN and '--measure' in sys.argv and
+                                            not DEMO and '--rooms' not in sys.argv):
+    raise RuntimeError('--check-wine-idle requires a full Wine run with --measure')
 if '--wine-tray' in sys.argv:
     if not (WIN and DEMO and 'window id' in sp.check_output(
             ['xprop','-root','_NET_SUPPORTING_WM_CHECK'],text=True,timeout=5)):
@@ -274,7 +277,10 @@ def tray_restore(pid):
     if OUT:
         run('import','-window','root',OUT/'00-tray.png')
     print('ICON',width,height,left,top,flush=True)
-    x('mousemove',left+width//2,top+height//2,'click',1)
+    # Let Wine transfer the pointer to the embedded Explorer icon before
+    # pressing. A move and a click in the same instant can miss the icon.
+    x('mousemove',left+width//2,top+height//2,'sleep','.25','mousedown',1,
+      'sleep','.12','mouseup',1)
     # Allow Explorer and the WM to complete the foreground transfer before
     # opening any new X11 connections in this isolated compatibility test.
     time.sleep(1.8)
@@ -328,6 +334,10 @@ def measure(label,**processes):
         end,used=metric(p)
         print('IDLE',label,name,'rss_bytes',rss,end,'cpu_seconds',
               round(used-cpu,4),'wall_seconds',round(duration,2),flush=True)
+        # Detect the continuously waking Wine paint queue (~45% of a core).
+        # This opt-in regression check is independent of the memory targets.
+        if '--check-wine-idle' in sys.argv and name=='gui':
+            assert (used-cpu)/duration<.20, 'unexpected GUI activity while '+label
 
 
 def baseline():
@@ -481,9 +491,10 @@ try:
             click(530,368)
             tray_restore(initial)
             print('PASS Windows tray click restored hidden GUI, same PID and window',flush=True)
-            key('alt+F4')
-            tray_restore(initial)
-            print('PASS Windows Alt+F4 hid the window and tray restored it a second time',flush=True)
+            for turn in range(3):
+                key('alt+F4')
+                tray_restore(initial)
+                print('PASS Windows Alt+F4 and tray restored the same window, cycle',turn+1,flush=True)
         request='@Lead 核对交付清单'
         enter(request)
         preview=read_text(354,273)
@@ -603,6 +614,10 @@ try:
     wid=x('search','--sync','--onlyvisible','--name','^Summon Notice$').splitlines()[-1]
     assert int(x('getwindowpid',wid))==gui.pid
     shot('05-notification')
+    if '--measure' in sys.argv:
+        until(lambda:sp.run(['xdotool','search','--onlyvisible','--name','^Summon Notice$'],
+                            capture_output=True,timeout=5).returncode==1,9)
+        print('PASS receipt notice timer dismissed the window without any user input',flush=True)
     wid=main
     x('windowfocus',wid)
     assert jobs()[-1]['route']==data['b']+'.plus'
@@ -655,7 +670,10 @@ try:
         click(530,367)
         until(hidden,6)
         measure('hidden',gui=gui,core=core)
+        hidden_pid=gui.pid
         launch()
+        assert gui.pid==hidden_pid and exchange('counts')==[2,1,0]
+        print('PASS activation after idle restored the hidden GUI without repeating a task',flush=True)
         end_gui()
         measure('detached',core=core)
         launch()
