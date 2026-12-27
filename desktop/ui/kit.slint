@@ -147,7 +147,7 @@ export component Avatar inherits Rectangle {
     in property <string> letter;
     in property <string> provider;
     private property <image> empty;
-    private property <image> icon:
+    in property <image> icon:
         provider == "codex" ? @image-url("../../ui/logos/codex.svg") :
         provider == "agy" ? @image-url("../../ui/logos/gemini.svg") :
         provider == "claude" ? @image-url("../../ui/logos/claude.svg") :
@@ -158,24 +158,19 @@ export component Avatar inherits Rectangle {
     width: 33px;
     min-height: 33px;
     preferred-height: 33px;
-    Rectangle {
-        y: (parent.height - 33px) / 2;
-        width: 33px;
-        height: 33px;
-        border-radius: 10px;
-        background: root.icon.width > 0 ? #fafafa : root.solid ? Ink.text : Ink.dim;
-    }
     if root.icon.width > 0: Image {
         source: root.icon;
-        width: 23px; height: 23px;
+        width: 26px; height: 26px;
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         image-fit: contain;
+        // Tint black marks on dark surfaces and keep the source alpha.
+        colorize: Ink.dark && (root.provider == "codex" || root.provider == "kimi") ? Ink.text : transparent;
     }
     if root.icon.width == 0: Label {
         text: root.letter;
         font-size: 16px;
         font-weight: 700;
-        color: root.solid ? Ink.paper : Ink.mute;
+        color: root.solid ? Ink.text : Ink.mute;
         horizontal-alignment: center;
     }
 }

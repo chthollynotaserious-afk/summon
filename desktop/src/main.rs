@@ -11,6 +11,8 @@ mod reports;
 mod shell;
 #[cfg(windows)]
 mod win_idle;
+#[cfg(any(windows, test))]
+mod window_frame;
 mod wire;
 use labels::label;
 use presentation::{List, rows};
@@ -753,9 +755,13 @@ fn shortcuts(app: &App) {
         match event {
             WindowEvent::Occluded(obscured) => a.set_obscured(*obscured),
             WindowEvent::CloseRequested => a.set_obscured(true),
-            WindowEvent::RedrawRequested if first_frame => {
-                first_frame = false;
-                fit_display(&a);
+            WindowEvent::RedrawRequested => {
+                if first_frame {
+                    first_frame = false;
+                    fit_display(&a);
+                }
+                #[cfg(windows)]
+                window_frame::sync(&a);
             }
             WindowEvent::DroppedFile(path)
                 if a.get_modal() == "clients"
@@ -894,6 +900,7 @@ fn main() -> Result<(), slint::PlatformError> {
         })
         .select()?;
     let app = App::new()?;
+    app.set_windows_frame(cfg!(windows));
     if health {
         if std::env::args().nth(2).as_deref() != Some(env!("CARGO_PKG_VERSION")) {
             std::process::exit(2);
@@ -939,6 +946,8 @@ fn main() -> Result<(), slint::PlatformError> {
     app.window()
         .on_close_requested(|| slint::CloseRequestResponse::HideWindow);
     app.show()?;
+    #[cfg(windows)]
+    window_frame::sync(&app);
     shortcuts(&app);
     pipe.send(json!({"action":"ready"}));
     slint::run_event_loop_until_quit()
@@ -946,3 +955,5 @@ fn main() -> Result<(), slint::PlatformError> {
 
 #[cfg(test)]
 mod catalog_tests;
+#[cfg(test)]
+mod frame_tests;

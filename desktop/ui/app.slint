@@ -1,4 +1,4 @@
-import { Header, MoreMenu } from "header.slint";
+import { Header, MoreMenu, CaptionButtons } from "header.slint";
 import { Guide } from "guide.slint";
 import { ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
 import { L, Ink, Row, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticket, Message } from "kit.slint";
@@ -62,6 +62,9 @@ component LanguagePicker inherits HorizontalLayout {
 export component App inherits Window {
     in property <bool> english <=> L.english;
     in property <string> language;
+    in property <bool> windows-frame;
+    no-frame: root.windows-frame;
+    out property <length> drag-end: header.drag-end;
     title: "Summon";
     icon: @image-url("mark.svg");
     preferred-width: 1136px;
@@ -109,7 +112,8 @@ export component App inherits Window {
     in-out property <string> dest-title;
     in-out property <bool> setting-confirm;
     private property <bool> compact-en: root.english && root.width <= 1070px;
-    private property <bool> top-stop: root.width >= 980px || root.height >= 750px;
+    private property <bool> top-stop: root.width >= (root.windows-frame ? 1180px : 980px) || root.height >= 750px;
+    private property <length> frame-gap: root.windows-frame && root.width < 1000px ? 30px : 0px;
     function top(action: string) {
         if action == "stop" { root.modal = ""; root.act("send","STOP"); }
         else if action == "pause" { root.act("send",root.paused ? "/summon resume" : "/summon pause"); }
@@ -246,7 +250,8 @@ export component App inherits Window {
     }
     VerticalLayout {
         x: 0px; y: 0px; width: 100%; height: 100%;
-        Header {
+        header := Header {
+            windows-frame: root.windows-frame;
             project: root.project; demo: root.demo; readonly: root.library-only; paused: root.paused;
             update-ready: root.up-stage == "ready"; interactive: root.free;
             running: root.active-jobs.length;
@@ -489,7 +494,7 @@ export component App inherits Window {
         width: 100%; height: 100%;
         TouchArea { clicked => { root.leave(); } }
         MoreMenu {
-            x: parent.width - self.width - 112px; y: 57px;
+            x: parent.width - self.width - (root.windows-frame ? 228px : 112px); y: 57px;
             dark: root.dark; update-ready: root.up-stage == "ready";
             show(action) => { root.top(action); }
         }
@@ -513,10 +518,10 @@ export component App inherits Window {
         TouchArea {}
         Rectangle {
             width: min(parent.width - 42px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 736px : 550px);
-            height: min(parent.height - 26px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 614px :
+            height: min(parent.height - 26px - root.frame-gap, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 614px :
                 root.modal == "floor" ? 315px : root.modal == "access" ? 408px : root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            y: max(13px + root.frame-gap, (parent.height - self.height) / 2);
             background: Ink.paper;
             border-width: 1px;
             border-color: Ink.rule;
@@ -880,7 +885,14 @@ export component App inherits Window {
         }
     }
     if !root.free && (root.top-stop || root.modal == "more" || root.modal == "message"): Action {
-        x: parent.width - 100px; y: 16px; width: 80px;
+        x: parent.width - (root.windows-frame ? 216px : 100px); y: 16px; width: 80px;
         label: L.t("■   急停", "■   Stop"); danger: true; clicked => { root.top("stop"); }
+    }
+    if root.windows-frame: CaptionButtons {
+        x: parent.width - self.width; y: 0px;
+        zoomed: root.maximized;
+        minimize => { root.minimized = true; }
+        zoom => { root.maximized = !root.maximized; }
+        dismiss => { root.act("hide",""); }
     }
 }
