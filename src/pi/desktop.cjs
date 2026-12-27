@@ -2,10 +2,31 @@
 // The native window is a disposable view. Bind it to the same controller,
 // ledger and pending question reducer as the optional Pi browser transport.
 const fs=require('node:fs');
+const path=require('node:path');
 const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
 const {active}=require('./control.cjs');
 const {text,labels}=require('./commands.cjs');
+
+// Windows named pipes accept multiple servers. Lock an empty sibling file
+// before publishing the pipe. This deliberately never locks room.sqlite,
+// stores no state, and is automatically released by the OS on a crash.
+function instance(config){
+  fs.mkdirSync(root,{recursive:true,mode:0o700});
+  const win=process.platform==='win32',dir=fs.realpathSync.native(root);
+  const identity=hash(JSON.stringify([win?dir.toLowerCase():dir,config.project,!!config.demo])).slice(0,32);
+  const name='summon-native-'+identity;
+  const address=win?'\\\\.\\pipe\\'+name:process.platform==='linux'?'\0'+name:path.join(dir,name+'.sock');
+  const guard=new (require('node:sqlite').DatabaseSync)(path.join(dir,name+'.lock'));
+  try{
+    guard.exec('BEGIN EXCLUSIVE');
+    return {address,release:()=>guard.close()};
+  }catch(e){
+    guard.close();
+    if(e.errcode===5)return {address}; // SQLITE_BUSY
+    throw e;
+  }
+}
 
 const id=x=>String(x);
 const clip=(s,n)=>s.length<=n?s:s.slice(0,n).toWellFormed()+'…';
@@ -194,4 +215,4 @@ function attach(runtime,write,shutdown){
     closed=true;chat.close();files.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
-module.exports={attach,projection};
+module.exports={attach,projection,instance};

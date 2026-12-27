@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod launcher;
 mod shell;
 mod wire;
 use serde_json::json;
@@ -293,9 +294,11 @@ fn shortcuts(app: &App) {
     });
 }
 fn main() -> Result<(), slint::PlatformError> {
-    if std::env::args().nth(1).as_deref() != Some("--attached") {
-        eprintln!("Use the supplied launcher or node scripts/desktop.cjs --demo");
-        std::process::exit(2)
+    if !std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--attached")
+    {
+        return launcher::run();
     }
     slint::BackendSelector::new()
         .with_winit_window_attributes_hook(|attrs| {

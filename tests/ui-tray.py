@@ -39,7 +39,8 @@ async def main():
         env={k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
         env.update(HOME=home,SLINT_SCALE_FACTOR='1')
         app=Path(os.environ.get('SUMMON_PACKAGE_ROOT',Path(__file__).resolve().parents[1]))
-        proc=await asyncio.create_subprocess_exec('node','scripts/desktop.cjs','--demo',cwd=app,env=env)
+        args=[app/'Summon'] if os.environ.get('SUMMON_PACKAGE_ROOT') else ['node','scripts/desktop.cjs','--demo']
+        proc=await asyncio.create_subprocess_exec(*args,cwd=app,env=env)
         assert await asyncio.wait_for(proc.wait(),20)==0
         wid=await asyncio.to_thread(x,'search','--sync','--onlyvisible','--name','^Summon$')
         gui=psutil.Process(int(x('getwindowpid',wid)))

@@ -11,11 +11,11 @@ if(demo){
   process.env.SUMMON_ROOM_HOME=path.join(os.homedir(),'.summon','desktop-demo');
   process.env.SUMMON_PI_CONFIG=path.join(base,'config','pi.demo.example.json');
 }
-const {root,hash,check}=require('../src/store.cjs');
+const {check}=require('../src/store.cjs');
 const {readConfig}=require('../src/pi/config.cjs');
 function program(){
   const exe=win?'summon-desktop.exe':'summon-desktop';
-  const files=[path.join(base,'desktop',exe),path.join(process.env.CARGO_TARGET_DIR||path.join(base,'desktop','target'),'release',exe)];
+  const files=[path.join(base,win?'Summon.exe':'Summon'),path.join(base,'desktop',exe),path.join(process.env.CARGO_TARGET_DIR||path.join(base,'desktop','target'),'release',exe)];
   const file=process.env.SUMMON_DESKTOP_BIN||files.find(f=>fs.existsSync(f));
   check(file&&path.isAbsolute(file)&&fs.statSync(file).isFile(),'请先构建 desktop/Cargo.toml 或使用试用包');
   return file;
@@ -29,16 +29,24 @@ function guiEnvironment(){
   if(process.env.SLINT_DEFAULT_FONT&&path.isAbsolute(process.env.SLINT_DEFAULT_FONT))env.SLINT_DEFAULT_FONT=process.env.SLINT_DEFAULT_FONT;
   return env;
 }
-function address(config){
-  const identity=hash(JSON.stringify([path.resolve(root),config.project,!!config.demo])).slice(0,32);
-  if(win)return '\\\\.\\pipe\\summon-native-'+identity;
-  if(process.platform==='linux')return '\0summon-native-'+identity;
-  return path.join(root,'native-'+identity+'.sock');
+function activate(addr,reply,retries=10){
+  const socket=net.connect(addr);
+  let text='',connected=false;
+  socket.setTimeout(25000,()=>socket.destroy());
+  socket.on('connect',()=>{connected=true});
+  socket.on('data',b=>{text+=b;if(text.length>32)socket.destroy()});
+  socket.on('error',()=>socket.destroy());
+  socket.on('close',()=>{
+    // Simultaneous starts can reach the lock just before listen().
+    if(!connected&&retries)return setTimeout(()=>activate(addr,reply,retries-1),100);
+    reply(['opened','restored'].includes(text.trim())?'restored':'无法唤起原窗口');
+  });
 }
 function service(config,reply){
-  const {attach}=require('../src/pi/desktop.cjs');
+  const {attach,instance}=require('../src/pi/desktop.cjs');
   const {runtime}=require('../src/pi/runtime.cjs');
-  const file=program(),addr=address(config);
+  const file=program(),{address:addr,release}=instance(config);
+  if(!release)return activate(addr,reply);
   let r,gui,shutting=false;
   const waiting=new Set();
   function done(status){
@@ -112,15 +120,8 @@ function service(config,reply){
     open(msg=>{if(!socket.destroyed)socket.end(msg+'\n')});
   });
   server.maxConnections=16;
-  server.on('error',e=>{
-    if(e.code!=='EADDRINUSE')return reply('无法建立本地激活通道');
-    const socket=net.connect(addr);
-    let text='';
-    socket.setTimeout(25000,()=>socket.destroy());
-    socket.on('data',b=>{text+=b;if(text.length>32)socket.destroy()});
-    socket.on('error',()=>socket.destroy());
-    socket.on('close',()=>reply(['opened','restored'].includes(text.trim())?'restored':'无法唤起原窗口'));
-  });
+  server.once('close',release);
+  server.on('error',()=>reply('无法建立本地激活通道'));
   server.listen(addr,()=>{
     try{
       r=runtime(config);

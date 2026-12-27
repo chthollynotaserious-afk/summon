@@ -8,7 +8,7 @@ import sqlite3
 import subprocess as sp
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import psutil
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,8 +16,20 @@ APP = Path(os.environ.get('SUMMON_PACKAGE_ROOT', ROOT)).resolve()
 OUT = Path(os.environ['SUMMON_SHOTS']).resolve() if os.environ.get('SUMMON_SHOTS') else None
 if OUT:
     OUT.mkdir(parents=True, exist_ok=True)
-operator = sp.Popen(['node','tests/fixtures/cli-catalog.cjs'], cwd=ROOT,
-                    stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+WIN = os.environ.get('SUMMON_WINE_NODE')
+loader = os.environ.get('WINELOADER')
+operator_cmd = ['node','tests/fixtures/cli-catalog.cjs']
+if WIN:
+    assert APP!=ROOT and loader and '--drag' not in sys.argv
+    operator_cmd = [loader,WIN,r'tests\fixtures\cli-catalog.cjs']
+operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+
+
+def local(name):
+    if not WIN:
+        return Path(name)
+    p=PureWindowsPath(name)
+    return (Path(os.environ['WINEPREFIX'])/'dosdevices'/p.drive.lower()).joinpath(*p.parts[1:]).resolve()
 
 
 def exchange(cmd=''):
@@ -28,18 +40,21 @@ def exchange(cmd=''):
 
 
 data = exchange()
-ledger = (Path(data['env']['SUMMON_ROOM_HOME']) / 'room.sqlite').as_uri()+'?mode=ro'
+ledger = (local(data['env']['SUMMON_ROOM_HOME']) / 'room.sqlite').as_uri()+'?mode=ro'
 env = {k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
 env.update(data['env'], HOME=data['root'], USERPROFILE=data['root'])
 env['SLINT_SCALE_FACTOR'] = '1'
-suite=Path(data['root'])/'reviewed suite.cjs'
+suite=local(data['root'])/'reviewed suite.cjs'
 suite.write_text("""const test=require('node:test'),assert=require('node:assert/strict');
 test('run',t=>{
  const raw=require('node:fs').readFileSync(process.env.SUMMON_TEST_PRODUCT);
  assert.deepEqual(JSON.parse(raw),{locale:'en-GB',style:'currency',currency:'GBP'});
  t.diagnostic('summon-product '+require('node:crypto').createHash('sha256').update(raw).digest('hex'));
 });""",encoding='utf8')
-env.update(SUMMON_PI_SUITE=str(suite),SUMMON_PI_SUITE_SHA256=hashlib.sha256(suite.read_bytes()).hexdigest())
+suite_name=PureWindowsPath(data['root'])/suite.name if WIN else suite
+env.update(SUMMON_PI_SUITE=str(suite_name),SUMMON_PI_SUITE_SHA256=hashlib.sha256(suite.read_bytes()).hexdigest())
+if WIN:
+    env['HOME']=os.environ['HOME']
 env.pop('NODE_OPTIONS',None)
 if APP != ROOT:
     env.pop('CARGO_TARGET_DIR', None)
@@ -138,13 +153,32 @@ def alive(p):
 
 def launch():
     global wid,gui,core
-    run('node','scripts/desktop.cjs',cwd=APP,env=env)
-    wid=x('search','--sync','--onlyvisible','--name','^Summon$').splitlines()[-1]
+    cmd=[APP/'Summon','--live'] if APP!=ROOT else ['node','scripts/desktop.cjs']
+    if WIN:
+        cmd=[loader,APP/'Summon.exe','--live']
+    if WIN:
+        # The detached host owns private Win32 pipes. Only the outer Wine
+        # launcher inherits the test runner's Unix file descriptors.
+        sp.run(cmd,cwd=APP,env=env,timeout=30,stdout=sp.DEVNULL,check=True)
+    else:
+        run(*cmd,cwd=APP,env=env)
+    handles=x('search','--sync','--onlyvisible','--name','^Summon$').splitlines()
+    assert len(handles)==1,'multiple desktop instances'
+    wid=handles[0]
     x('windowfocus',wid)
     gui=psutil.Process(int(x('getwindowpid',wid)))
-    if core is None:
-        core=gui.parent()
-    assert gui.ppid()==core.pid and alive(core)
+    if WIN:
+        # Wine's children are reparented to init. Match only this extracted
+        # package's controller, and require exactly one, even after a reopen.
+        expected='Z:'+str(APP/'scripts/desktop.cjs').replace('/','\\')
+        owners=[p for p in psutil.process_iter() if p.name()=='node.exe' and alive(p)
+                and list(filter(bool,p.cmdline()[1:]))==[expected,'--serve']]
+        assert len(owners)==1 and (core is None or core.pid==owners[0].pid)
+        core=owners[0]
+    else:
+        if core is None:
+            core=gui.parent()
+        assert gui.ppid()==core.pid and alive(core)
     assert '1136x780' in x('getwindowgeometry',wid)
     time.sleep(.32)
 
@@ -321,4 +355,5 @@ finally:
     for p in [gui,core]:
         if alive(p):
             p.terminate()
-    operator.communicate('quit\n',timeout=5)
+            psutil.wait_procs([p],timeout=2)
+    operator.communicate('quit\n',timeout=15)

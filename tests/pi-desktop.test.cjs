@@ -6,8 +6,28 @@ const {fixture,until,settle}=require('./fixtures/pi-clients.cjs');
 const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-gui-'));
 const {runtime}=require('../src/pi/runtime.cjs');
 const {readConfig}=require('../src/pi/config.cjs');
-const {attach}=require('../src/pi/desktop.cjs');
+const {attach,instance}=require('../src/pi/desktop.cjs');
 test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+
+test('one desktop owner per ledger and project, lock released on close or abrupt process exit',()=>{
+  const config={project:'owner',demo:true};
+  const {address,release}=instance(config);
+  const probe=`
+    const lock=require('./src/pi/desktop.cjs').instance({project:'owner',demo:true});
+    process.stdout.write(JSON.stringify([lock.address,!!lock.release]));
+    // Exit without explicitly releasing the handle.
+  `;
+  const check=()=>JSON.parse(require('node:child_process').execFileSync(process.execPath,['-e',probe],
+    {cwd:path.join(__dirname,'..'),timeout:15000,encoding:'utf8'}));
+  try{
+    assert.deepEqual(check(),[address,false]);
+    const other=instance({...config,project:'another'});
+    assert.notEqual(other.address,address);
+    other.release();
+  }finally{release()}
+  assert.deepEqual(check(),[address,true]);
+  assert.deepEqual(check(),[address,true]);
+});
 
 function setup(t){
   const f=fixture();t.after(f.cleanup);

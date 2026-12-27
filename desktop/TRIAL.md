@@ -1,0 +1,63 @@
+# Summon 桌面试用
+
+本地原生界面。请在可信机器上完整解压，保留原目录结构。Windows 便携包内含 Node.js 24.22.3；Windows 轻量包和 Linux 包使用你在 PATH 中安装的 Node.js 24。Windows 推荐 10 或 11 x64 和简体中文字体。Linux 需要 X11、Fontconfig、FreeType 和中文字体，可通过 XWayland 运行。没有安装程序，不注册系统服务，不改全局登录。
+
+## 第一次打开
+
+1. Windows 双击 Summon.exe。Linux 从解压目录运行 ./Summon。两者默认进入独立的离线演示，使用用户目录下的 .summon/desktop-demo。演示只回显材料，不启动真实模型。
+2. 输入「@Lead 检查这份试用说明」，按 Ctrl + Enter。核对收件人、权限与原文，先拒绝一次，再试一次同意。点右边的工单可查原单，点结束可以释放岗位。验收需要另行配置经审核的本机测试。
+3. 「窗口」菜单可隐藏、打开迷你窗、退出 GUI 或确认停止核心。Ctrl + M 打开迷你窗，Ctrl + Q 仅退出界面。重新运行同一命令接回原核心，不补发旧单。没有系统托盘时也可这样找回窗口。退出 GUI 后不再显示通知。
+4. 「暂停」阻止新派发。「急停」、独立输入 STOP 或 Ctrl + Shift + S 还会请求中断受控的本机进程。结果未知时请核对原单，恢复不会重发。
+5. 文字输入支持换行。插话需要另一个空闲岗位和新确认，不改变已启动的 CLI。拖入文件或目录只在本机预览，选用一份小型 UTF-8 文本后需明确点名一个岗位并确认实际外发的全文。上限 8192 字节。隐藏路径、链接、疑似凭据、网址等可能被拒绝。检测不能替代人工检查。
+
+## 接入自己的项目
+
+只有明确使用 --live 才从当前启动环境读取正式项目。已有 Pi 配置时，在同一个终端设置 SUMMON_PI_CONFIG 的绝对路径和所需的授权环境变量，再运行 .\Summon.exe --live 或 ./Summon --live。相同账本和项目将复用原桌面核心；切换配置文件或改变启动环境前，请先从「窗口」停止旧核心。
+
+外部 CLI 仅从用户指明的项目外私有清单读取。先检查程序、固定参数、脚本、独立配置目录和费用设置。只读和无额外计费属于用户声明。不要把口令或令牌写入清单、任务或命令行。配置样例默认禁用。变更后重新 review 和 trust，再点「成员」旁的「刷新」。运行中、结果未知或待验收的岗位不可换绑。供参考的普通文本和 JSON 两种接入格式见 config/pi.clients.example.json。
+
+以下 Windows PowerShell 示例只接入一个离线字节计数器。在解压的 Summon 目录运行，使用一处新的、仅自己可访问的仓库外目录。先阅读 scripts/example-cli-bridge.cjs，再执行。便携包会从自身复制一份无凭据的 Node 可执行文件和许可证，以便模拟独立的外部程序。
+
+~~~powershell
+$base = Join-Path $HOME 'Summon offline trial'
+New-Item -ItemType Directory -Path $base -ErrorAction Stop
+New-Item -ItemType Directory -Path (Join-Path $base 'Green') -ErrorAction Stop
+if (Test-Path '.\runtime\node.exe') {
+    Copy-Item '.\runtime\node.exe','.\runtime\LICENSE.txt' $base
+    $node = Join-Path $base 'node.exe'
+} else { $node = (Get-Command node.exe).Source }
+$env:SUMMON_ROOM_HOME = Join-Path $base 'ledger'
+$env:SUMMON_PI_CONFIG = Join-Path $base 'project.json'
+$env:SUMMON_PI_CLIENTS = Join-Path $base 'clients.json'
+$env:SUMMON_PI_SUBSCRIPTION = 'no-overage'
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+[IO.File]::WriteAllText($env:SUMMON_PI_CONFIG, '{"project":"offline-check","routes":[]}', $utf8)
+$doc = Get-Content -Raw '.\config\pi.clients.example.json' | ConvertFrom-Json
+$doc.project = 'offline-check'
+$cli = $doc.clients[1]
+$doc.clients = @($cli)
+$cli.executable = $node
+$cli.script = Join-Path $base 'bridge.cjs'
+Copy-Item '.\scripts\example-cli-bridge.cjs' $cli.script
+$cli.home = Join-Path $base 'Green'
+$cli.enabled = $true
+$cli.readOnly = $true
+$cli.subscription = 'no-overage'
+[IO.File]::WriteAllText($env:SUMMON_PI_CLIENTS, ($doc | ConvertTo-Json -Depth 10), $utf8)
+& $node .\scripts\pi-clients.cjs review $env:SUMMON_PI_CLIENTS
+~~~
+
+核对清单、程序和实际脚本后，手工将下行占位符换成本机刚刚显示的 SHA256 值。
+
+~~~powershell
+& $node .\scripts\pi-clients.cjs trust $env:SUMMON_PI_CLIENTS 'REPLACE_WITH_REVIEWED_SHA256'
+.\Summon.exe --live
+~~~
+
+点击 Lead，绑定 Lab / green。输入「@Lead 数一下这行文字」确认一次，查看只包含字节数的回执，再结束工单。使用自己的 CLI 前请重新确认登录、只读能力、额度和费用限制。不要直接沿用示例声明。
+
+## 核验和卸载
+
+MANIFEST.sha256 列出包内各文件的摘要。整体下载摘要应与提供者在独立渠道给出的值一致。许可证见 LICENSE、licenses 和便携包中的 runtime/LICENSE.txt。试用包未签名。请勿将密钥或私人账本随包分发。
+
+要卸载，先确认没有在途任务或需要保存的回执，从「窗口」停止核心，再移除解压目录。账本与用户配置不在应用目录，保留它们即可重装后继续查看历史。手工试用建立的目录请单独处理，勿误删正式账本。
