@@ -577,3 +577,21 @@ test('member suggestions use the actual seat, quota and pause state without prob
   assert.deepEqual(f.c.board().jobs,[]);
   assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[0,0,0]);
 });
+
+test('a long receipt can be quoted using only the clipped chat excerpt, never the hidden tail',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.b);
+  await w.bind('review',f.a);
+  await w.agree('@Lead __long_quote__');
+  const original=await settle(f.c,1);
+  assert.match(original.output,/SYNTHETIC-HIDDEN-TAIL$/);
+  await w.act('refresh');
+  const shown=w.view().jobs[0].body;
+  assert.ok(shown.endsWith('…')&&!shown.includes('\uFFFD'));
+  const question=await w.preview('@Review 核对可见片段',{quote:{number:1,part:'body',shown}});
+  assert.ok(question.details.includes(JSON.stringify(shown)));
+  assert.doesNotMatch(question.details,/SYNTHETIC-HIDDEN-TAIL/);
+  await w.answer(question);
+  assert.equal((await settle(f.c,2)).state,'returned');
+  assert.deepEqual([f.a,f.b].map(x=>f.calls(x).length),[1,1]);
+});

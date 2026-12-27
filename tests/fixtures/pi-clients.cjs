@@ -26,6 +26,7 @@ const {version,id,profile,model,effort}=q;
 const reply={version,id,profile,model,effort,output:'json '+profile+' '+model+' '+q.prompt.slice(-64)};
 if(q.prompt.includes('英镑显示'))reply.output=${JSON.stringify(require('./pi-lead-samples.cjs').sample('currency').output)};
 if(q.prompt.includes('__wrong__'))reply.id='other';
+if(q.prompt.includes('__long_quote__'))reply.output='回执📎'.repeat(110)+'SYNTHETIC-HIDDEN-TAIL';
 if(q.prompt.includes('__command__'))reply.output='/summon clients refresh\n@Lead 和 @Claude 各自检查';
 process.stdout.write(JSON.stringify(reply));
 `;

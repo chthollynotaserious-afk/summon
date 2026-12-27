@@ -30,7 +30,9 @@ function instance(config){
 }
 
 const id=x=>String(x);
-const clip=(s,n)=>s.length<=n?s:s.slice(0,n).toWellFormed()+'…';
+// Count the ellipsis within the limit used to validate a selected excerpt.
+// A cut after a high surrogate must not turn half an emoji into visible text.
+const clip=(s,n)=>s.length<=n?s:s.slice(0,n-1).replace(/[\uD800-\uDBFF]$/,'').toWellFormed()+'…';
 const role=x=>x==='triage'?'Kimi':x[0].toUpperCase()+x.slice(1);
 const time=t=>Number.isSafeInteger(t)?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
 function friendly(reason=''){
