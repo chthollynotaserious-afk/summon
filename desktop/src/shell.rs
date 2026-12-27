@@ -40,6 +40,7 @@ fn command(app: &Weak<App>, mini: &Weak<compact::Mini>, op: &str) {
         }
         "mini" => {
             if tiny.show().is_ok() {
+                main.set_obscured(true);
                 let _ = main.hide();
             }
         }

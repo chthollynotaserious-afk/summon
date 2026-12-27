@@ -13,7 +13,7 @@ export component Tray inherits SystemTrayIcon {
         MenuItem { title: L.t("迷你窗", "Mini"); activated => { root.command("mini"); } }
         MenuItem { title: L.t("急停", "Stop"); activated => { root.command("stop"); } }
         MenuSeparator {}
-        MenuItem { title: L.t("退出 GUI，保留核心", "Quit desktop, keep core running"); activated => { root.command("exit"); } }
-        MenuItem { title: L.t("停止核心…", "Stop core…"); activated => { root.command("shutdown"); } }
+        MenuItem { title: L.t("退出桌面版，保留后台", "Quit desktop, keep tasks running"); activated => { root.command("exit"); } }
+        MenuItem { title: L.t("停止后台…", "Stop background work…"); activated => { root.command("shutdown"); } }
     }
 }

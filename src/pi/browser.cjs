@@ -51,7 +51,7 @@ async function listen(runtime){
         check(launch&&data.token===launch&&Date.now()<until);
         launch=null;
         const token=randomUUID();
-        sessions.set(token,{epoch:0,group:'default',until:Date.now()+8*3600000});
+        sessions.set(token,{epoch:0,group:'default',sent:new Set(),until:Date.now()+8*3600000});
         return send({token});
       }
       const session=sessions.get(req.headers.authorization);
@@ -67,7 +67,11 @@ async function listen(runtime){
       try{
         if(data.action==='sources')return send({sources:runtime.local.sources()});
         if(data.action==='lookup')return send(runtime.local.read(data.provider,data.kind,data.query));
-        if(data.action==='state')return send({...state(runtime),group:session.group,pending:session.pending?.id});
+        if(data.action==='state'){
+          const board=state(runtime);
+          const feed=require('./chat-view.cjs').feed(runtime,board,session);
+          return send({...board,feed,group:session.group,pending:session.pending?.id});
+        }
         if(data.action==='cancel'){cancel(session);return send({})}
         if(['create','switch'].includes(data.action)){
           const id=data.action==='create'?runtime.c.createGroup(data.name).id:data.group;

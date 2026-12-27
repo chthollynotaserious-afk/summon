@@ -55,6 +55,20 @@ pub fn en(key: &str) -> &str {
     label(key, true)
 }
 
+pub(crate) fn local_text(raw: &str, en: bool) -> String {
+    let (summary, excerpt) = raw.split_once("\n\n").unwrap_or((raw, ""));
+    let mut out = summary
+        .split('\n')
+        .map(|line| error(line, en))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !excerpt.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(excerpt);
+    }
+    out
+}
+
 pub fn fill(key: &str, args: &[&str]) -> String {
     let mut rest = en(key);
     let mut out = String::with_capacity(rest.len());

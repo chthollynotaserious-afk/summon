@@ -33,7 +33,7 @@ export component MessageMenu inherits Rectangle {
         HorizontalLayout {
             height: 24px;
             Label { text: "#" + root.item.key + "  ·  " + L.author(root.item.part,root.item.by); horizontal-stretch: 1; font-weight: 650; }
-            Small { text: root.allow-quote ? L.t("仅此气泡", "This message only") : L.t("仅可复制", "Copy only"); font-size: 12px; }
+            Small { text: root.allow-quote ? L.t("仅这条消息", "This message only") : L.t("仅可复制", "Copy only"); font-size: 12px; }
         }
         ScrollView {
             horizontal-scrollbar-policy: always-off;
@@ -61,7 +61,7 @@ export component MessageMenu inherits Rectangle {
                 }
             }
             Action {
-                primary: true; label: L.t("引用回复", "Quote"); active: root.allow-quote;
+                primary: true; label: L.t("引用消息", "Quote"); active: root.allow-quote;
                 clicked => { root.done(true); }
             }
         }

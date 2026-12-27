@@ -1,4 +1,4 @@
-# Summon 桌面候选包 v1.1.0-rc.7
+# Summon 桌面候选包 v1.1.0-rc.8
 
 [English](README.en.md) · Windows 包经 Wine 兼容层试跑，Windows 真机仍待验证。
 

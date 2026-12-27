@@ -3,9 +3,11 @@ const path=require('node:path'),fs=require('node:fs');
 const {check}=require('../store.cjs');
 const {parseStrictJson}=require('../strict-json.cjs');
 const {valid,targets}=require('./control.cjs');
+const {windowsReview}=require('./clients.cjs');
 const cloud=require('./cloud.cjs'),go=require('./go.cjs');
 function configure(raw,env=process.env){
   check(valid(raw?.project),'set project id');
+  let windows;
   const {project,budget=8,workspace=[project],timezone,demo=false}=raw;
   check(Number.isSafeInteger(budget)&&budget>0&&budget<=1000,'invalid budget');
   check(Array.isArray(workspace)&&workspace.includes(project)&&workspace.every(valid),'invalid workspace');
@@ -17,6 +19,7 @@ function configure(raw,env=process.env){
       check(!input.cli&&valid(input.id)&&targets.includes(input.target),'invalid route');
       const route={...input,noExtraCost:false,creditsOff:false,balanceOff:false};
       delete route.blocker;
+      delete route.windowsText; // Runtime capability, never supplied by a project.
       try{
         check(route.manual===undefined||route.manual===false||
           (route.manual===true&&route.target==='agy'&&route.location==='cloud'),'invalid_manual_mode');
@@ -34,6 +37,12 @@ function configure(raw,env=process.env){
           check(!route.remote&&env.SUMMON_PI_LOCAL_AGY===project&&route.model==='gemini-4-neon-'+route.effort&&
             ['low','medium','high'].includes(route.effort),'require_authorized_local_neon');
           route.localLead=true;
+        }else if(windowsReview(route)){
+          check(env.SUMMON_PI_WINDOWS,'requires_authorized_windows');
+          windows??=require('./windows-text.cjs').catalog(env,raw);
+          const entry=windows.get(route.id);
+          check(entry,'requires_authorized_windows');
+          Object.assign(route,{windowsText:true,pinnedOnly:true,cli:entry.cli});
         }else if(route.location==='cloud'){
           if(route.target==='agy'&&route.manual===true)cloud.agyHandoff(route);
           else cloud.validate(route);

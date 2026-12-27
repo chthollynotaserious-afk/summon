@@ -2,7 +2,8 @@
 const {randomUUID}=require('node:crypto');
 const {compatible,clarify}=require('./mentions.cjs');
 const approval=require('./approval.cjs');
-const {clientRoute}=require('./clients.cjs');
+const {clientRoute,windowsReview,windowsRoute}=require('./clients.cjs');
+const conversation=require('./conversation.cjs');
 const {parseStrictJson:parse}=require('../strict-json.cjs');
 const {check,hash}=require('../store.cjs');
 const usage=require('./usage.cjs'),memory=require('./memory.cjs');
@@ -151,7 +152,10 @@ function show(j,ui=false){
   if(j.reason==='go_continued'&&j.continuations)return ['#'+j.number+' · '+j.model,'第一次回复没有正文。OpenCode 自动续答 '+j.continuations.length+' 次，系统只接受首次回复。','这次已产生用量，未重新派发。原单 '+j.id,j.countDispute?'用量待核 · step '+(j.disputedSteps||[]).join(','):''].join('\n');
   if(j.position==='triage'&&j.state==='returned')return ['Kimi #'+j.number,deskSummary(j.output),j.model+' · '+j.effort].join('\n');
   const answer=j.output&&wish.render(j);
-  const records=[j.group?'群 '+j.group:'',j.position?'岗位 '+j.position+' · 路线 '+j.route+(j.closed?' · 已结束':''):'',j.target+' · '+j.state+' · '+j.id+' · '+j.task+'@'+j.version+' · '+j.step+'#'+j.attempt,
+  const records=[j.group?'群 '+j.group:'',
+    j.intake?'Kimi #'+j.intake+' → #'+j.number:'',
+    j.workCap?'Work ≤ '+j.workCap:'',
+    j.diagnostic?'diagnostic: '+j.diagnostic:'',j.position?'岗位 '+j.position+' · 路线 '+j.route+(j.closed?' · 已结束':''):'',j.target+' · '+j.state+' · '+j.id+' · '+j.task+'@'+j.version+' · '+j.step+'#'+j.attempt,
     '请求 '+j.model+' / '+j.effort+' · 实际 '+(j.provider?.model||'UNKNOWN')+(j.reportedModel?' · 人工报告 '+j.reportedModel:'')+' · '+j.location+
       ' · 原单 '+(j.remoteId||j.local?.room||'UNKNOWN')+' · '+(j.source||'UNKNOWN'),
     !j.lead&&(j.staged||j.reviewHistory)?(wish.acceptance(j)||'候选未验收'):'',
@@ -164,6 +168,16 @@ function show(j,ui=false){
   if(!ui||!answer)return records;
   const hint=j.state==='returned'&&!j.accepted&&!j.closed?'\n看完后可点「结束」释放岗位。结束不会标记为验收通过。':'';
   return answer+hint+'\n\n任务记录\n'+records;
+}
+function deskMessage(raw){
+  try{
+    const d=triageDecision(raw);
+    if(d.reply)return {body:d.reply};
+    // Route and control decisions live only in ticket details. They are
+    // not assistant utterances and do not imply anyone has started work.
+    if(['deny','clarify','chat'].includes(d.action))return {body:deskSummary(raw),generated:true};
+    return {hiddenChat:true,body:''};
+  }catch{return {body:deskSummary(raw),generated:true}}
 }
 function triagePrompt(text,history=[]) {
   check(typeof text === 'string' && text.trim().length > 0, 'triage: text must be a non-empty string');
@@ -272,6 +286,8 @@ async function once(r,line,confirm){
   const {c}=r;
   checkedPrompt(line);
   const tickets=[],hold=reason=>json({tickets,verdict:'HOLD',hold:reason});
+  const workCap=conversation.workCap(line);
+  if(conversation.wantsMemory(line))return hold(conversation.noMeasurement);
   // Freeze membership before showing the preview. Releasing a busy seat
   // during the turn must not put it on the list of authorized recipients.
   const snapshot=c.onceScope(),{generation,pins,foreground}=snapshot;
@@ -310,7 +326,7 @@ async function once(r,line,confirm){
   async function turn(position,prompt,options){
     const pin=pins[position],number=snapshot.lastNumber+tickets.length+1;
     const t=await r.submit({position,expectRoute:pin.route,expectGrant:pin.grant?.id,turn:true,
-      expectGeneration:generation,expectNumber:number,background,prompt:checkedPrompt(prompt),...options});
+      expectGeneration:generation,expectNumber:number,background,prompt:checkedPrompt(prompt),workCap,...options});
     tickets.push(t.number);
     const j=await waitReceipt(c,t,position==='triage'?300:2650);
     check(j.state==='returned'&&!j.stopRequested&&j.dispatched&&j.id===t.id&&j.number===number&&t.number===number&&
@@ -376,41 +392,69 @@ async function intake(r,line,confirm,{direct=false}={}){
   const {c}=r;
   checkedPrompt(line);
   const approve=async message=>Boolean(confirm&&await confirm(text(message))===true);
+  const local=value=>conversation.reply(r,value);
+  const goal=r.continuation?.goal??line;
+  const workCap=direct?undefined:conversation.workCap(goal);
+  const message=r.continuation?goal+'\n'+line:line;
   if(c.preferences().paused)return '项目暂停 · 用 /summon status 核对，/summon resume 恢复';
   if(!r.ui&&!await approve('仅交 Kimi 回复或判断是否需要转交 · 原文如下\n'+line))return '未授权 Kimi · 未派发';
   const history=r.dialog?.recent()||[];
-  while(history.length&&triagePrompt(line,history).length>10500)history.shift();
-  const ticket=await r.submit({position:'triage',phase:'plan',prompt:triagePrompt(line,history)+(direct?'\n用户只点名 Kimi。只用 chat 或 clarify 直接回复，不转发或执行。':'')});
+  while(history.length&&triagePrompt(message,history).length>10500)history.shift();
+  const ticket=await r.submit({position:'triage',phase:'plan',prompt:triagePrompt(message,history)+(direct?'\n用户只点名 Kimi。只用 chat 或 clarify 直接回复，不转发或执行。':'')});
   const received=await waitReceipt(c,ticket,300);
   const tag='Kimi #'+ticket.number+' · ';
   let action,number,limits,member,scope,reply;
   try{
     check(received.state==='returned');
     ({action,number,limits,member,scope,reply}=triageDecision(received.output));
-    if(reply){r.dialog?.record(line,reply);return reply;}
-  }catch{return tag+'没有收到有效回复 · 未转交，请核对原单。只讨论还是要交付？'}
-  if(direct)return '没有转交给其他成员。请直接点名需要的成员。';
+    if(reply){
+      if(!direct){r.dialog?.record(line,reply);r.remember?.(action,ticket.number)}
+      return r.timeline?r.timeline(reply):reply;
+    }
+  }catch{
+    if(r.ui)return r.timeline('没有收到有效回复，请检查原来的记录。');
+    return tag+'没有收到有效回复 · 未转交，请核对原单。只讨论还是要交付？';
+  }
+  if(direct)return local('没有转交给其他成员。请直接点名需要的成员。');
+  if(r.continuation&&(r.continuation.answer!=='start'||!['dispatch','lead'].includes(action)))
+    return local('请完整说明要做的事，再确认收件人。');
   const title=tag+action+' · '+(limits?json(limits)+' · ':'');
-  if(action==='grant')return title+await workGrant(r,member,scope,confirm,line);
-  if(action==='revoke')return title+await revokeWork(c,'work.'+member,confirm);
-  if(action==='deny')return title+'未派发';
-  if(action==='clarify')return title+'未派发 · 只讨论、查原单，还是要交付？';
+  if(action==='grant'||action==='revoke'){
+    const changed=action==='grant'?await workGrant(r,member,scope,confirm,line):await revokeWork(c,'work.'+member,confirm);
+    return r.ui?local(changed.startsWith('{')?'成员设置已更新。':changed):title+changed;
+  }
+  if(action==='deny'||action==='clarify')return r.ui?r.timeline(deskSummary(received.output)):
+    title+(action==='deny'?'未派发':'未派发 · 只讨论、查原单，还是要交付？');
   if(action==='read'||action==='status'){
+    if(r.ui&&action==='status')return conversation.progress(r,{number});
     if(!number)return title+status(r);
     const j=c.job('#'+number);
     check(j.position!=='triage','not a work ticket');
+    if(r.ui)return show(j,true);
     return title+(action==='read'?show(j):'#'+j.number+' '+j.state);
   }
   if(action==='pause'||action==='resume'){
-    if(!await approve(title+'确认改变项目暂停状态？'))return title+'保持原状态';
-    return title+json(c.pause(action==='pause'));
+    if(!await approve(r.ui?(action==='pause'?'暂停派发新任务？':'恢复派发新任务？'):title+'确认改变项目暂停状态？'))return r.ui?local('保持原状态'):title+'保持原状态';
+    const update=c.pause(action==='pause');
+    return r.ui?local(action==='pause'?'已暂停新任务。':'可以继续发送新任务了。'):title+json(update);
   }
   const position=action==='dispatch'?'work':'lead',chat=action==='chat';
+  if(!chat&&conversation.wantsMemory(goal)){
+    if(limits)return local(conversation.noMeasurement);
+    return conversation.measure(r,goal,confirm);
+  }
   const dest=c.positions().find(x=>x.name===position);
-  if(dest&&c.board().blockedTargets.includes(dest.target))return '未转交 · '+position+'（'+dest.target+'）额度停派，未转交。可点名其他可用成员。';
+  if(dest&&c.board().blockedTargets.includes(dest.target))return local('额度不足，任务没有发出。');
+  if(r.ui&&dest?.state!=='idle'){
+    if(!dest||!dest.number)return local(position==='work'?'Work 现在不可用，请检查成员设置。':'Lead 现在不可用，请检查成员设置。');
+    const existing=c.board().jobs.find(j=>j.number===dest.number&&j.group===r.group);
+    return local((position==='work'?'Work 正忙，这次没有发出。':'Lead 正忙，这次没有发出。')+
+      (existing?'\n#'+existing.number+' · '+(position==='work'?'Work':'Lead'):''));
+  }
   if(dest?.state!=='idle'||!r.ui&&!await approve(title+(chat?'仅讨论，禁止实施':'确认只读处理')+' · '+position+' · '+dest.route+'\n'+line))
     return title+'未转交 · '+position;
-  return title+json(await positionTurn(r,confirm,{position,limits,intake:ticket.id,phase:chat?'discuss':'execute',expectRoute:dest.route,prompt:line}));
+  const result=await positionTurn(r,confirm,{position,limits,workCap,intake:ticket.id,phase:chat?'discuss':'execute',expectRoute:dest.route,prompt:message});
+  return r.ui?r.timeline(json(result)):title+json(result);
 }
 
 // Terminal clients use the same rolled-back preview and one-use dispatch
@@ -428,7 +472,7 @@ function clientAddress(r,line,mode){
   const first=/^[@＠]([\w.-]+)(?=[\s:：]|$)/i.exec(line)?.[1].toLowerCase();
   const role=mode&&(mode==='work'?'work':'lead');
   if(!first&&!role)return;
-  const pins=r.c.positions(),routes=r.config.routes.filter(clientRoute);
+  const pins=r.c.positions(),routes=r.config.routes.filter(x=>clientRoute(x)||windowsReview(x));
   const found=pins.filter(p=>routes.some(x=>x.id===p.route)&&
     (first?[p.target,p.name,p.route].includes(first):p.name===role));
   if(!found.length&&!routes.some(x=>first===x.id||first===x.target))return;
@@ -456,13 +500,18 @@ function clientInfo(r,op,id){
 async function ask(r,line,confirm,mode,localCommand=false){
   const s=line.trim();
   if(/^(STOP|急停|\/summon\s+stop)$/i.test(s))return command(r,'stop',confirm);
+  if(!mode&&!localCommand){
+    const local=conversation.localQuery(r,s);
+    if(local!==undefined)return local;
+    if(!r.config?.triage&&!/[@＠]/.test(s)&&conversation.wantsMemory(s))return conversation.measure(r,line,confirm);
+  }
   if(!mode){
     const quick={急停:'stop',状态:'status',查看状态:'status',暂停:'pause',恢复:'resume',自动路由:'auto',用量:'usage'};
     if(Object.hasOwn(quick,s))return command(r,quick[s],confirm);
     const ctl=/^(锁定|接管|释放)\s+(codex|claude|agy|ds)(?:\s+(\d+))?$/i.exec(s);
     if(ctl)return command(r,({锁定:'lock',接管:'take',释放:'release'})[ctl[1]]+' '+ctl[2].toLowerCase()+(ctl[3]?' '+ctl[3]:''),confirm);
   }
-  if(r.clients?.enabled){
+  if(r.clients?.enabled||r.config?.routes?.some(windowsReview)){
     const selected=clientAddress(r,s,mode);
     if(selected===false)return clarify;
     if(selected)return json(await positionTurn(r,confirm,selected));
@@ -472,9 +521,9 @@ async function ask(r,line,confirm,mode,localCommand=false){
   if(!target&&/^[@＠](?:[^@＠]*[@＠]|[\w.-]+(?:和|与|跟|及|以及|或|[、,，&＆+＋]))/.test(s))return clarify;
   check(target||!/^[@＠/!]/.test(s),'unknown target or command');
   if(!target&&!mode&&!localCommand&&!r.config?.triage&&!/[@＠]/.test(s))
-    return '未开启 Kimi · 未派发。请用 @目标 原话、/chat、/work、/mixed 或 /summon ask 原话';
+    return conversation.reply(r,'未开启 Kimi · 未派发。请用 @目标 原话、/chat、/work、/mixed 或 /summon ask 原话');
   if(!compatible(s,{target,pins:r.c?.positions?.(),mixed:mode==='mixed'}))return clarify;
-  if(!target&&!mode&&!localCommand)return r.config?.triage?intake(r,line,confirm):clarify;
+  if(!target&&!mode&&!localCommand)return r.config?.triage?intake(r,line,confirm,{direct:conversation.greeting(s)}):clarify;
   const prompt=checkedPrompt(addressed?addressed[2]:line);
   if(mode==='work'&&r.config?.levels){
     const dest=r.c.positions().find(x=>x.name==='work');
@@ -513,19 +562,21 @@ async function command(r,args,confirm){
       if(a==='grant')return workGrant(r,name,route,confirm);
       if(a==='revoke'&&!route)return revokeWork(c,name,confirm);
       check((a==='set'&&valid(route)&&route!=='-')||(a==='drop'&&!route),'slot set <name> <route> | slot drop <name>');
-      const client=a==='set'&&config.routes.find(x=>clientRoute(x)&&x.id===route);
+      const client=a==='set'&&config.routes.find(x=>(clientRoute(x)||windowsRoute(x))&&x.id===route);
       if(client){
         const prior=c.positions().find(p=>p.name===name);
         check(!prior?.number,'client busy or awaiting acceptance');
-        check(c.board().choices[name.split('.')[0]]?.includes(route),'client unavailable for position');
-        r.clients.verify();
+        check((!windowsRoute(client)||name===client.cli.position)&&c.board().choices[name.split('.')[0]]?.includes(route),'client unavailable for position');
+        const verify=()=>windowsRoute(client)?require('./windows-text.cjs').verify(config.project,client):r.clients.verify();
+        verify();
         const generation=c.board().generation;
         const before=config.routes.find(x=>x.id===prior?.route);
         const old=before?.cli&&prior.state!=='unavailable'?before.cli.label+' / '+before.cli.profile+' · '+before.model+' / '+before.effort:prior?.route;
         await human('确认绑定空闲岗位 '+name+' · 不派发任务\n原绑定  '+(old||'无')+
-          '\n新绑定  '+[client.cli.label,'profile '+client.cli.profile,client.model,client.effort,'第 '+client.cli.tier+' 档'].join(' · ')+
+          '\n新绑定  '+[client.cli.label,'profile '+client.cli.profile,client.model,client.effort,
+            ...(windowsRoute(client)?[]:['第 '+client.cli.tier+' 档'])].join(' · ')+
           '\n'+route+' · '+client.cli.protocol+'\n额度未知 · 只读与订阅由用户声明');
-        r.clients.verify();
+        verify();
         check(generation===c.board().generation,'position changed');
       }
       return json(c.positions(name,a==='drop'?'-':route));
@@ -553,7 +604,12 @@ async function command(r,args,confirm){
     case 'floor':check(/^\d+(?:\.\d+)?$/.test(rest),'expected weekly remaining percent');return '周剩余停工线 '+c.weeklyFloor(Number(rest))+'%';
     case 'quota':{
       check(!config.demo,'demo');
-      const errors=await require('./autofresh.cjs').refresh(config.project,rest);
+      // The built-in collectors use the default account. A Windows review
+      // profile cannot prove that identity matches. Never use it to refill a gate.
+      const local=new Set(config.routes.filter(windowsReview).map(x=>x.target));
+      const names=rest==='all'?['agy','codex','go','claude']:[rest];
+      const errors=await require('./autofresh.cjs').refresh(config.project,local.size?names.filter(x=>!local.has(x)):rest);
+      for(const name of names)if(local.has(name))errors.push(name+' 暂不可用，保留上次限制');
       return [...errors.filter(Boolean),r.ui?quotaReport(c):status(r)].join('\n');
     }
     case 'usage':return usage.format(usageQuery(r,rest));
@@ -735,4 +791,4 @@ async function command(r,args,confirm){
     default:throw Error('unknown command · /summon help');
   }
 }
-module.exports={balanceLabel,intake,deskSummary,onceConfigured,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};
+module.exports={balanceLabel,intake,deskSummary,deskMessage,onceConfigured,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};

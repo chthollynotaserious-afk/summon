@@ -3,14 +3,15 @@ import { L, Ink, Action, Label, Small, Badge, Rule, Hit } from "kit.slint";
 component StatusButton inherits Hit {
     in property <string> label;
     in property <int> count;
+    in property <bool> tight;
     hint: label + " " + count;
     height: 35px;
-    width: caption.preferred-width + number.width + 30px;
+    width: caption.preferred-width + number.width + (root.tight ? 16px : 30px);
     background: self.hover ? Ink.hover : Ink.panel;
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: root.tight ? 6px : 10px;
+        padding-right: root.tight ? 6px : 10px;
+        spacing: root.tight ? 4px : 10px;
         caption := Label {
             text: root.label;
             color: root.count == 0 ? Ink.mute : Ink.text;
@@ -21,6 +22,8 @@ component StatusButton inherits Hit {
 }
 
 export component Header inherits Rectangle {
+    in property <bool> windows-frame;
+    out property <length> drag-end: running-button.x;
     in property <string> project;
     in property <bool> demo;
     in property <bool> readonly;
@@ -30,15 +33,16 @@ export component Header inherits Rectangle {
     in property <int> running;
     in property <int> pending;
     callback show(string);
-    private property <bool> compact: self.width < 960px;
+    private property <bool> compact: self.width < (root.windows-frame ? 1076px : 960px);
+    private property <bool> tight: root.windows-frame && self.width < 930px;
     height: 68px;
     background: Ink.paper;
     HorizontalLayout {
         padding-left: root.compact ? 16px : 24px;
-        padding-right: 20px;
+        padding-right: root.windows-frame ? 136px : 20px;
         padding-top: 16px;
         padding-bottom: 17px;
-        spacing: root.compact ? 6px : 9px;
+        spacing: root.tight ? 4px : root.compact ? 6px : 9px;
         if !root.compact: Rectangle {
             width: 25px;
             Path {
@@ -56,11 +60,13 @@ export component Header inherits Rectangle {
         if root.demo || root.readonly: Badge {
             label: root.demo ? (root.compact ? L.t("演示", "Demo") : L.t("离线演示", "Offline demo")) : L.t("只读", "Read-only");
         }
-        StatusButton {
-            label: root.compact ? L.t("在途", "Active") : L.t("运行中", "Running"); count: root.running; active: root.interactive;
+        running-button := StatusButton {
+            tight: root.tight;
+            label: L.t("运行中", "Running"); count: root.running; active: root.interactive;
             clicked => { root.show("active"); }
         }
         StatusButton {
+            tight: root.tight;
             label: L.t("待确认", "Pending"); count: root.pending; active: root.interactive;
             clicked => { root.show("review"); }
         }
@@ -69,20 +75,66 @@ export component Header inherits Rectangle {
             width: 1px;
             Rectangle { y: 7px; height: 21px; background: Ink.rule; }
         }
-        Action { label: root.compact ? L.t("迷你", "Mini") : L.t("迷你窗", "Mini"); active: root.interactive;
+        Action { label: root.compact ? L.t("迷你", "Mini") : L.t("迷你窗", "Mini"); active: root.interactive; small: root.tight; height: 35px;
             clicked => { root.show("mini"); } }
-        Action { label: L.t("设置", "Settings"); active: root.interactive;
+        Action { label: L.t("设置", "Settings"); active: root.interactive; small: root.tight; height: 35px;
             clicked => { root.show("settings"); } }
         Action {
+            small: root.tight; height: 35px;
             label: root.update-ready ? L.t("更多 •", "More •") : L.t("更多", "More"); primary: root.update-ready;
             active: root.interactive; clicked => { root.show("more"); }
         }
         Action {
             label: root.paused ? (root.compact ? L.t("恢复", "Resume") : L.t("恢复派单", "Resume")) : (root.compact ? L.t("暂停", "Pause") : L.t("暂停派单", "Pause"));
-            line: true; active: root.interactive; width: root.compact ? (L.english ? 78px : 54px) : 86px;
+            small: root.tight; height: 35px;
+            line: true; active: root.interactive; width: root.compact ? (L.english ? (root.tight ? 68px : 78px) : 54px) : 86px;
             clicked => { root.show("pause"); }
         }
         Action { label: L.t("■   急停", "■   Stop"); danger: true; width: 80px; clicked => { root.show("stop"); } }
+    }
+}
+
+// Native window actions on the main Windows surface. The maximize region
+// also supplies HTMAXBUTTON to Windows for snap layouts.
+export component CaptionButtons inherits HorizontalLayout {
+    in property <bool> zoomed;
+    callback minimize();
+    callback zoom();
+    callback dismiss();
+    width: 126px; height: 40px;
+    Hit {
+        width: 42px; border-radius: 0px;
+        background: self.hover ? Ink.hover : transparent;
+        hint: L.t("最小化", "Minimize");
+        clicked => { root.minimize(); }
+        Rectangle { x: 15px; y: 20px; width: 12px; height: 1px; background: Ink.text; }
+    }
+    Hit {
+        width: 42px; border-radius: 0px;
+        background: self.hover ? Ink.hover : transparent;
+        hint: root.zoomed ? L.t("还原窗口", "Restore window") : L.t("最大化", "Maximize");
+        clicked => { root.zoom(); }
+        if root.zoomed: Rectangle {
+            x: 18px; y: 14px; width: 10px; height: 10px;
+            border-color: Ink.text; border-width: 1px;
+        }
+        Rectangle {
+            x: 15px; y: root.zoomed ? 17px : 15px;
+            width: root.zoomed ? 10px : 11px; height: self.width;
+            border-color: Ink.text; border-width: 1px;
+            background: parent.hover ? Ink.hover : Ink.paper;
+        }
+    }
+    Hit {
+        width: 42px; border-radius: 0px;
+        background: self.hover ? #c23934 : transparent;
+        hint: L.t("隐藏窗口，后台继续运行", "Hide window and keep tasks running");
+        clicked => { root.dismiss(); }
+        Path {
+            x: 15px; y: 14px; width: 12px; height: 12px;
+            stroke: parent.hover ? #fff : Ink.text; stroke-width: 1.2px;
+            commands: "M 1 1 L 11 11 M 11 1 L 1 11";
+        }
     }
 }
 
@@ -103,7 +155,7 @@ export component MoreMenu inherits Rectangle {
     VerticalLayout {
         padding: 11px;
         spacing: 5px;
-        Action { label: root.dark ? L.t("切换到浅色", "Switch to light") : L.t("切换到深色", "Switch to dark"); clicked => { root.show("theme"); } }
+        Action { label: root.dark ? L.t("切到浅色", "Switch to light") : L.t("切到深色", "Switch to dark"); clicked => { root.show("theme"); } }
         Action { label: L.t("刷新状态", "Refresh"); clicked => { root.show("refresh"); } }
         Action { label: root.update-ready ? L.t("更新已就绪", "Update ready") : L.t("桌面更新", "Desktop updates"); primary: root.update-ready;
             clicked => { root.show("update"); } }

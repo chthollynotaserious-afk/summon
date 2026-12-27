@@ -11,21 +11,56 @@ use std::{
 // installation with neither family the software renderer can panic before
 // the first frame, even if a suitable CJK font is installed.
 #[cfg(windows)]
-pub fn ensure_default_font() {
+fn fonts_dir() -> Option<PathBuf> {
     use std::path::{Component, Prefix};
-    if env::var_os("SLINT_DEFAULT_FONT").is_some() {
-        return;
-    }
-    let Some(root) = env::var_os("SystemRoot").map(PathBuf::from) else {
-        return;
-    };
+    let root = env::var_os("SystemRoot").map(PathBuf::from)?;
     // Only inspect known files in the local Windows fonts directory.
     if !root.is_absolute()
         || !matches!(root.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
     {
+        return None;
+    }
+    Some(root.join("Fonts"))
+}
+
+#[cfg(windows)]
+pub fn set_ui_fonts(app: &super::App) {
+    let Some(dir) = fonts_dir() else { return };
+    // Slint takes ONE named family and then uses Fontique's system fallbacks.
+    // Preserve explicit Slint overrides and the stripped-system fallback.
+    if env::var_os("SLINT_DEFAULT_FONT").is_none() && env::var_os("SLINT_FONT_PATH").is_none() {
+        if dir.join("segoeui.ttf").is_file() {
+            app.set_latin_font("Segoe UI".into());
+        }
+        if dir.join("msyh.ttc").is_file() || dir.join("msyh.ttf").is_file() {
+            app.set_chinese_font("Microsoft YaHei UI".into());
+        }
+    } else if env::var_os("SLINT_DEFAULT_FONT").map(PathBuf::from)
+        == Some(dir.join("NotoSansCJK-Regular.ttc"))
+    {
+        app.set_chinese_font("Noto Sans CJK SC".into());
+    }
+    for (file, family) in [
+        ("consola.ttf", "Consolas"),
+        ("CascadiaMono.ttf", "Cascadia Mono"),
+        ("lucon.ttf", "Lucida Console"),
+        ("DejaVuSansMono.ttf", "DejaVu Sans Mono"),
+        ("NotoSansCJK-Regular.ttc", "Noto Sans Mono CJK SC"),
+        ("cour.ttf", "Courier New"),
+    ] {
+        if dir.join(file).is_file() {
+            app.set_mono_font(family.into());
+            break;
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn ensure_default_font() {
+    if env::var_os("SLINT_DEFAULT_FONT").is_some() {
         return;
     }
-    let dir = root.join("Fonts");
+    let Some(dir) = fonts_dir() else { return };
     if dir.join("arial.ttf").is_file() && dir.join("segoeui.ttf").is_file() {
         return;
     }

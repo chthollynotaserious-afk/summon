@@ -3,10 +3,12 @@ const {randomUUID}=require('node:crypto');
 const {tx,hash,check}=require('../store.cjs');
 const work=require('../work.cjs');
 const wish=require('../wish.cjs');
+const {workCap,wantsMemory}=require('./conversation.cjs');
+const receipts=require('./receipts.cjs');
 const memory=require('./memory.cjs');
 const quota=require('./quota.cjs');
 const {artifact,currentSuite,verify}=require('./artifact.cjs');
-const {choose,describe}=require('./routing.cjs');
+const {choose,describe,balance}=require('./routing.cjs');
 const key=(type,...parts)=>'pi:'+type+':'+hash(JSON.stringify(parts));
 const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9][\w.-]{0,127}$/.test(x);
 function checkLimits(limits,permitted=targets){
@@ -15,7 +17,8 @@ function checkLimits(limits,permitted=targets){
       v.every(t=>permitted.includes(t))&&new Set(v).size===v.length:
       ['independent','noBuild','existingOnly','mixed'].includes(k)&&v===true),'invalid constraints');
 }
-const {builtins:targets,targetIds,clientRoute,sessionRoute}=require('./clients.cjs');
+const {builtins:targets,targetIds,clientRoute,windowsReview,windowsRoute,sessionRoute}=require('./clients.cjs');
+const sealed=r=>clientRoute(r)||windowsRoute(r);
 const notSent=j=>j.state==='blocked'&&!Object.values(j.tokens||{}).some(n=>n>0)&&
   (!j.dispatched||j.reason==='verified_not_sent'&&valid(j.evidence)&&!j.remoteId||
     j.reason==='not_started'&&Boolean(j.local));
@@ -25,18 +28,18 @@ const jobKey=id=>key('job',id);
 const productChecks=(t,j)=>[...new Set(['run',...t.required,...(j.independent?['independent']:[])])];
 const leaseKey=target=>key('owner',target);
 const owner=(get,t)=>get(leaseKey(t))||{epoch:0,manual:false};
-const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(clientRoute(r)?[r.cli.seal]:[])]));
+const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(sealed(r)?[r.cli.seal]:[])]));
 // Read-only lookup may follow a renamed endpoint, never a changed
 // destination or model. Dispatch and retry continue to use the exact pin.
 const lookupKey=r=>routeKey({...r,id:'',remote:r.remote&&
   Object.fromEntries(Object.keys(r.remote).sort().map(k=>[k,r.remote[k]]))});
 const native=r=>Boolean(r.remote?.session||r.remote?.conversation);
-const sessionKey=r=>clientRoute(r)?r.cli.identity:hash(JSON.stringify([r.target,r.remote?.session||r.remote?.conversation||
+const sessionKey=r=>sealed(r)?r.cli.identity:hash(JSON.stringify([r.target,r.remote?.session||r.remote?.conversation||
   (r.remote?.environment?[r.remote.environment,r.remote.branch]:r.id)]));
 const rows=db=>db.prepare("SELECT v FROM records WHERE k GLOB 'pi:slot:*' ORDER BY rowid DESC")
   .all().map(x=>JSON.parse(x.v));
 const short=j=>({group:j.group,id:j.id,number:j.number,demo:j.demo,read:j.read,project:j.project,task:j.task,version:j.version,step:j.step,attempt:j.attempt,
-  ...(j.position?{position:j.position,closed:j.closed}:{}),route:j.route,target:j.target,location:j.location,pool:j.pool,at:j.finished??j.started??j.at,
+  ...(j.position?{position:j.position,closed:j.closed}:{}),workCap:j.workCap,route:j.route,target:j.target,location:j.location,pool:j.pool,at:j.finished??j.started??j.at,
   sessionKey:j.sessionKey,bindingVersion:j.bindingVersion,background:j.background,state:j.state,phase:j.phase,reason:j.reason,meterGap:j.meterGap});
 function digestText(text,materials){
   return materials?.length?hash(JSON.stringify([text,materials])):hash(text);
@@ -90,7 +93,14 @@ function controller(config){
   function job(get,id){
     if(/^#?[1-9][0-9]{0,11}$/.test(id))id=get(key('number',project,demo,Number(String(id).replace('#',''))));
     const j=get(jobKey(id));
-    check(j?.project===project&&j.demo===demo,'unknown job');return j;
+    check(j?.project===project&&j.demo===demo,'unknown job');
+    // Legacy text-only replies may contain an unexecuted tool invocation.
+    // Project them safely on read as well, without rewriting user archives.
+    if(j.state==='returned'&&receipts.toolFrame(j.output)){
+      delete j.output;delete j.digest;delete j.diff;delete j.verification;
+      Object.assign(j,{state:'failed',reason:'tool_request_unexecuted'});
+    }
+    return j;
   }
   const mine=hash(project);
   // RC1/RC2 used a single anonymous project hash. Keep that key readable
@@ -217,7 +227,7 @@ function controller(config){
   // pin hashes, leases, original tickets and per-project generation on reload.
   const catalogKey=key('client-revision',project);
   function clientBusy(get,slots,route,except){
-    return clientRoute(route)&&(owner(get,route.target).manual||slots.some(s=>s.location==='cli'&&s.sessionKey===sessionKey(route)&&
+    return sealed(route)&&(owner(get,route.target).manual||slots.some(s=>s.location===route.location&&s.sessionKey===sessionKey(route)&&
       (active(s)||!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
         (s.project!==project||!get(root(s.task))?.accepted))));
   }
@@ -261,7 +271,7 @@ function controller(config){
       for(const name of ['triage','lead','review','work','work.guest']){
         choices[name]=routes.filter(r=>{
           try{
-            resolvePosition(get,name,{route:r.id,grant:name==='work.guest'});
+            resolvePosition(get,name==='review'&&windowsRoute(r)?r.cli.position:name,{route:r.id,grant:name==='work.guest'});
             return available.some(x=>x.id===r.id&&x.state==='idle')&&!clientBusy(get,all,r);
           }catch{return false}
         }).map(r=>r.id);
@@ -304,6 +314,11 @@ function controller(config){
     check(r&&r.online===true&&r.authorized===true&&!r.disabled&&!r.manual&&allowed(get,r)&&
       (!pin.hash||pin.hash===routeKey(r)),'position unavailable or binding changed');
     check(!r.globalSwitch,'global switching unsupported');
+    if(windowsRoute(r)){
+      check(kind==='review'&&name===r.cli.position&&!pin.grant&&r.readOnlyVerified&&r.noExtraCost,
+        'Windows client requires approved review position');
+      return r;
+    }
     if(clientRoute(r)){
       check(!config.clientError&&r.readOnlyVerified&&r.noExtraCost&&r.cli.roles.includes(kind)&&
         (kind!=='work'||r.cli.tier===1&&name==='work')&&!pin.grant,'client capability not approved');
@@ -328,6 +343,19 @@ function controller(config){
   }
   function validGrant(g,task){
     return !g.revoked&&(!g.until||Date.now()<g.until)&&(!g.task||g.task===task);
+  }
+  // Each explicit ceiling follows the task (including joins and revisions).
+  // Combine it with every still active ceiling in this project. Unknown
+  // dispatches still count. A ceiling can only deny work, never open a seat.
+  function roomForWork(rows,role,limit,except){
+    if(role!=='work')return true;
+    let n=1,max=limit??Infinity;
+    for(const slot of rows){
+      if(slot.id===except||slot.project!==project||slot.demo!==demo||!active(slot))continue;
+      if(slot.workCap!==undefined)max=Math.min(max,slot.workCap);
+      if(slot.position?.split('.')[0]==='work')n++;
+    }
+    return n<=max;
   }
   function permittedWork(get,j){
     // A once handoff cannot race another reservation or an intervening
@@ -368,6 +396,7 @@ function controller(config){
         const next=route==='-'?null:resolvePosition(get,name,{route,grant});
         if(next){
           if(clientRoute(next))check(config.clientRevision===get(catalogKey)&&!clientBusy(get,all,next),'client busy or catalog changed');
+          if(windowsRoute(next))check(!clientBusy(get,all,next),'client busy or awaiting acceptance');
           check(describe(effective(get,true),[]).find(x=>x.id===route)?.state==='idle','invalid or restricted route');
         }
         if(next?old?.hash!==routeKey(next):old){
@@ -465,6 +494,17 @@ function controller(config){
       check(!memory.conflicted(get,project),'resolve memory conflict');
       const t=get(root(task))||{version:1,accounting:2,used:0,budget,required,attempts:[],demo,pins:routes.map(routeKey),allow:q.allow??routes.map(r=>r.id)};
       if(!t.attempts.length&&auth)t.group=auth.group;
+      // Inspect only a root user goal, never generated instructions, file
+      // bodies, citations or a provider-suggested Work delegation.
+      const userGoal=role!=='triage'&&!q.acceptance&&!q.parent&&!discussion&&phase!=='review'&&!q.privateContext?
+        prompt.split('\n仅本次引用，')[0]:'';
+      const requested=q.workCap??workCap(userGoal);
+      if(requested!==undefined){
+        check(Number.isSafeInteger(requested)&&requested>0&&requested<=100,'invalid Work limit');
+        if(!t.attempts.length)t.workCap=requested;
+        check(t.workCap===requested,'Work limit changed');
+      }
+      check(roomForWork(slots,role,t.workCap),'work_capacity_reached');
       if(auth)check((t.group||'default')===auth.group,'wrong group');
       check(!t.closed&&!t.accepted&&t.demo===demo,'task closed or different environment');
       check(!required.length||JSON.stringify(t.required)===JSON.stringify(required),'checks changed');
@@ -563,18 +603,19 @@ function controller(config){
       if(role)t.positioned=true;
       const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
       check(!belowFloor(get,target),'weekly quota below stop line: '+target);
-      if(location==='cli'){
-        check(clientRoute(selected)&&!q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&
-          (auth||rollback)&&config.clientRevision===get(catalogKey),'client needs fresh position confirmation');
+      const winReview=windowsRoute(selected);
+      if(location==='cli'||winReview){
+        check((winReview||clientRoute(selected)&&config.clientRevision===get(catalogKey))&&
+          !q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&(auth||rollback),'client needs fresh position confirmation');
       }
-      check(location==='cloud'||location==='cli'||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
+      check(location==='cloud'||location==='cli'||winReview||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
         'explicit local dependency required');
       const aliases=q.materials??[];
       check(Array.isArray(aliases)&&aliases.length<=4&&aliases.every(valid)&&new Set(aliases).size===aliases.length&&
         (aliases.length?location==='linux'&&q.reason==='file':q.reason!=='file'),'explicit file scope required');
       const allow=selected?[selected.id]:q.allow??t.allow;
       check(Array.isArray(allow)&&allow.every(x=>t.allow.includes(x)),'outside task scope');
-      const request={target,location,...(location==='cli'?{pinned:true}:{}),reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
+      const request={target,location,...(location==='cli'||winReview?{pinned:true}:{}),reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
         general:role?target==='ds':q.general===true,...(role==='triage'?{triage:true}:{}),acceptance:target==='kimi'&&q.acceptance===true&&phase==='review'};
       if(target==='kimi'&&role!=='triage'){
         const a=job(get,q.candidate);
@@ -647,14 +688,17 @@ function controller(config){
           model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
           ...(route.cli?{profile:route.cli.profile,client:route.cli.label}:{}),
           scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
-            memory.version(get,project),q.task,step,limits,grantId,fp,t.used]))};
+            memory.version(get,project),q.task,step,limits,t.workCap,grantId,fp,t.used]))};
         if(rollback){rollback.plan=plan;throw rollback}
         check(q.turn||auth.plan===hash(JSON.stringify(plan)),'confirmation changed');
         const used=key('approval',project,demo,auth.nonce);
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={...privacy,group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+      const j={...privacy,group:t.group,project,task,number,demo,
+        ...(t.workCap!==undefined?{workCap:t.workCap}:{}),
+        ...(userGoal&&wantsMemory(userGoal)?{needsMeasurement:true}:{}),
+        ...(q.intake?{intake:job(get,q.intake).number}:{}),...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
@@ -686,6 +730,7 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(j.state!=='reserved'||!owns(get,j))return false;
+      if(!roomForWork(rows(db),j.position?.split('.')[0],j.workCap,j.id)){block(get,put,j,'work_capacity_reached');return false}
       if(belowFloor(get,j.target)||!demo&&quota.exhausted(get,j.target)||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
       j.state='running';save(put,j);return true;
     });
@@ -696,7 +741,9 @@ function controller(config){
       const j=job(get,id);
       if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
       if(belowFloor(get,j.target)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
-      const selected=describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id),routes)).find(s=>s.id===j.route);
+      const slots=rows(db);
+      if(!roomForWork(slots,j.position?.split('.')[0],j.workCap,j.id))return false;
+      const selected=describe(effective(get),loadUsage(get,slots.filter(s=>s.id!==id),routes)).find(s=>s.id===j.route);
       if(selected?.state!=='idle'||routeKey(routes.find(r=>r.id===j.route))!==j.routeHash)return false;
       if(j.manual){
         const r=routes.find(x=>x.id===j.route);
@@ -749,6 +796,10 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       check(owns(get,j),'native session binding changed');
+      // A text-only worker cannot prove machine telemetry or execute a
+      // tool by printing it. Never persist proposed commands, even on replay.
+      r=receipts.guard(r,j.needsMeasurement);
+      if(r.diagnostic&&active(j)&&['dsml','tool_markup','tool_json','text_only'].includes(r.diagnostic))j.diagnostic=r.diagnostic;
       // A recipient can echo the full quoted fragment. Withhold bodies even
       // for late receipts, before any job, replay or acceptance persistence.
       if(j.privateContext&&r.state==='returned'){
@@ -921,6 +972,9 @@ function controller(config){
         const l=owner(get,t);return [t,{epoch:l.epoch,manual:l.manual,mine:l.manual&&l.project===project}];
       }));
       const states=describe(effective(get,readOnly),loadUsage(get,all,routes)).map((r,i)=>{
+        // Keep historical limits active in effective(), but a previous
+        // account's remaining balance is not a verified profile reading.
+        if(windowsReview(routes[i]))r.quota=balance([],[],Date.now()).quota;
         if(native(routes[i])){
           const b=binding(get,sessionKey(routes[i]));
           if(b.own||b.valid&&b.moving&&[b.meta.sender,b.meta.recipient].includes(mine)){
@@ -931,6 +985,7 @@ function controller(config){
         return r;
       });
       function observed(target){
+        if(routes.some(r=>windowsReview(r)&&r.target===target))return null;
         const v=quota.current(get,project,Date.now(),target);
         // A short-window refresh cannot lift an earlier weekly stop or
         // supply the absent weekly percentage, timestamp or reset.

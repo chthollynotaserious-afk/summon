@@ -13,6 +13,7 @@ pub enum List {
     Group,
     Member,
     Ticket,
+    Chat,
     Route,
     Catalog,
     Session(bool),
@@ -40,7 +41,25 @@ fn member_body(raw: &str) -> String {
 }
 
 fn localized(item: &Item, kind: List, english: bool) -> Row {
+    if matches!(kind, List::Chat) {
+        // Decorate just the visible feed. No formatting of the ledger,
+        // previews, selected bytes, commands, or hidden handoff body.
+        let mut result = localized(item, List::Ticket, english);
+        if !item.hidden_chat {
+            result.parts = super::typography::code_parts(if result.display_body.is_empty() {
+                &result.body
+            } else {
+                &result.display_body
+            });
+        }
+        return result;
+    }
     let mut r = row(item);
+    if matches!(kind, List::Ticket) && (item.local || item.generated) {
+        r.tag = labels::label(&item.tag, english).into();
+        r.display_body = labels::local_text(&item.body, english).into();
+        return r;
+    }
     if !english || matches!(kind, List::Raw | List::Memory(false)) {
         return r;
     }

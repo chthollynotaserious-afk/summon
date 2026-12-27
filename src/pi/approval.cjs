@@ -6,7 +6,7 @@ const scope=(group,generation)=>({nonce:randomUUID(),group,generation,expires:Da
 // The text, variant, profile, role, group, version and authority epochs used
 // in the preview are checked again by the actual reservation transaction.
 function prepare(runtime,q,prior,auth){
-  if(runtime.clients?.bound(q.position))runtime.clients.verify();
+  if(runtime.clients?.bound(q.position))runtime.clients.verify(q.position);
   const plan=runtime.c.preview({...q,viaPi:true,uiApproval:auth},prior);
   auth.plan=hash(JSON.stringify(plan));
   const description=[plan.position,plan.route,plan.target,plan.client,plan.profile&&'profile '+plan.profile,

@@ -27,11 +27,11 @@ export component Guide inherits Rectangle {
             spacing: 10px;
             Badge { label: root.step + " / 6"; strong: true; }
             Label {
-                text: root.step == 1 ? L.t("先在群里点名", "Mention a role") :
-                    root.step == 2 ? L.t("谁来做这件事？", "Who handles what?") :
-                    root.step == 3 ? L.t("核对后再派单", "Review before sending") :
-                    root.step == 4 ? L.t("找到工单和回执", "Track tasks and replies") :
-                    root.step == 5 ? L.t("想补充，或需要停下来？", "Add input or stop") : L.t("接入自己的 CLI", "Connect your CLI");
+                text: root.step == 1 ? L.t("先点名一位成员", "Mention someone") :
+                    root.step == 2 ? L.t("谁能帮你？", "Who does what?") :
+                    root.step == 3 ? L.t("发送前核对内容", "Check before sending") :
+                    root.step == 4 ? L.t("看进度和回复", "Track tasks and replies") :
+                    root.step == 5 ? L.t("插话或急停", "Add a note or stop") : L.t("添加自己的 CLI", "Connect your CLI");
                 font-size: 16px; font-weight: 650;
                 horizontal-stretch: 1;
             }
@@ -44,18 +44,18 @@ export component Guide inherits Rectangle {
         }
         Text {
             text: root.step == 1 ?
-                (root.demo ? L.t("在下方输入 @Lead 和任务。试着合计三笔预算，离线模拟不消耗订阅。", "Type @Lead and a task below. Try adding three expenses. The offline demo uses no subscription quota.") :
-                 L.t("在下方输入 @ 和岗位名，再写清任务。要无消耗地试一单，请双击应用进入独立的离线演示。", "Type @, choose a role and describe the task. Launch the app directly to try the separate offline demo without using quota.")) :
+                (root.demo ? L.t("输入 @Lead 和你的问题，或试试下方的预算示例。离线模拟不花额度。", "Type @Lead and a request or try the budget example below. The offline demo uses no quota.") :
+                 L.t("输入 @ 选成员，再写下你的要求。想先免费试试？直接打开应用即可进入离线演示。", "Type @, pick someone and describe the task. Open the app directly for an offline demo that uses no quota.")) :
                 root.step == 2 ?
-                ((root.desk ? L.t("问诊先澄清需求，确认后会用真实额度。", "Triage clarifies your request and uses quota after approval. ") : L.t("问诊用于澄清需求，当前未开启。", "Triage is off. It helps clarify requests. ")) +
-                 L.t("Lead 统筹，Work 执行具体步骤。点右侧成员查看绑定。", "Lead coordinates and Work handles tasks. Select a role on the right to see its CLI.")) :
+                ((root.desk ? L.t("问诊时 Kimi 帮你理清需求，会用额度。", "Kimi can clarify requests using your quota. ") : L.t("Kimi 问诊能帮你理清需求，目前已关闭。", "Kimi can clarify requests but is off now. ")) +
+                 L.t("Lead 做计划，Work 动手做。点右侧成员看设置。", "Lead plans. Work does the task. Select a member for settings.")) :
                 root.step == 3 ?
-                L.t("点「发送」或按 Ctrl + Enter，先核对岗位、模型和原文。可以拒绝，点「同意本次」才会派出。", "Click Send or press Ctrl + Enter. Check the role, model and message. Choose Decline or Approve once.") :
+                L.t("点「发送」或按 Ctrl + Enter。弹窗时核对收件人、模型和原文，再选「同意本次」或「拒绝」。", "Click Send or press Ctrl + Enter. If asked, check the recipient, model and message. Approve once or decline.") :
                 root.step == 4 ?
-                L.t("点顶栏「运行中」看进度，「待确认」看回执。核对后点「结束」释放岗位，验收需另做检查。", "Track progress at the top. Find replies under Pending. Close a ticket to free a role. Acceptance needs separate checks.") :
+                L.t("点「运行中」看进度，「待确认」看回复。结束后，成员能接新任务。验收要另做检查。", "Open Running for progress or Pending for replies. End a task to free the member. Check the result before accepting.") :
                 root.step == 5 ?
-                L.t("「插话」可另请空闲岗位帮忙。已绑定原轮时先核对回合。右上「急停」会停派并请求中断。", "Follow-up can ask an idle role or target a linked turn. Check the turn first. Stop pauses dispatch and requests interruption.") :
-                L.t("点顶栏「设置」接入本机项目和 CLI，再点空闲成员选账号和档位。先核实权限、订阅与额度。", "Open Settings to add a project and CLI. Choose an idle role, account and effort. Check permissions, billing and quota first.");
+                L.t("用「插话」补充要求或请空闲成员帮忙。「急停」暂停新任务，并尝试中断正在做的事。", "Use Follow-up to add a note or ask an idle member. Stop pauses new tasks and tries to interrupt active ones.") :
+                L.t("在「设置」中添加项目和 CLI（命令行工具）。点空闲成员选账号和档位。先核对权限、订阅和额度。", "Open Settings to add your project and command-line tool. Choose an idle member and check permissions, billing and quota.");
             color: Ink.text;
             font-size: 14px;
             wrap: word-wrap;
@@ -66,7 +66,7 @@ export component Guide inherits Rectangle {
             spacing: 6px;
             Small {
                 horizontal-stretch: 1;
-                text: root.step == 1 ? L.t("↓  群聊输入框", "↓  Message") :
+                text: root.step == 1 ? L.t("↓  在这里输入", "↓  Type here") :
                     root.step == 2 ? L.t("成员  →", "Team  →") :
                     root.step == 3 ? L.t("发送  ↓", "Send  ↓") :
                     root.step == 4 ? L.t("任务  →", "Tasks  →") :
@@ -74,12 +74,12 @@ export component Guide inherits Rectangle {
             }
             if root.step > 1: Action { label: L.t("上一步", "Back"); small: true; line: true; clicked => { root.navigate(root.step - 1); } }
             if root.demo && (root.step == 1 || (root.step == 3 && root.sample-available)): Action {
-                label: root.sample-entered ? L.t("示例已填入", "Example added") : L.t("填入离线示例", "Try offline example");
+                label: root.sample-entered ? L.t("示例已填入", "Example added") : L.t("填入离线示例", "Insert example");
                 active: root.sample-available;
                 primary: true; small: true;
                 clicked => { root.example(); }
             }
-            if root.step == 6: Action { small: true; primary: true; label: L.t("接入设置", "Settings"); clicked => { root.setup(); } }
+            if root.step == 6: Action { small: true; primary: true; label: L.t("打开设置", "Open settings"); clicked => { root.setup(); } }
             Action {
                 small: true;
                 label: root.step == 6 ? L.t("完成", "Done") : L.t("下一步", "Next");

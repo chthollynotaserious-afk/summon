@@ -23,9 +23,13 @@ const phases=new Set(['exhausted','idle','busy','running','unavailable','reserve
   'returned','failed','blocked','unknown','cancelled','revoked','active','bound','approved','disabled',
   'client_busy','client_catalog_changed','client_not_verified','read_only_unknown','subscription_unknown']);
 const phase=value=>value==='expired'?t('grantExpired'):phases.has(value)?t(value):value;
-const avatar=target=>{
+const avatar=(target,chat=false)=>{
   const av=el('span','','av'),icon=({codex:'codex',claude:'claude',ds:'deepseek',kimi:'kimi',agy:'gemini'})[target];
-  if(icon){
+  if(chat&&typeof icon==='string'){
+    // Fixed, bundled assets only. The chat itself remains text-only.
+    av.style.backgroundImage='url("/logos/'+icon+'.svg")';
+    av.style.backgroundRepeat='no-repeat';av.style.backgroundPosition='center';av.style.backgroundSize='64%';
+  }else if(typeof icon==='string'){
     const img=el('img','','logo');img.alt='';img.src='/logos/'+icon+'.svg';av.append(img);
   }else{av.classList.add('generic');av.textContent=target?.slice(0,2).toUpperCase()||'·'}
   return av;
@@ -42,25 +46,83 @@ async function api(data,path='/api'){
 // Keep only the original text or a local formatting closure, never a
 // translation as the source for another translation or for dispatch.
 const logText=new WeakMap();
+// Styling only. Keep the fences, whitespace and every other character,
+// including HTML-looking code, as literal text even after locale changes.
+function messageText(parent,value){
+  parent.replaceChildren();
+  let start=0,fence=-1;
+  for(const line of value.matchAll(/^\x60{3}[^\n]*/gm)){
+    if(fence<0)fence=line.index;
+    else if(/^\x60{3}\s*$/.test(line[0])){
+      const end=line.index+line[0].length;
+      parent.append(value.slice(start,fence),el('code',value.slice(fence,end)));
+      start=end;fence=-1;
+    }
+  }
+  parent.append(value.slice(start));
+}
 function paintLog(bubble){
   const source=logText.get(bubble);
   if(!source)return;
   const value=source(),open=bubble.firstElementChild?.open;
   if(value.length>280||value.split('\n').length>6){
     const more=el('details');more.open=!!open;
-    more.append(el('summary',t('fullLog')),el('div',value));bubble.replaceChildren(more);
-  }else bubble.textContent=value;
+    const body=el('div');messageText(body,value);
+    more.append(el('summary',t('fullLog')),body);bubble.replaceChildren(more);
+  }else messageText(bubble,value);
 }
 function log(value,mine=false,group=state?.group){
   if(!logs.has(group))logs.set(group,el('div'));
   const item=el('div','',mine?'m me':'m');
   const bubble=el('div','','bub');
-  if(mine)bubble.textContent=value;
+  if(mine)messageText(bubble,value);
   else{logText.set(bubble,value);paintLog(bubble)}
   item.append(bubble);logs.get(group).append(item);
   if(state?.group===group){
     if(!logs.get(group).isConnected)$('#chat').append(logs.get(group));$('#chat').scrollTop=1e9;
   }
+}
+// Waiting belongs to the request or to live ledger rows. It is not a
+// transcript entry and never survives a failed connection or room switch.
+const waiting=el('div','','thinking');
+waiting.setAttribute('role','status');waiting.hidden=true;
+const pendingRequests=new Set();
+let connected=false;
+function paintWaiting(){
+  const active=connected&&!question&&state?.feed?.filter(x=>x.thinking);
+  const local=connected&&!question&&[...pendingRequests].some(p=>p.group===state?.group);
+  waiting.hidden=!local&&!active?.length;
+  if(waiting.hidden){waiting.replaceChildren();return}
+  const names=[...new Set((active||[]).map(row=>{
+    const job=state.jobs.find(j=>j.number===row.number);
+    return job&&role(job.position||job.target);
+  }).filter(Boolean))];
+  const dots=el('span','','dots');dots.setAttribute('aria-hidden','true');
+  for(let i=0;i<3;i++)dots.append(el('i'));
+  waiting.replaceChildren(el('span',names.length?t('thinkingFor',names.join(' · ')):t('thinking')),dots);
+}
+function clearWaiting(){
+  pendingRequests.clear();waiting.replaceChildren();waiting.hidden=true;
+}
+function paintFeed(s){
+  const room=logs.get(s.group);
+  const keep=new Set();
+  for(const entry of s.feed||[]){
+    const job=s.jobs.find(j=>j.group===s.group&&j.number===entry.number);
+    if(!job||entry.thinking||entry.hiddenChat||!entry.body)continue;
+    keep.add(String(job.number));
+    let item=room.querySelector('[data-receipt="'+job.number+'"]');
+    if(!item){
+      item=el('div','','m receipt');item.dataset.receipt=job.number;
+      const content=el('div','','response');
+      content.append(el('small',role(job.position||job.target),'who'),el('div','','bub'));
+      item.append(avatar(job.target,true),content);room.append(item);
+    }
+    const bubble=item.querySelector('.bub');
+    logText.set(bubble,()=>entry.generated?display.local(entry.body,english()):entry.body);
+    paintLog(bubble);
+  }
+  for(const item of room.querySelectorAll('[data-receipt]'))if(!keep.has(item.dataset.receipt))item.remove();
 }
 function clear(){
   question=null;$('#confirm').style.display='none';
@@ -91,15 +153,29 @@ function resultKind(line,op){
 }
 async function request(data,op='',kind=op?'controller':'raw'){
   const group=state.group,originalName=state.groups.find(g=>g.id===group).name;
+  const pending={group};
+  const stop=/^(STOP|急停|\/summon\s+stop)$/i.test((data.line||'').trim());
+  if(stop)clearWaiting();
+  if(!stop&&(!op||op==='once')&&data.yes!==false){
+    pendingRequests.add(pending);paintWaiting();
+  }
   try{
     const result=await api({...data,group});
     if(result.id&&state.group===group){
       sequence++;
-      question={...result,groupName:originalName,isDefault:group==='default',op};
+      question={...result,groupName:originalName,isDefault:group==='default',op,kind};
       detail.open=false;renderQuestion();
-    }else if(result.result)log(()=>kind==='raw'?result.result:display.result(result.result,english(),op,kind==='lead'),false,group);
-  }catch(e){log(()=>formatError(e),false,group)}
-  await refresh();
+    }else if(result.display==='local')log(()=>display.local(result.result,english()),false,group);
+    else if(result.result&&result.display!=='timeline')log(()=>kind==='raw'?result.result:
+      display.result(result.result,english(),op,kind==='lead'),false,group);
+  }catch(e){
+    if(e.disconnected){connected=false;clearWaiting()}
+    log(()=>formatError(e),false,group);
+  }finally{
+    pendingRequests.delete(pending);
+    if(question||stop)clearWaiting();
+  }
+  await refresh();paintWaiting();
 }
 function send(line){
   if(!line.trim()||!state)return;
@@ -111,12 +187,12 @@ function send(line){
 const cmd=s=>send('/summon '+s);
 function answer(yes){
   if(!question)return;
-  const {id,op}=question;clear();return request({action:'answer',yes,id},op);
+  const {id,op,kind}=question;clear();return request({action:'answer',yes,id},op,kind);
 }
 async function switchTo(data){
   try{
     if(question)log(()=>t('groupChanged'));
-    clear();await api(data);await refresh();
+    clear();clearWaiting();await api(data);await refresh();
   }catch(e){log(()=>formatError(e))}
 }
 const label=j=>'#'+j.number+' · '+role(j.position||j.target)+' / '+j.route+' · v'+j.version;
@@ -173,6 +249,8 @@ function render(){
     },p.name==='triage');
     info.append(mention,el('b',' · '+p.route),el('small',(p.model||t('unknownValue'))+' · '+t('requested',p.effort||t('unknownValue'))));
     const client=s.clients?.items.find(x=>x.route===p.route);
+    const win=s.routes.find(x=>x.id===p.route&&x.forPosition===p.name);
+    if(win)info.append(el('small',[win.target,win.profile,win.model,win.effort,t('quotaUnknown')].join(' · ')));
     if(client)info.append(el('small',client.label+' · '+client.profile+' · '+t('quotaUnknown')));
     info.append(button(t('rebind'),()=>settings(p.name),!!p.number||!!p.grant));
     box.append(avatar(p.target),info,el('small',phase(p.state)+(p.number?' #'+p.number:''),p.state==='idle'?'ok':''));
@@ -201,11 +279,16 @@ function render(){
   }
   quota.append(pools);
   if(!logs.has(s.group))logs.set(s.group,el('div'));
-  $('#chat').replaceChildren(logs.get(s.group));
+  const chat=$('#chat'),nearEnd=chat.scrollHeight-chat.scrollTop-chat.clientHeight<75;
+  const count=logs.get(s.group).childElementCount;
+  paintFeed(s);
+  chat.replaceChildren(logs.get(s.group),waiting);paintWaiting();
   const history=el('div','','history');
   history.append(el('small',t(here.length?'history':'tip'),'muted'));
-  for(const j of here.slice().reverse())history.append(button(label(j)+' · '+outcome(j),()=>cmd('show '+j.number)));
-  $('#chat').prepend(history);
+  for(const j of here.slice().reverse())if(j.position!=='triage')
+    history.append(button(label(j)+' · '+outcome(j),()=>cmd('show '+j.number)));
+  chat.prepend(history);
+  if(nearEnd||logs.get(s.group).childElementCount>count)chat.scrollTop=chat.scrollHeight;
 }
 let settingsGeneration;
 function settings(focus){
@@ -216,10 +299,13 @@ function settings(focus){
   const wasFocused=document.activeElement===prefs.querySelector('select');
   const top=dialog.scrollTop;
   dialog.replaceChildren(prefs,el('h3',t('shared')));
-  const names=new Set(['lead','work','triage','review.a','review.b',...state.team.map(p=>p.name)]);
+  const names=new Set(['lead','work','triage','review','review.a','review.b',...state.team.map(p=>p.name)]);
   for(const name of names){
     const pin=state.team.find(p=>p.name===name),row=el('div','','row');
-    const routes=state.choices[name.split('.')[0]];
+    const routes=state.choices[name.split('.')[0]].filter(id=>{
+      const fixed=state.routes.find(x=>x.id===id)?.forPosition;
+      return !fixed||fixed===name;
+    });
     row.append(el('b',name));
     if(pin?.grant)row.append(button(t('revoke'),()=>apply('slot revoke '+name)));
     else{
@@ -227,7 +313,9 @@ function settings(focus){
       if(!pin||!routes.includes(pin.route))select.add(new Option(pin?t('unavailableRoute',pin.route):t('pickRoute'),'',true,true));
       for(const id of routes){
         const client=state.clients?.items.find(x=>x.route===id);
-        const label=client?[client.label,client.profile,client.model,client.effort,id].join(' · '):id;
+        const win=state.routes.find(x=>x.id===id&&x.forPosition===name);
+        const label=client?[client.label,client.profile,client.model,client.effort,id].join(' · '):
+          win?[win.target,win.profile,win.model,win.effort,id].join(' · '):id;
         select.add(new Option(label,id,false,pin?.route===id));
       }
       select.disabled=!!pin?.number;
@@ -279,9 +367,13 @@ async function refresh(){
     if(question&&(next.pending!==question.id||Date.now()>=question.expires||next.generation!==state.generation||state.group!==next.group)){
       clear();log(()=>t('expired'));api({action:'cancel'}).catch(()=>{});
     }
+    connected=true;
     const key=JSON.stringify(next);
     if(key!==signature){state=next;signature=key;render()}
-  }catch(e){clear();$('header small').textContent=formatError(e);signature=null}
+  }catch(e){
+    if(seq!==sequence)return;
+    connected=false;clearWaiting();clear();$('header small').textContent=formatError(e);signature=null;
+  }
 }
 $('#open').onclick=()=>state&&settings();
 $('#pauseBtn').onclick=()=>cmd(state.paused?'resume':'pause');
@@ -300,6 +392,7 @@ $('#gf').onsubmit=e=>{
 };
 $('#gcancel').onclick=()=>$('#grp').close();
 window.addEventListener('pagehide',()=>{
+  connected=false;clearWaiting();
   if(token)fetch('/api',{method:'POST',keepalive:true,headers:{Authorization:token,'Content-Type':'application/json'},body:'{"action":"cancel"}'}).catch(()=>{});
 });
 async function init(){

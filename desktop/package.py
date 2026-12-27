@@ -28,12 +28,13 @@ CORE = (
     'paths room sandbox scope similar store strict-json summon temporary wish work'
 ).split()
 PI = (
-    'approval artifact cli cli-adapter client clients cloud commands config control '
+    'approval artifact cli cli-adapter client clients cloud commands config control conversation receipts chat-view '
     'demo desktop-clients desktop-inventory desktop-project desktop-drop desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
-    'runtime ui usage'
+    'runtime ui usage windows-text'
 ).split() + ['autofresh']
 FILES = ['LICENSE', 'plugins/summon/skills/delegate/SKILL.md',
          'scripts/desktop.cjs','scripts/pi-clients.cjs','scripts/pi-verify.cjs',
+         'scripts/pi-windows.cjs','scripts/pi-doctor.cjs',
          'scripts/example-cli-bridge.cjs','config/pi.clients.example.json',
          'config/pi.demo.example.json','config/pi.example.json',
          *[f'src/{name}.cjs' for name in CORE],*[f'src/pi/{name}.cjs' for name in PI]]

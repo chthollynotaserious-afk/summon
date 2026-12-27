@@ -1,4 +1,4 @@
-# Summon Desktop v1.1.0-rc.7 candidate
+# Summon Desktop v1.1.0-rc.8 candidate
 
 [简体中文](README.md) · Private bilingual test build. The Windows executables were tested in Wine. Native Windows validation is pending.
 

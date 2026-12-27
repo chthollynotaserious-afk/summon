@@ -24,6 +24,8 @@ for(const row of fs.readFileSync(file('MANIFEST.sha256'),'utf8').trimEnd().split
 }
 assert(manifest.has(win?'Summon.exe':'Summon'));
 for(const required of ['scripts/pi-clients.cjs','scripts/example-cli-bridge.cjs','config/pi.clients.example.json',
+  'src/pi/windows-text.cjs','scripts/pi-windows.cjs','scripts/pi-doctor.cjs',
+  'src/pi/chat-view.cjs','src/pi/receipts.cjs','src/pi/conversation.cjs',
   'README.md','README.en.md','src/pi/runtime.cjs','src/pi/demo.cjs','src/pi/ui.cjs','src/pi/desktop.cjs','licenses/Cargo.lock','licenses/crates.txt']){
   assert(manifest.has(required),required);
 }
