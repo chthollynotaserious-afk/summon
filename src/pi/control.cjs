@@ -395,15 +395,16 @@ function controller(config){
   // One consistent, metadata-only view for a single-turn authorization.
   // Do not join a previously checked route with a newly bound seat.
   function onceScope(){
-    return tx((get,put,del,db)=>{
-      const all=rows(db),{paused,lastNumber=0}=view(get);
+    const scope=(get,put,del,db)=>{
+      const all=db?rows(db):[],{paused,lastNumber=0}=view(get);
       const pins=describePositions(get,all,get(members)||{});
       const pending=all.filter(j=>j.project===project&&j.demo===demo&&active(j));
       return {generation:get(generation),lastNumber,paused,active:pending.length,
         foreground:pending.find(j=>!j.background)?.number,
         pins:Object.fromEntries(pins.map(p=>[p.name,p])),
         routes:describe(effective(get,true),loadUsage(get,all,routes))};
-    });
+    };
+    return readExisting(scope,false)??scope(()=>null);
   }
   function closePosition(id,decision){
     return tx((get,put,del,db)=>{

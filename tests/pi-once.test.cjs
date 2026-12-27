@@ -415,3 +415,18 @@ test('native once completion requires the configured handoff roles without askin
   assert.equal(view().canOnce,false);
   assert.deepEqual(f.calls,[]);
 });
+
+test('once preview reads committed seats while another writer holds a reservation, without creating a missing ledger',async t=>{
+  const empty=controller({project:'empty',routes:[],demo:true});
+  assert.deepEqual(empty.onceScope().pins,{});
+  assert.equal(fs.existsSync(path.join(home,'room.sqlite')),false);
+  const f=fixture(t);
+  const db=new (require('node:sqlite').DatabaseSync)(path.join(home,'room.sqlite'));
+  try{
+    db.exec('BEGIN IMMEDIATE');
+    f.approve=()=>false;
+    await assert.rejects(f.run(),/local user confirmation/);
+    assert.equal(f.questions.length,1);
+    assert.deepEqual(f.calls,[]);
+  }finally{db.close()}
+});
