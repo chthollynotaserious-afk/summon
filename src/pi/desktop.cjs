@@ -90,6 +90,8 @@ function balances(r,s,profiles){
   for(const [target,v] of Object.entries(s.quota)){
     if(!v)continue;
     const name={agy:'AGY',codex:'Codex',go:'Go',claude:'Claude'}[target]||target;
+    if(v.retainedWeeklyStop)quotas.push({title:name+' · 周余量',weekly:true,held:true,fresh:false,
+      tag:'未知 · 停派',subtitle:'上次低于停派线 · 重置未知'});
     for(const w of v.windows){
       const weekly=w.id.endsWith('weekly'),title=name+' · '+windowName(w.id);
       const known=Number.isFinite(w.remaining)&&w.remaining>=0&&w.remaining<=1;

@@ -78,21 +78,30 @@ test('negated parallelism never creates a dispatch question, even for an approvi
     {input,questions:[],sent:[],jobs:0});
   assert.match(message,/分步|澄清/);
 });
-test('weekly remaining boundary across preview, claim, final permit and fresh refill',async()=>{
+test('weekly remaining boundary across preview, claim, final permit and fresh refill',async t=>{
   const r=setup('line'),{c}=r;
-  const read=async pct=>{
-    await new Promise(resolve=>setTimeout(resolve,3));
-    return updateCodex('line',async()=>({primary:{windowDurationMins:10080,usedPercent:100-pct,resetsAt:Math.floor(Date.now()/1000)+600}}));
-  };
+  let at=Date.now()-500;
+  const read=pct=>updateCodex('line',async()=>({primary:{
+    windowDurationMins:10080,usedPercent:100-pct,resetsAt:Math.floor(Date.now()/1000)+600
+  }}),++at);
   for(const pct of [10.1,10]){
     await read(pct);assert.ok(c.preview({position:'lead',prompt:'x'}));
   }
   const j=c.reserve({position:'lead',prompt:'x'});
   assert.ok(c.claim(j.id));
   await read(9.9);assert.equal(c.permit(j.id),false);
-  await updateCodex('line',async()=>({primary:{windowDurationMins:300,usedPercent:0,resetsAt:Math.floor(Date.now()/1000)+3600}}));
+  await updateCodex('line',async()=>({primary:{windowDurationMins:300,usedPercent:0,resetsAt:Math.floor(Date.now()/1000)+3600}}),++at);
   assert.equal(c.board().halted,false);
   assert.deepEqual(c.board().blockedTargets,['codex']);
+  t.mock.method(require('../src/pi/autofresh.cjs'),'refresh',async()=>[]);
+  const {state}=require('../src/pi/ui.cjs'),{projection}=require('../src/pi/desktop.cjs');
+  const rows=()=>projection(r,state(r),'default',false).quotas;
+  const held=rows().find(q=>q.title==='Codex · 周余量');
+  assert.equal(held?.tag,'未知 · 停派');
+  assert.equal(held.remaining,undefined);
+  assert.match(held.subtitle,/上次低于停派线.*重置未知/);
+  assert.equal(rows().find(q=>q.title==='Codex · 5 小时').held,false);
+  assert.match(await command({...r,ui:true},'quota',yes),/Codex · 停派[\s\S]*周余量未知.*重置未知/);
   c.receive(j.id,{state:'blocked',reason:'not_permitted'});
   assert.throws(()=>controller(r.config).reserve({target:'codex',prompt:'x'}),/weekly/);
   await read(12);await command(r,'floor 15',yes);
@@ -100,6 +109,8 @@ test('weekly remaining boundary across preview, claim, final permit and fresh re
   assert.ok(c.preview({target:'claude',prompt:'x'}));
   assert.ok(c.preview({target:'auto',prompt:'x'}));
   await read(98);assert.ok(c.preview({position:'lead',prompt:'x'}));
+  assert.equal(rows().find(q=>q.title==='Codex · 周余量').held,false);
+  assert.doesNotMatch(await command({...r,ui:true},'quota',yes),/Codex · 停派/);
 });
 test('a custom weekly floor blocks only below the line in the controller, report and desktop',async t=>{
   const r=setup('weekly-precision'),{c}=r;

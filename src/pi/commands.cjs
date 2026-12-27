@@ -109,8 +109,9 @@ function quotaReport(c){
   const s=c.status(),line=s.weeklyFloor??10,rows=['周余量低于 '+line+'% 时仅暂停对应订阅池'];
   for(const [name,v] of [['Codex',s.codexQuota],['AGY',s.agyQuota],['Claude',s.claudeQuota],['Go（Kimi / DS）',s.goQuota]]){
     if(!v)continue;
-    const held=v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&belowWeeklyFloor(w.remaining,line));
+    const held=v.retainedWeeklyStop||v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&belowWeeklyFloor(w.remaining,line));
     rows.push('',name+(held?' · 停派':'')+' · '+(v.fresh?'采于 ':'上次 ')+new Date(v.at).toLocaleString('zh-CN'));
+    if(v.retainedWeeklyStop)rows.push('周余量未知 · 上次低于停派线 · 重置未知');
     for(const w of v.windows){
       const label=w.id==='opus-weekly'?'Opus 周':w.id.endsWith('weekly')?'周':w.id==='monthly'?'月':w.id.endsWith('5h')?'5 小时':w.id;
       rows.push(label+'余量 '+balanceLabel(w,line)+(w.resetAt?' · 重置 '+new Date(w.resetAt).toLocaleString('zh-CN'):''));

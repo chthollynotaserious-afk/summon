@@ -149,6 +149,7 @@ function render(){
     line.append(avatar(target),el('b',({agy:'AGY',codex:'Codex',claude:'Claude',go:'Go'})[target]),el('small',q?time(q.at)+(q.fresh?'':' · 已过期或受限'):'读不到'),
       button('刷新',()=>cmd('quota '+target),s.demo));
     box.append(line);
+    if(q?.retainedWeeklyStop)box.append(el('div','周余量未知 · 上次低于停派线 · 停派 · 重置未知'));
     for(const w of q?.windows||[])box.append(el('div',w.id+' · 剩 '+pct(w.remaining)+' · 已用 '+pct(1-w.remaining)+(w.resetAt?' · 重置 '+time(w.resetAt):'')));
     quota.append(box);
   }

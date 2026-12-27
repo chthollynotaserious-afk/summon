@@ -930,9 +930,16 @@ function controller(config){
         }
         return r;
       });
+      function observed(target){
+        const v=quota.current(get,project,Date.now(),target);
+        // A short-window refresh cannot lift an earlier weekly stop or
+        // supply the absent weekly percentage, timestamp or reset.
+        if(v&&!v.windows.some(w=>w.id.endsWith('weekly'))&&belowFloor(get,target))v.retainedWeeklyStop=true;
+        return v;
+      }
       const prefs=view(get),latest=projectJobs.find(s=>s.task===prefs.task);
-      return {...prefs,latest:latest&&flag(short(latest),ids),project,leases,unread,countDisputes:ids?.count??'UNKNOWN',codexQuota:quota.current(get,project,Date.now(),'codex'),
-        agyQuota:quota.current(get,project),claudeQuota:quota.current(get,project,Date.now(),'claude'),goQuota:quota.current(get,project,Date.now(),'go'),routes:states,usageRevision:require('./usage.cjs').revision(get,project),
+      return {...prefs,latest:latest&&flag(short(latest),ids),project,leases,unread,countDisputes:ids?.count??'UNKNOWN',codexQuota:observed('codex'),
+        agyQuota:observed('agy'),claudeQuota:observed('claude'),goQuota:observed('go'),routes:states,usageRevision:require('./usage.cjs').revision(get,project),
         conflict:memory.conflicted(get,project),pending:projectJobs.filter(active).map(short),recent:projectJobs.slice(0,30).map(display)};
     }
     // A genuinely absent ledger has no records. Still use the normal
