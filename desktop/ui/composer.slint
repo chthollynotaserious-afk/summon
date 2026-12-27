@@ -1,9 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
-import { Ink, Row, Label, Small, Hit } from "kit.slint";
+import { L, Ink, Row, Label, Small, Hit } from "kit.slint";
 
 export struct Choice { token: string, hint: string }
 export struct ComposeMode {
-    desk: bool, paused: bool, restricted: bool, can-verify: bool, can-once: bool,
+    english: bool, desk: bool, paused: bool, restricted: bool, can-verify: bool, can-once: bool,
     single: bool, interject: bool,
 }
 
@@ -58,13 +58,13 @@ export component Composer inherits Rectangle {
         x: 10px; width: root.width - 15px;
         y: 9px; height: root.height - 18px;
         Menu {
-            MenuItem { title: "撤销"; activated => { input.undo(); } }
-            MenuItem { title: "重做"; activated => { input.redo(); } }
+            MenuItem { title: L.t("撤销", "Undo"); activated => { input.undo(); } }
+            MenuItem { title: L.t("重做", "Redo"); activated => { input.redo(); } }
             MenuSeparator {}
-            MenuItem { title: "剪切"; enabled: input.has-selection; activated => { input.cut(); } }
-            MenuItem { title: "复制"; enabled: input.has-selection; activated => { input.copy(); } }
-            MenuItem { title: "粘贴"; activated => { input.paste(); } }
-            MenuItem { title: "全选"; activated => { input.select-all(); } }
+            MenuItem { title: L.t("剪切", "Cut"); enabled: input.has-selection; activated => { input.cut(); } }
+            MenuItem { title: L.t("复制", "Copy"); enabled: input.has-selection; activated => { input.copy(); } }
+            MenuItem { title: L.t("粘贴", "Paste"); activated => { input.paste(); } }
+            MenuItem { title: L.t("全选", "Select all"); activated => { input.select-all(); } }
         }
         scroll := ScrollView {
             horizontal-scrollbar-policy: always-off;
@@ -75,7 +75,7 @@ export component Composer inherits Rectangle {
                 height: scroll.content-height;
                 page-height: scroll.visible-height;
                 enabled: root.enabled;
-                accessible-label: "群聊输入";
+                accessible-label: L.t("群聊输入", "Group message");
                 single-line: false;
                 wrap: word-wrap;
                 text <=> root.text;
@@ -161,7 +161,7 @@ export component Composer inherits Rectangle {
                 height: 28px;
                 padding-left: 10px;
                 padding-right: 10px;
-                Small { text: "↑ ↓ 选择    Tab 或回车补全    Esc 收起"; font-size: 12px; horizontal-stretch: 1; }
+                Small { text: L.t("↑ ↓ 选择    Tab 或回车补全    Esc 收起", "↑ ↓ Select    Tab or Enter to fill    Esc to dismiss"); font-size: 12px; horizontal-stretch: 1; }
                 Small { text: (root.selected + 1) + " / " + root.options.length; font-size: 12px; }
             }
         }

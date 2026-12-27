@@ -1,16 +1,19 @@
+import { L } from "kit.slint";
+
 export component Tray inherits SystemTrayIcon {
+    in property <bool> english <=> L.english;
     icon: @image-url("mark.svg");
     title: "Summon";
-    tooltip: "Summon · 打开窗口";
+    tooltip: L.t("Summon · 打开窗口", "Summon · Open window");
     visible: true;
     callback command(string);
     clicked => { root.command("show"); }
     Menu {
-        MenuItem { title: "打开 Summon"; activated => { root.command("show"); } }
-        MenuItem { title: "迷你窗"; activated => { root.command("mini"); } }
-        MenuItem { title: "急停"; activated => { root.command("stop"); } }
+        MenuItem { title: L.t("打开 Summon", "Open Summon"); activated => { root.command("show"); } }
+        MenuItem { title: L.t("迷你窗", "Mini"); activated => { root.command("mini"); } }
+        MenuItem { title: L.t("急停", "Stop"); activated => { root.command("stop"); } }
         MenuSeparator {}
-        MenuItem { title: "退出 GUI，保留核心"; activated => { root.command("exit"); } }
-        MenuItem { title: "停止核心…"; activated => { root.command("shutdown"); } }
+        MenuItem { title: L.t("退出 GUI，保留核心", "Quit desktop, keep core running"); activated => { root.command("exit"); } }
+        MenuItem { title: L.t("停止核心…", "Stop core…"); activated => { root.command("shutdown"); } }
     }
 }

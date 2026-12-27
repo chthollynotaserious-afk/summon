@@ -1,6 +1,7 @@
-import { Ink, Label, Small, Action, Badge } from "kit.slint";
+import { L, Ink, Label, Small, Action, Badge } from "kit.slint";
 
 export component Mini inherits Window {
+    in property <bool> english <=> L.english;
     title: "Summon Mini";
     icon: @image-url("mark.svg");
     width: 344px;
@@ -18,15 +19,15 @@ export component Mini inherits Window {
         HorizontalLayout {
             spacing: 12px;
             Label { text: "Summon"; font-weight: 700; font-size: 18px; }
-            Small { text: "在途 " + root.count; horizontal-stretch: 1; }
+            Small { text: L.t("在途 ", "Active ") + root.count; horizontal-stretch: 1; }
             Badge { label: root.status; strong: true; }
         }
         HorizontalLayout {
             spacing: 8px;
-            Action { label: "打开"; line: true; clicked => { root.command("show"); } }
-            Action { label: "隐藏"; clicked => { root.command("hide"); } }
+            Action { label: L.t("打开", "Open"); line: true; clicked => { root.command("show"); } }
+            Action { label: L.t("隐藏", "Hide"); clicked => { root.command("hide"); } }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: "■   急停"; width: 110px; danger: true; clicked => { root.command("stop"); } }
+            Action { label: L.t("■   急停", "■   Stop"); width: 110px; danger: true; clicked => { root.command("stop"); } }
         }
     }
 }

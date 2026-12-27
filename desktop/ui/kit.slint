@@ -1,3 +1,15 @@
+// A single language binding per Slint component tree. Only UI literals
+// go through t(). IDs, commands and user content are passed through intact.
+export global L {
+    in property <bool> english;
+    pure public function t(zh: string, en: string) -> string {
+        return self.english ? en : zh;
+    }
+    pure public function author(part: string, role: string) -> string {
+        return part == "origin" ? self.t("我的提问", "My message") : role + self.t(" 回复", " reply");
+    }
+}
+
 export global Ink {
     in-out property <bool> dark;
     out property <color> paper: dark ? #151515 : #ffffff;
@@ -18,7 +30,10 @@ export struct Row {
     subtitle: string,
     origin: string,
     body: string,
+    // Optional display of Summon's localized status. Copy and quote use body.
+    display-body: string,
     tag: string,
+    state: string,
     stamp: string,
     route: string,
     enabled: bool,
@@ -181,7 +196,7 @@ export component Member inherits Hit {
                 Label { text: root.info.title; font-weight: 650; }
                 Small { text: root.info.subtitle; horizontal-stretch: 1; }
             }
-            Small { text: root.info.body == "" ? "点击设置" : root.info.body; }
+            Small { text: root.info.body == "" ? L.t("点击设置", "Click to set up") : root.info.body; }
         }
         Badge { label: root.info.tag; strong: root.info.busy; }
     }
@@ -205,7 +220,7 @@ export component Message inherits Rectangle {
     in property <Row> info;
     in property <bool> active;
     callback clicked();
-    accessible-label: "查看任务 #" + info.key;
+    accessible-label: L.t("查看任务 #", "Open ticket #") + info.key;
     accessible-role: button;
     accessible-enabled: root.active;
     accessible-action-default => { if root.active { root.clicked(); } }
@@ -256,7 +271,7 @@ export component Message inherits Rectangle {
         caption := Label {
             x: 13px;
             width: parent.width - 26px;
-            text: "我   ·   " + root.info.origin;
+            text: L.t("我   ·   ", "Me   ·   ") + root.info.origin;
         }
     }
     HorizontalLayout {
@@ -280,7 +295,8 @@ export component Message inherits Rectangle {
                 Small { text: root.info.stamp; }
             }
             Text {
-                text: root.info.body == "" ? (root.info.busy ? "已记录原单，等待回执。" : root.info.tag) : root.info.body;
+                text: root.info.body == "" ? (root.info.busy ? L.t("已记录原单，等待回执。", "Ticket created. Waiting for a reply.") : root.info.tag) :
+                    (root.info.display-body == "" ? root.info.body : root.info.display-body);
                 wrap: word-wrap;
                 color: Ink.text;
                 font-size: 16px;
@@ -290,7 +306,7 @@ export component Message inherits Rectangle {
             HorizontalLayout {
                 spacing: 10px;
                 Badge { label: "#" + root.info.key + "  ·  " + root.info.tag; strong: root.info.busy; }
-                Small { text: "详情  ›"; horizontal-stretch: 1; }
+                Small { text: L.t("详情  ›", "Details  ›"); horizontal-stretch: 1; }
             }
         }
     }

@@ -1,5 +1,5 @@
 import { LineEdit } from "std-widgets.slint";
-import { Action, Ink, Label, Small } from "kit.slint";
+import { L, Ink, Action, Label, Small } from "kit.slint";
 
 // The host resolves windows, freshness and billing boundaries. Fraction is
 // only a drawing coordinate, never an authority to dispatch or reset a pool.
@@ -67,22 +67,22 @@ export component FloorDialog inherits VerticalLayout {
     callback apply(string);
     callback cancel();
     spacing: 12px;
-    Text { text: "每个订阅池按各自的周余量停派。低于这条线时，该池暂停新任务，不影响其他池。"; color: Ink.text; wrap: word-wrap; }
+    Text { text: L.t("每个订阅池按各自的周余量停派。低于这条线时，该池暂停新任务，不影响其他池。", "Each pool has its own weekly quota. When the remaining percentage falls below this floor, only that pool pauses new tasks."); color: Ink.text; wrap: word-wrap; }
     HorizontalLayout {
         height: 39px;
         spacing: 10px;
-        Label { text: "周剩余低于"; }
+        Label { text: L.t("周剩余低于", "Pause below"); }
         value := LineEdit { text: root.current; horizontal-stretch: 1; }
-        Label { text: "%  停派"; }
+        Label { text: L.t("%  停派", "% remaining"); }
     }
-    Small { text: "可填 0 至 100，现为 " + root.current + "%。确认后生效。"; }
+    Small { text: L.t("可填 0 至 100，现为 ", "Enter 0 to 100. Current floor is ") + root.current + L.t("%。确认后生效。", "%. Changes need confirmation."); }
     Rectangle { vertical-stretch: 1; }
     HorizontalLayout {
         spacing: 10px;
         alignment: end;
-        Action { label: "取消"; line: true; clicked => { root.cancel(); } }
+        Action { label: L.t("取消", "Cancel"); line: true; clicked => { root.cancel(); } }
         Action {
-            label: "核对修改"; primary: true;
+            label: L.t("核对修改", "Review change"); primary: true;
             active: value.text != root.current && value.text.is-float() && value.text.to-float() >= 0 && value.text.to-float() <= 100;
             clicked => { root.apply(value.text); }
         }
