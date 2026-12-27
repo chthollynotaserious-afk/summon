@@ -11,6 +11,8 @@ const reserved=new Set([...builtins,'auto','lead','work','review','triage','desk
 const slug=x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,30}$/.test(x);
 const clientId=x=>slug(x)&&!reserved.has(x);
 const clientRoute=r=>r?.location==='cli'&&clientId(r.target)&&r.cli?.id===r.target&&/^[a-f0-9]{64}$/.test(r.cli.seal);
+const sessionProtocols=Object.freeze(['codex-proxy','codex-stdio','claude-resume','agy-acp']);
+const sessionRoute=r=>clientRoute(r)&&sessionProtocols.includes(r.cli.protocol);
 const targetIds=routes=>[...new Set([...builtins,...routes.filter(clientRoute).map(r=>r.target)])];
 const windows=process.platform==='win32';
 const token=x=>typeof x==='string'&&/^[\w][\w./:-]{0,79}$/.test(x);
@@ -77,7 +79,7 @@ function inspect(file){
   const entries=[];
   for(const c of input.clients){
     shape(c,['id','label','profile','home','executable','script','protocol','args','roles','variants','timeoutMs',
-      'enabled','readOnly','subscription']);
+      'enabled','readOnly','subscription','sessionRoot']);
     const {id,profile,executable,script,protocol,roles,home,timeoutMs=90000,label=id}=c;
     check([id,label,profile].every(publicName)&&clientId(id)&&!seen.has(id)&&slug(profile)&&typeof label==='string'&&/^[\p{L}\p{N} ._-]{1,42}$/u.test(label),'invalid client identity');
     seen.add(id);
@@ -86,7 +88,13 @@ function inspect(file){
     // files. Replacing a profile directory requires fresh local approval.
     const homeStat=home&&external(home,'home');
     const login=home?[home,homeStat.dev,homeStat.ino]:[require('node:os').homedir(),process.env.APPDATA,process.env.XDG_CONFIG_HOME];
-    check(['text','json-v1'].includes(protocol)&&Number.isInteger(timeoutMs)&&timeoutMs>=200&&timeoutMs<=600000,'invalid client protocol');
+    const native=sessionProtocols.includes(protocol);
+    check(native?home&&c.sessionRoot:!Object.hasOwn(c,'sessionRoot'),'session clients require explicit private home and profile roots');
+    if(native){
+      const st=external(c.sessionRoot,'home');
+      login.push(c.sessionRoot,st.dev,st.ino);
+    }
+    check((native||['text','json-v1'].includes(protocol))&&Number.isInteger(timeoutMs)&&timeoutMs>=200&&timeoutMs<=600000,'invalid client protocol');
     check(Array.isArray(roles)&&roles.length>0&&roles.every(x=>['lead','work','review'].includes(x))&&
       Array.isArray(c.variants)&&c.variants.length>0&&c.variants.length<=12,'invalid client capabilities');
     const exeHash=digest(executable,'executable',cache);
@@ -105,11 +113,14 @@ function inspect(file){
       check([v.id,v.model,v.effort].every(publicName)&&slug(v.id)&&!names.has(v.id)&&token(v.model)&&slug(v.effort)&&Number.isInteger(v.tier)&&v.tier>=1&&v.tier<=8,'invalid client variant');
       names.add(v.id);
       const args=[...(script?(python?['-I',script]:[script]):[]),...argv(c.args??[]),...argv(v.args??[])];
+      // Session commands have a fixed protocol vocabulary, reviewed with
+      // the executable. Only a verified native id or project can vary.
+      if(native)check(!c.args?.length&&!v.args?.length,'session flags are fixed');
       const cli={id,label,profile,protocol,roles,tier:v.tier,identity,seal};
       const route={id:id+'.'+v.id,target:id,location:'cli',model:v.model,effort:v.effort,cli,tools:['text'],
         pool:'cli-'+identity.slice(0,24),pinnedOnly:true,authorized:c.enabled===true,readOnlyVerified:c.readOnly===true,
         billing:c.subscription==='no-overage'?'subscription':'unknown'};
-      entries.push({route,exec:{executable,args,home,timeoutMs}});
+      entries.push({route,exec:{executable,args,home,timeoutMs,...(native?{sessionRoot:c.sessionRoot}:{})}});
     }
   }
   return {entries,project:input.project,proof:hash(JSON.stringify([file,input,entries.map(e=>e.route.cli.seal)]))};
@@ -145,7 +156,7 @@ function snapshot(project,env=process.env){
     return {configured:true,error:'client_manifest_unavailable_or_changed',routes:[]};
   }
 }
-module.exports={builtins,targetIds,clientId,clientRoute,absolute,inspect,trust,snapshot};
+module.exports={builtins,sessionRoute,sessionProtocols,targetIds,clientId,clientRoute,absolute,inspect,trust,snapshot};
 
 // Only the summaries below are exposed to the UI. Commands can inspect or
 // reload this single launcher-selected source. They cannot change trust.

@@ -56,6 +56,11 @@ pub enum Frame {
         body: String,
         panel: bool,
     },
+    Sessions {
+        stage: String,
+        info: String,
+        items: Vec<Item>,
+    },
     Library {
         stage: String,
         label: String,

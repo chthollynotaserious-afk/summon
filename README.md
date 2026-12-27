@@ -28,7 +28,7 @@ Imagine a book club spending 800 on a venue, 350 on refreshments and 120 on prin
 2. When `[DEMO codex]` returns 1270, send `@Review Check the event budget: 800 + 350 + 120 = 1270`. Confirm that Review receives only that line. The second reply should report a match.
 3. Open each ticket on the right and click **结束** (close) to free the role. Try 1271 in the second message next time to see a mismatch. Acceptance requires separate verification.
 
-**Need to interject?** While a job runs, click **插话** and address another idle role, for example `@Review Check whether the list includes 120 for printing`. Review and confirm the new ticket separately. The running CLI keeps its original input. If Review needs Lead’s result, wait for that receipt first.
+**Need to interject?** On rc.2 or with ordinary CLIs, click **插话** while a job runs and address another idle role, for example `@Review Check whether the list includes 120 for printing`. Review and confirm the new ticket separately. The running CLI keeps its original input. If Review needs Lead’s result, wait for that receipt first.
 
 ## Updating from an older version
 
@@ -97,6 +97,12 @@ Click a desktop member or choose **换绑** in group settings to select a CLI, p
 **Desktop source build 1.1.0-rc.3** adds a [read-only memory panel and six-client support table](docs/desktop/native-memory.md). The rc.2 downloads above predate it. Use `--project` with an absolute project folder and choose **记忆**. Check the location and scope, grant access, search, preview and revoke. Select another profile without writing a manifest or moving data. Global or uncertain matches require separate permission. This mode disables dispatch.
 
 Linux checks used real Codex and Claude Code binaries with synthetic inputs. Antigravity IDE Knowledge Items were tested with fixtures. AGY CLI 1.6.4 long-term memory remains unverified. Quoting from a configured `--live` project needs an explicit line selection, one recipient and separate approval. The recipient may keep the text.
+
+## Continue a native session
+
+**Desktop source build 1.1.0-rc.4** adds [project and profile scoped sessions](docs/desktop/native-sessions.md). The rc.2 downloads predate this feature. Open **会话** in a reviewed live project, authorize discovery, verify the ID and bind the role. Send `@Lead Check printing costs first`. Check whether the prompt says **实时插话** (current turn) or **空闲续聊** (next turn). Regular CLI interjections still create a separate ticket.
+
+Codex same-turn steering and Claude Code idle continuation ran against local fixtures with real Linux clients. AGY discovery requires authentication. Check the matrix for IDE and Windows limitations. Memory access requires separate consent. Unbinding leaves the original task alone.
 
 ## Permissions and quota
 

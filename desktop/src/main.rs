@@ -178,6 +178,18 @@ impl Display {
                     app.set_modal("".into());
                 }
             }
+            Frame::Sessions { stage, info, items } => {
+                app.set_session_stage(stage.as_str().into());
+                app.set_session_info(info.into());
+                app.set_session_rows(rows(&items));
+                if stage == "clear" {
+                    if app.get_modal() == "sessions" {
+                        app.set_modal("".into());
+                    }
+                } else if self.confirmation.is_none() {
+                    app.set_modal("sessions".into());
+                }
+            }
             Frame::Library {
                 stage,
                 label,
@@ -306,6 +318,9 @@ impl Display {
                         json!({"action":"answer","yes":action=="approve","group":group,"id":id}),
                     );
                 }
+            }
+            op if op.starts_with("sess-") => {
+                pipe.send(json!({"action":"sessions","op":&op[5..],"group":group,"id":arg}));
             }
             op if op.starts_with("lib-") => {
                 pipe.send(
@@ -443,6 +458,8 @@ fn shortcuts(app: &App) {
                     }
                     if a.get_modal() == "upgrade" {
                         a.invoke_act("update".into(), "cancel".into());
+                    } else if a.get_modal() == "sessions" {
+                        a.invoke_act("sess-dismiss".into(), "".into());
                     } else if a.get_modal() == "library" {
                         a.invoke_act("lib-dismiss".into(), "".into());
                     }
