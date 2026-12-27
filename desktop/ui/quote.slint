@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Ink, Label, Small, Action } from "kit.slint";
+import { L, Ink, Label, Small, Action } from "kit.slint";
 
 export struct Fragment {
     group: string,
@@ -32,8 +32,8 @@ export component MessageMenu inherits Rectangle {
         spacing: 8px;
         HorizontalLayout {
             height: 24px;
-            Label { text: "#" + root.item.key + "  ·  " + root.item.by; horizontal-stretch: 1; font-weight: 650; }
-            Small { text: root.allow-quote ? "仅此气泡" : "仅可复制"; font-size: 12px; }
+            Label { text: "#" + root.item.key + "  ·  " + L.author(root.item.part,root.item.by); horizontal-stretch: 1; font-weight: 650; }
+            Small { text: root.allow-quote ? L.t("仅此气泡", "This message only") : L.t("仅可复制", "Copy only"); font-size: 12px; }
         }
         ScrollView {
             horizontal-scrollbar-policy: always-off;
@@ -50,10 +50,10 @@ export component MessageMenu inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 8px;
-            Action { label: "取消"; clicked => { root.done(false); } }
+            Action { label: L.t("取消", "Cancel"); clicked => { root.done(false); } }
             Rectangle { horizontal-stretch: 1; }
             copy := Action {
-                line: true; label: "复制文字";
+                line: true; label: L.t("复制文字", "Copy text");
                 clicked => {
                     body.select-all();
                     body.copy();
@@ -61,7 +61,7 @@ export component MessageMenu inherits Rectangle {
                 }
             }
             Action {
-                primary: true; label: "引用回复"; active: root.allow-quote;
+                primary: true; label: L.t("引用回复", "Quote"); active: root.allow-quote;
                 clicked => { root.done(true); }
             }
         }

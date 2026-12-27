@@ -1,5 +1,5 @@
 import { LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
-import { Ink, Row, Label, Small, Badge, Action, Hit, Rule } from "kit.slint";
+import { L, Ink, Row, Label, Small, Badge, Action, Hit, Rule } from "kit.slint";
 
 export component LibraryPanel inherits VerticalLayout {
     in property <[Row]> entries;
@@ -22,13 +22,13 @@ export component LibraryPanel inherits VerticalLayout {
         wrap: word-wrap;
         vertical-alignment: center;
     }
-    if root.stage != "help": Small { text: root.info; }
+    if root.stage != "help": Small { text: root.info; wrap: word-wrap; }
     if root.stage == "root": VerticalLayout {
         alignment: center;
         spacing: 12px;
-        Label { text: "项目绝对路径"; }
-        path := LineEdit { text <=> root.query; placeholder-text: "输入路径或将项目文件夹拖到这里"; }
-        Action { label: "打开项目"; primary: true; active: path.text != ""; clicked => { root.request("root",""); } }
+        Label { text: L.t("项目绝对路径", "Absolute project path"); }
+        path := LineEdit { text <=> root.query; placeholder-text: L.t("输入路径或将项目文件夹拖到这里", "Enter the path or drop a project folder here"); }
+        Action { label: L.t("打开项目", "Open project"); primary: true; active: path.text != ""; clicked => { root.request("root",""); } }
     }
     if root.stage == "sources": VerticalLayout {
         spacing: 9px;
@@ -51,26 +51,26 @@ export component LibraryPanel inherits VerticalLayout {
                             Label { text: entry.title; font-weight: 610; }
                             Small { text: entry.subtitle == "" ? entry.body : entry.subtitle; }
                         }
-                        if entry.busy && entry.subtitle != "": Small { text: "不可用 · 检查路径或权限"; }
+                        if entry.busy && entry.subtitle != "": Small { text: L.t("不可用 · 检查路径或权限", "Check path or permissions"); }
                         if !entry.busy: Action {
-                            label: entry.enabled ? "检索" : "启用";
+                            label: entry.enabled ? L.t("检索", "Search") : L.t("启用", "Enable");
                             primary: entry.enabled; line: !entry.enabled;
                             clicked => { root.request(entry.enabled ? "read" : "grant",entry.key); }
                         }
-                        if entry.enabled: Action { label: "撤销"; line: true; clicked => { root.request("revoke",entry.key); } }
+                        if entry.enabled: Action { label: L.t("撤销", "Revoke"); line: true; clicked => { root.request("revoke",entry.key); } }
                     }
                 }
             }
         }
         HorizontalLayout {
             spacing: 8px;
-            profile := LineEdit { placeholder-text: "可选 · 其他配置目录的绝对路径"; text <=> root.query; }
-            Action { label: "刷新"; line: true; clicked => { root.request("open",""); } }
+            profile := LineEdit { placeholder-text: L.t("可选 · 其他配置目录的绝对路径", "Optional absolute path to another profile folder"); text <=> root.query; }
+            Action { label: L.t("刷新", "Refresh"); line: true; clicked => { root.request("open",""); } }
         }
         HorizontalLayout {
             spacing: 6px;
-            Small { text: "添加位置"; horizontal-stretch: 1; }
-            for p in [{label:"Codex",key:"codex"},{label:"Claude",key:"claude"},{label:"Claude 记忆目录",key:"custom"},{label:"AGY",key:"agy"}]: Action {
+            Small { text: L.t("添加位置", "Add location"); horizontal-stretch: 1; }
+            for p in [{label:"Codex",key:"codex"},{label:"Claude",key:"claude"},{label:L.t("Claude 记忆目录", "Claude memory folder"),key:"custom"},{label:"AGY",key:"agy"}]: Action {
                 label: p.label; small: true; line: true; active: profile.text != "";
                 clicked => { root.request("profile",p.key); }
             }
@@ -82,10 +82,10 @@ export component LibraryPanel inherits VerticalLayout {
             spacing: 8px;
             keyword := LineEdit {
                 text <=> root.query;
-                placeholder-text: "关键词 · 留空预览所有可读行";
+                placeholder-text: L.t("关键词 · 留空预览所有可读行", "Search terms or leave blank for all readable lines");
                 accepted => { root.request("read",root.key); }
             }
-            Action { label: "检索 / 刷新"; primary: true; clicked => { root.request("read",root.key); } }
+            Action { label: L.t("检索 / 刷新", "Search / refresh"); primary: true; clicked => { root.request("read",root.key); } }
         }
         result := ScrollView {
             horizontal-scrollbar-policy: always-off;
@@ -95,7 +95,7 @@ export component LibraryPanel inherits VerticalLayout {
                 spacing: 6px;
                 for entry in root.entries: Hit {
                     height: 66px;
-                    hint: "预览 " + entry.subtitle;
+                    hint: L.t("预览 ", "Preview ") + entry.subtitle;
                     background: self.hover ? Ink.dim : Ink.panel;
                     clicked => { root.request("preview",entry.key); }
                     VerticalLayout {
@@ -113,23 +113,23 @@ export component LibraryPanel inherits VerticalLayout {
         }
         HorizontalLayout {
             spacing: 8px;
-            Action { label: "全部来源"; line: true; clicked => { root.request("open",""); } }
-            Action { label: "撤销授权"; line: true; clicked => { root.request("revoke",root.key); } }
+            Action { label: L.t("全部来源", "All sources"); line: true; clicked => { root.request("open",""); } }
+            Action { label: L.t("撤销授权", "Revoke access"); line: true; clicked => { root.request("revoke",root.key); } }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: "上一页"; active: root.previous; clicked => { root.request("page","prev"); } }
-            Action { label: "下一页"; active: root.more; clicked => { root.request("page","next"); } }
+            Action { label: L.t("上一页", "Previous"); active: root.previous; clicked => { root.request("page","prev"); } }
+            Action { label: L.t("下一页", "Next"); active: root.more; clicked => { root.request("page","next"); } }
         }
     }
     if root.stage == "preview" || root.stage == "local-preview": VerticalLayout {
         spacing: 10px;
         TextEdit { text: root.body; font-size: 16px; read-only: true; wrap: word-wrap; }
-        Small { text: root.stage == "local-preview" ? "只读项目 · 未启用派单。配置并核验岗位后，可用 --live 重新授权引用。" : "仅在本机预览。选择后需另行点名一个岗位，核对全文，再确认派发。"; }
+        Small { wrap: word-wrap; text: root.stage == "local-preview" ? L.t("只读项目 · 未启用派单。配置并核验岗位后，可用 --live 重新授权引用。", "Read-only project. Configure and verify roles, then use --live to authorize sharing.") : L.t("仅在本机预览。选择后需另行点名一个岗位，核对全文，再确认派发。", "Local preview only. Choose one role, review the full text and confirm before sending."); }
         HorizontalLayout {
             spacing: 8px;
-            Action { label: "返回检索"; line: true; clicked => { root.request("read",root.source); } }
-            Action { label: "撤销授权"; line: true; clicked => { root.request("revoke",root.source); } }
+            Action { label: L.t("返回检索", "Back to search"); line: true; clicked => { root.request("read",root.source); } }
+            Action { label: L.t("撤销授权", "Revoke access"); line: true; clicked => { root.request("revoke",root.source); } }
             Rectangle { horizontal-stretch: 1; }
-            if root.stage == "preview": Action { label: "引用这一行"; primary: true; clicked => { root.request("cite",root.key); } }
+            if root.stage == "preview": Action { label: L.t("引用这一行", "Quote this line"); primary: true; clicked => { root.request("cite",root.key); } }
         }
     }
 }

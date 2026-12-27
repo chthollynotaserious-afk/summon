@@ -1,4 +1,4 @@
-import { Ink, Action, Label, Small, Badge, Rule, Hit } from "kit.slint";
+import { L, Ink, Action, Label, Small, Badge, Rule, Hit } from "kit.slint";
 
 component StatusButton inherits Hit {
     in property <string> label;
@@ -54,14 +54,14 @@ export component Header inherits Rectangle {
             horizontal-stretch: 1;
         }
         if root.demo || root.readonly: Badge {
-            label: root.demo ? (root.compact ? "演示" : "离线演示") : "只读";
+            label: root.demo ? (root.compact ? L.t("演示", "Demo") : L.t("离线演示", "Offline demo")) : L.t("只读", "Read-only");
         }
         StatusButton {
-            label: root.compact ? "在途" : "运行中"; count: root.running; active: root.interactive;
+            label: root.compact ? L.t("在途", "Active") : L.t("运行中", "Running"); count: root.running; active: root.interactive;
             clicked => { root.show("active"); }
         }
         StatusButton {
-            label: "待确认"; count: root.pending; active: root.interactive;
+            label: L.t("待确认", "Pending"); count: root.pending; active: root.interactive;
             clicked => { root.show("review"); }
         }
         if !root.compact: Rectangle { width: 8px; }
@@ -69,20 +69,20 @@ export component Header inherits Rectangle {
             width: 1px;
             Rectangle { y: 7px; height: 21px; background: Ink.rule; }
         }
-        Action { label: root.compact ? "迷你" : "迷你窗"; active: root.interactive;
+        Action { label: root.compact ? L.t("迷你", "Mini") : L.t("迷你窗", "Mini"); active: root.interactive;
             clicked => { root.show("mini"); } }
-        Action { label: "设置"; active: root.interactive;
+        Action { label: L.t("设置", "Settings"); active: root.interactive;
             clicked => { root.show("settings"); } }
         Action {
-            label: root.update-ready ? "更多 •" : "更多"; primary: root.update-ready;
+            label: root.update-ready ? L.t("更多 •", "More •") : L.t("更多", "More"); primary: root.update-ready;
             active: root.interactive; clicked => { root.show("more"); }
         }
         Action {
-            label: root.paused ? (root.compact ? "恢复" : "恢复派单") : (root.compact ? "暂停" : "暂停派单");
-            line: true; active: root.interactive; width: root.compact ? 54px : 86px;
+            label: root.paused ? (root.compact ? L.t("恢复", "Resume") : L.t("恢复派单", "Resume")) : (root.compact ? L.t("暂停", "Pause") : L.t("暂停派单", "Pause"));
+            line: true; active: root.interactive; width: root.compact ? (L.english ? 78px : 54px) : 86px;
             clicked => { root.show("pause"); }
         }
-        Action { label: "■   急停"; danger: true; width: 80px; clicked => { root.show("stop"); } }
+        Action { label: L.t("■   急停", "■   Stop"); danger: true; width: 80px; clicked => { root.show("stop"); } }
     }
 }
 
@@ -103,14 +103,14 @@ export component MoreMenu inherits Rectangle {
     VerticalLayout {
         padding: 11px;
         spacing: 5px;
-        Action { label: root.dark ? "切换到浅色" : "切换到深色"; clicked => { root.show("theme"); } }
-        Action { label: "刷新状态"; clicked => { root.show("refresh"); } }
-        Action { label: root.update-ready ? "更新已就绪" : "桌面更新"; primary: root.update-ready;
+        Action { label: root.dark ? L.t("切换到浅色", "Switch to light") : L.t("切换到深色", "Switch to dark"); clicked => { root.show("theme"); } }
+        Action { label: L.t("刷新状态", "Refresh"); clicked => { root.show("refresh"); } }
+        Action { label: root.update-ready ? L.t("更新已就绪", "Update ready") : L.t("桌面更新", "Desktop updates"); primary: root.update-ready;
             clicked => { root.show("update"); } }
         Rule {}
-        Action { label: "新手引导"; clicked => { root.show("guide"); } }
-        Action { label: "关于 Summon"; clicked => { root.show("about"); } }
+        Action { label: L.t("新手引导", "Quick tour"); clicked => { root.show("guide"); } }
+        Action { label: L.t("关于 Summon", "About Summon"); clicked => { root.show("about"); } }
         Rule {}
-        Action { label: "窗口与退出"; line: true; clicked => { root.show("window"); } }
+        Action { label: L.t("窗口与退出", "Window and quit"); line: true; clicked => { root.show("window"); } }
     }
 }

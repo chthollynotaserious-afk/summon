@@ -142,6 +142,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ensure_default_font();
             super::win_idle::configure(slint::BackendSelector::new()).select()?;
         }
+        let message = super::labels::label(
+            message,
+            super::language::english(&super::language::current()),
+        );
         eprintln!("{message}");
         let popup = LaunchError::new()?;
         popup.set_message(message.into());

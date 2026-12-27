@@ -6,6 +6,7 @@ const {randomUUID}=require('node:crypto');
 const {check}=require('../store.cjs');
 const {text}=require('./commands.cjs');
 const {state,conversations}=require('./ui.cjs');
+const {readMode,writeMode}=require('./language.cjs');
 
 async function listen(runtime){
   let launch,until,closed=false;
@@ -15,11 +16,16 @@ async function listen(runtime){
     ['/logos/'+name+'.svg',fs.readFileSync(path.join(assets,'logos',name+'.svg'))]));
   const html=fs.readFileSync(path.join(assets,'summon.html'),'utf8')
     .replace('<body>','<body class="live">')
-    .split('<script>')[0].replace(/<h3>演示[\s\S]*?<\/aside>/,'</aside>')
-    .replace('设计原型 · 全是模拟数据，不接模型和账本','正在连接 Pi…')
-    .replace('要谁进群，由 Desk 按需拉。','岗位与暂停状态在本项目共享。')+
-    '<script src="/live.js"></script></body></html>';
-  const scripts=new Map(['live.js','theme.js'].map(name=>['/'+name,fs.readFileSync(path.join(assets,name))]));
+    .split('<script>')[0]
+    .replace(/<!-- prototype-settings -->[\s\S]*?<!-- \/prototype-settings -->/,'')
+    .replace(/<!-- prototype-scenarios -->[\s\S]*?<\/aside>/,'</aside>')
+    .replace('data-txt="prototype">设计原型 · 全是模拟数据，不接模型和账本','data-txt="connecting">正在连接 Pi…')
+    .replace('data-txt="groupDemo">要谁进群，由 Desk 按需拉。','data-txt="groupHelp">岗位与暂停状态在本项目共享。')
+    .replace('data-hint="demoPlaceholder"','data-hint="placeholder"')+
+    '<script src="/display.js"></script><script src="/live.js"></script></body></html>';
+  const scripts=new Map(['live.js','language.js','theme.js'].map(name=>['/'+name,fs.readFileSync(path.join(assets,name))]));
+  scripts.set('/display.js','window.SummonTerms='+JSON.stringify(require('./ui-strings.json'))+';\n'+
+    fs.readFileSync(path.join(__dirname,'display.cjs'),'utf8'));
   let origin;
   const server=http.createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
@@ -37,11 +43,11 @@ async function listen(runtime){
         res.setHeader('Content-Type',req.url==='/'?'text/html; charset=utf-8':'application/javascript');
         return res.end(req.url==='/'?html:scripts.get(req.url));
       }
-      check(req.method==='POST'&&req.url==='/api'&&req.headers.origin===origin&&req.headers['content-type']==='application/json');
+      check(req.method==='POST'&&['/api','/language'].includes(req.url)&&req.headers.origin===origin&&req.headers['content-type']==='application/json');
       const chunks=[];let n=0;
       for await(const chunk of req){n+=chunk.length;check(n<80000);chunks.push(chunk)}
       const data=JSON.parse(Buffer.concat(chunks));
-      if(data.action==='login'){
+      if(req.url==='/api'&&data.action==='login'){
         check(launch&&data.token===launch&&Date.now()<until);
         launch=null;
         const token=randomUUID();
@@ -50,6 +56,14 @@ async function listen(runtime){
       }
       const session=sessions.get(req.headers.authorization);
       check(session&&session.until>Date.now());
+      // Keep preferences independent of the session's approval and group.
+      if(req.url==='/language'){
+        check(data&&typeof data==='object'&&!Array.isArray(data));
+        if(!Object.keys(data).length)return send({mode:readMode('web')});
+        check(Object.keys(data).length===1&&['system','zh-CN','en'].includes(data.mode));
+        writeMode('web',data.mode);
+        return send({mode:data.mode});
+      }
       try{
         if(data.action==='sources')return send({sources:runtime.local.sources()});
         if(data.action==='lookup')return send(runtime.local.read(data.provider,data.kind,data.query));

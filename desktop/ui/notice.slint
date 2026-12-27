@@ -1,6 +1,7 @@
-import { Ink, Small, Label, Action } from "kit.slint";
+import { L, Ink, Small, Label, Action } from "kit.slint";
 
 export component Notice inherits Window {
+    in property <bool> english <=> L.english;
     title: "Summon Notice";
     icon: @image-url("mark.svg");
     width: 316px;
@@ -20,11 +21,11 @@ export component Notice inherits Window {
             padding: 13px;
             HorizontalLayout {
                 Small { text: "Summon"; horizontal-stretch: 1; }
-                Action { label: "关闭"; small: true; clicked => { root.dismiss(); } }
+                Action { label: L.t("关闭", "Close"); small: true; clicked => { root.dismiss(); } }
             }
             HorizontalLayout {
                 Label { text: root.summary; horizontal-stretch: 1; font-weight: 600; }
-                Action { label: "查看"; small: true; primary: true; clicked => { root.open(); } }
+                Action { label: L.t("查看", "View"); small: true; primary: true; clicked => { root.open(); } }
             }
         }
     }

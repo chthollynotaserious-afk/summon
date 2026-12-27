@@ -129,53 +129,100 @@ small,.muted{color:var(--dim);font-size:12px}
 [data-theme=dark] button.pri{color:#101725}
 @media(max-width:760px){header small{order:5;flex-basis:100%;font-size:11px}}
 .library{width:min(540px,94vw);max-height:86dvh;overflow:auto}.library::backdrop{background:#0007}.library .row>div,.library .row input{flex:1;min-width:0}.library .row{border-bottom:1px solid var(--line);padding:7px 0}.library small{display:block;overflow-wrap:anywhere}.library .card p{white-space:pre-wrap;overflow-wrap:anywhere}.library .card :is(input,select){width:100%;margin-bottom:6px}.library .line{margin-bottom:8px}@media(max-width:440px){.live header{gap:4px}.live header button{padding:5px 7px}.live header b{font-size:15px}}
+.language{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.language select{max-width:100%}
+#languageNotice{color:var(--bad);flex-basis:100%}
+#languageNotice[hidden]{display:none}
+.live #quota .line,.library .line{flex-wrap:wrap}
+#quota .line small{min-width:0}
+#quota .line button,.library .line button{flex:none}
+#tickets .line,.q{flex-wrap:wrap;gap:4px}
+#tickets .line span{max-width:100%}
+#tickets .line b{overflow-wrap:anywhere}
+#seats .seat>small{max-width:35%}
+#grp h3,header small,.library .line b{overflow-wrap:anywhere}
+#set .row :is(input,select){max-width:100%;min-width:0}
+#confirm pre,.bub{white-space:pre-wrap}
+@media(max-width:760px){
+ .live header{padding:7px 10px}
+ .live header small{line-height:1.3}
+ .live nav button{max-width:80vw}
+ form.in button{white-space:nowrap}
+ .live form.in textarea{padding:6px 8px}
+ .live #chat{padding-inline:10px}
+ .live .bub{max-width:100%}
+}
+@media(max-width:480px){
+ header button{font-size:13px;padding-inline:7px}
+ .live #deskSw{padding-inline:1px}
+ .live aside{padding-top:7px}
+}
 </style>
 </head>
 <body>
 <header>
- <b>Summon</b><small>设计原型 · 全是模拟数据，不接模型和账本</small>
+ <b>Summon</b><small data-txt="prototype">设计原型 · 全是模拟数据，不接模型和账本</small>
  <span class="sp"></span>
  <button id="theme" type="button" aria-label="切换黑白主题"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z"/></svg></button>
- <button id="deskSw"></button><button id="pauseBtn"></button><button id="open">设置</button>
+ <button id="deskSw"></button><button id="pauseBtn"></button><button id="open" data-txt="settings">设置</button>
 </header>
-<script src="theme.js"></script>
 <dialog id="set">
- <h3 style="margin-top:0">换人（只能换空着的）</h3><div id="rows"></div>
- <div class="row"><select id="addPos"><option>lead.b</option><option>review.a</option><option>review.b</option><option>work.dev</option></select><select id="addRoute"></select><button type="button" id="addBtn">加人</button></div>
- <h3>你</h3>
- <div class="row"><b>名字</b><input id="myname" maxlength="16" placeholder="你"></div>
- <div class="row"><b>头像</b><input type="file" id="mypic" accept="image/*"><button type="button" id="mypicoff">用默认</button></div>
- <form method="dialog" style="text-align:right"><button class="pri">好</button></form>
+ <div class="language">
+  <label for="language" data-txt="language">界面语言</label>
+  <select id="language">
+   <option value="system" data-txt="system">跟随系统</option>
+   <option value="zh-CN" lang="zh-CN">简体中文</option>
+   <option value="en" lang="en">English</option>
+  </select>
+  <small hidden id="languageNotice" role="status" data-txt="unsaved"></small>
+ </div>
+ <!-- prototype-settings -->
+ <h3 style="margin-top:0" data-txt="changeRole">换人（只能换空着的）</h3><div id="rows"></div>
+ <div class="row"><select id="addPos"><option>lead.b</option><option>review.a</option><option>review.b</option><option>work.dev</option></select><select id="addRoute"></select><button type="button" id="addBtn" data-txt="addMember">加人</button></div>
+ <h3 data-txt="you">你</h3>
+ <div class="row"><b data-txt="name">名字</b><input id="myname" data-hint="you" maxlength="16" placeholder="你"></div>
+ <div class="row"><b data-txt="avatar">头像</b><input type="file" id="mypic" accept="image/*"><button type="button" id="mypicoff" data-txt="useDefault">用默认</button></div>
+ <form method="dialog" style="text-align:right"><button class="pri" data-txt="ok">好</button></form>
+ <!-- /prototype-settings -->
 </dialog>
 <dialog id="who"></dialog>
 <dialog id="grp"><form method="dialog" id="gf">
- <h3 style="margin-top:0">新建群</h3><input type="text" id="gname" maxlength="20" placeholder="群名，比如：支付回调" required>
- <p style="color:var(--dim);font-size:12px">要谁进群，由 Desk 按需拉。</p>
- <div class="row" style="justify-content:flex-end"><button type="button" id="gcancel">取消</button><button class="pri">建群</button></div>
+ <h3 style="margin-top:0" data-txt="groupTitle">新建群</h3><input type="text" id="gname" data-hint="groupName" data-aria="groupName" maxlength="20" placeholder="群名，比如：支付回调" required>
+ <p style="color:var(--dim);font-size:12px" data-txt="groupDemo">要谁进群，由 Desk 按需拉。</p>
+ <div class="row" style="justify-content:flex-end"><button type="button" id="gcancel" data-txt="cancel">取消</button><button class="pri" data-txt="create">建群</button></div>
 </form></dialog>
 <main>
 <nav id="groups"></nav>
 <section>
  <div id="chat"></div>
- <div id="confirm"><p></p><pre></pre><button class="pri" id="yes">同意</button> <button id="no">不同意</button></div>
- <form class="in" id="f"><textarea id="in" rows="1" autocomplete="off" aria-label="消息" title="Enter 发送，Shift+Enter 换行" placeholder="@codex 要做的事 · 状态 · 暂停 · /summon stop"></textarea><button class="pri">发送</button><button type="button" id="once" title="同意一次，只读，自己做完">无人值守</button></form>
+ <div id="confirm"><p></p><pre></pre><button class="pri" id="yes" data-txt="approve">同意</button> <button id="no" data-txt="decline">不同意</button></div>
+ <form class="in" id="f"><textarea id="in" data-aria="message" data-tip="sendKeys" data-hint="demoPlaceholder" rows="1" autocomplete="off" aria-label="消息" title="Enter 发送，Shift+Enter 换行" placeholder="@codex 要做的事 · 状态 · 暂停 · /summon stop"></textarea><button class="pri" data-txt="send">发送</button><button type="button" id="once" data-txt="once" data-tip="onceHint" title="同意一次，只读，自己做完">无人值守</button></form>
 </section>
 <aside>
- <button id="stop">■ STOP</button>
- <h3><span>等你处理</span><span id="needN"></span></h3><div id="need"></div>
- <h3>团队</h3><div id="seats"></div>
- <h3>任务</h3><div id="tickets"></div>
- <h3>额度</h3><div id="quota"></div>
- <h3>演示</h3>
+ <button id="stop" data-aria="stop" data-tip="stop">■ STOP</button>
+ <h3><span data-txt="attention">等你处理</span><span id="needN"></span></h3><div id="need"></div>
+ <h3 data-txt="team">团队</h3><div id="seats"></div>
+ <h3 data-txt="tasks">任务</h3><div id="tickets"></div>
+ <h3 data-txt="quota">额度</h3><div id="quota"></div>
+ <!-- prototype-scenarios -->
+ <h3 data-txt="demos">演示</h3>
  <div id="demo">
-  <button data-demo="direct">直接回答</button><button data-demo="deny">不让听</button><button data-demo="review">两人复审</button>
-  <button data-demo="busy">忙时换人</button><button data-demo="unknown">STOP 后不明</button><button data-demo="rework">重做看旧版</button>
+  <button data-demo="direct" data-txt="directDemo">直接回答</button><button data-demo="deny" data-txt="denyDemo">不让听</button><button data-demo="review" data-txt="reviewDemo">两人复审</button>
+  <button data-demo="busy" data-txt="busyDemo">忙时换人</button><button data-demo="unknown" data-txt="unknownDemo">STOP 后不明</button><button data-demo="rework" data-txt="reworkDemo">重做看旧版</button>
  </div>
- <div class="card"><small>Desk 开着时，这里指定它听成什么：</small><select id="fake"><option value="dispatch">派活</option><option value="lead">复杂任务</option><option value="chat">只聊聊</option><option value="deny">这次别派</option><option value="clarify">没听明白</option><option value="invalid">没回话</option></select></div>
+ <div class="card"><small data-txt="deskHint">Desk 开着时，这里指定它听成什么：</small><select id="fake"><option value="dispatch" data-txt="dispatch">派活</option><option value="lead" data-txt="lead">复杂任务</option><option value="chat" data-txt="chat">只聊聊</option><option value="deny" data-txt="deny">这次别派</option><option value="clarify" data-txt="clarify">没听明白</option><option value="invalid" data-txt="invalid">没回话</option></select></div>
 </aside>
 </main>
+<script src="language.js"></script>
+<script src="theme.js"></script>
 <script>
 const $=s=>document.querySelector(s);
+const {text:t,english}=window.SummonLanguage;
+const local=(zh,en)=>english()?en:zh;
+const phrase=(zh,en)=>[zh,en];
+const pick=value=>Array.isArray(value)?local(...value):value;
+const noticeText=new WeakMap();
+const roomName=g=>g===groups[0]?t('mainGroup'):g.name;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const link=s=>s.replace(/#(\d+)/g,'<span class="tk" data-go="$1">#$1</span>');
 // route id -> what the real config would report
@@ -195,18 +242,18 @@ const CORE=['triage','lead','work'];
 const inGroup=(g,p)=>CORE.includes(p.name)||g.members.includes(p.name);
 const jobsHere=()=>jobs.filter(j=>j.group===G);
 const posLabel=n=>n==='triage'?'Desk':n==='work'?'Work':n==='lead'?'Lead':n.startsWith('review')?'Review '+n.slice(7).toUpperCase():n.startsWith('lead')?'Lead '+n.slice(5).toUpperCase():'Work '+n.slice(5).toUpperCase();
-const STATE={reserved:['待发','g'],running:['在做','g'],waiting:['等你操作','y'],returned:['待看','y'],read:['待测','y'],verified:['待通过','y'],accepted:['已通过','z'],answered:['已回答','z'],unknown:['结果不明','r'],failed:['失败','r'],blocked:['卡住','r'],stale:['旧版本','z'],cancelled:['已取消','z'],closed:['已结束·没通过','z']};
+const STATE={reserved:['queued','g'],running:['running','g'],waiting:['waitingForYou','y'],returned:['toReview','y'],read:['toTest','y'],verified:['toAccept','y'],accepted:['accepted','z'],answered:['answered','z'],unknown:['unknown','r'],failed:['failed','r'],blocked:['blocked','r'],stale:['stale','z'],cancelled:['cancelled','z'],closed:['notAccepted','z']};
 const busyState=['reserved','running','waiting','unknown'];
 const needState=['waiting','returned','read','verified','unknown','failed','blocked'];
-const tierOf=(pos,route)=>pos.startsWith('work')?'一档':ROUTES[route].tier||ROUTES[route].effort;
+const tierOf=(pos,route)=>t(pos.startsWith('work')?'tier1':route==='kimi'?'tier2':'byTask');
 const current=p=>jobs.find(j=>j.pos===p&&busyState.includes(j.state));
 // a position stays occupied while running, waiting, unknown or awaiting acceptance
 const holding=p=>jobs.find(j=>j.pos===p&&[...busyState,'returned','read','verified'].includes(j.state));
-const posState=p=>{const j=current(p.name);return !j?'闲':j.state==='unknown'?'不明':j.state==='waiting'?'等你':'忙'};
+const posState=p=>{const j=current(p.name);return !j?'demoIdle':j.state==='unknown'?'demoUnknown':j.state==='waiting'?'demoWaiting':'demoBusy'};
 
 /* ---------- own name and picture, this browser only ---------- */
 const me={name:'',pic:''};try{Object.assign(me,JSON.parse(localStorage.getItem('summon.me')||'{}'))}catch{}
-const myName=()=>me.name||'你';
+const myName=()=>me.name||t('you');
 const myAv=()=>esc(myName().slice(0,2))+(me.pic.startsWith('data:image/')?`<img src="${esc(me.pic)}" alt="">`:'');
 function saveMe(){try{localStorage.setItem('summon.me',JSON.stringify(me))}catch{}groups.flatMap(g=>[...g.log.querySelectorAll('.m.me')]).forEach(m=>{m.querySelector('.av').innerHTML=myAv();m.querySelector('.who').textContent=myName()})}
 // product logos from ./logos, initials if a file is missing
@@ -216,52 +263,72 @@ function add(cls,av,who,body){const d=document.createElement('div');d.className=
 const mine=t=>add(' me',`<div class="av" style="background:var(--ac)">${myAv()}</div>`,esc(myName()),esc(t));
 function say(pos,html,cmd){
  const p=positions.find(x=>x.name===pos),r=p&&ROUTES[p.route];
- add('',p?`<div class="av" data-pos="${p.name}" data-route="${p.route}">${posLabel(p.name).slice(0,2)}${pic(p.route)}</div>`:'<div class="av">S</div>',
-  p?posLabel(p.name)+' · '+r.model:'Summon',link(html)+(cmd?`<div class="cmd">→ ${esc(cmd)}</div>`:''));
+ const entry=add('',p?`<div class="av" data-pos="${p.name}" data-route="${p.route}">${posLabel(p.name).slice(0,2)}${pic(p.route)}</div>`:'<div class="av">S</div>',
+  p?posLabel(p.name)+' · '+r.model:'Summon',link(pick(html))+(cmd?`<div class="cmd">→ ${esc(cmd)}</div>`:''));
+ if(Array.isArray(html))noticeText.set(entry.querySelector('.bub'),html);
 }
-let revision=0;
+let revision=0,paintApproval;
+addEventListener('summon-language',()=>{
+ if($('#confirm').style.display==='block')paintApproval();
+ for(const group of groups){
+  for(const bubble of group.log.querySelectorAll('.bub')){
+   const pair=noticeText.get(bubble);
+   if(pair){
+    const command=bubble.querySelector('.cmd');
+    bubble.innerHTML=link(pick(pair));
+    if(command)bubble.append(command);
+   }
+  }
+  if(!me.name)for(const row of group.log.querySelectorAll('.me')){
+   row.querySelector('.who').textContent=myName();row.querySelector('.av').innerHTML=myAv();
+  }
+ }
+ const route=$('#addRoute').value;
+ draw();
+ if(route)$('#addRoute').value=route;
+});
 function invalidate(){
  revision++;
  if($('#confirm').style.display==='block'){
-  $('#confirm').style.display='none';say(null,'团队、群或控制状态已变，确认作废，请重新提交。');
+  $('#confirm').style.display='none';say(null,phrase('团队、群或控制状态已变，确认作废，请重新提交。','Team, group or controls changed. Submit again to confirm.'));
  }
 }
 function ask(title,body,yes,no){
  const pin=++revision,expires=Date.now()+60000;
 
- const c=$('#confirm');c.style.display='block';c.querySelector('p').textContent=title;c.querySelector('pre').textContent=body;
+ const c=$('#confirm');c.style.display='block';paintApproval=()=>{c.querySelector('p').textContent=pick(title);c.querySelector('pre').textContent=pick(body)};paintApproval();
  $('#yes').onclick=()=>{if(pin!==revision||Date.now()>=expires)return invalidate();revision++;c.style.display='none';yes();draw()};
- $('#no').onclick=()=>{revision++;c.style.display='none';(no||(()=>say(null,'好，什么都没发。')))();draw()};
+ $('#no').onclick=()=>{revision++;c.style.display='none';(no||(()=>say(null,phrase('好，什么都没发。','Nothing was sent.'))))();draw()};
 }
 
 /* ---------- actions: each one maps to an existing command ---------- */
 function submit(pos,line,cmd,opts={}){
  const p=positions.find(x=>x.name===pos);
- if(paused)return say(null,'暂停中，这句没派出去。恢复后要自己再发。');
- if(!p)return say(null,'没有这个位置，没派。');
- if(holding(pos))return say(null,`${posLabel(pos)} 正被 #${holding(pos).number} 占着，这句没派出去，也不排队。`);
+ if(paused)return say(null,phrase('暂停中，这句没派出去。恢复后要自己再发。','Paused. Nothing was sent. Submit again after resuming.'));
+ if(!p)return say(null,phrase('没有这个位置，没派。','Unknown role. Nothing was sent.'));
+ if(holding(pos))return say(null,phrase(`${posLabel(pos)} 正被 #${holding(pos).number} 占着，这句没派出去，也不排队。`,`${posLabel(pos)} is busy with #${holding(pos).number}. Nothing was sent or queued.`));
  const r=ROUTES[p.route];
- const j={number:nextNo++,group:to||G,pos,route:p.route,line,version:1,state:'running',requested:r.model+' / '+(pos.startsWith('work')?'low':r.effort),actual:'读不到',onDone:opts.onDone,old:[],discuss:!!opts.discuss,independent:opts.independent||'',src:'m'+Date.now()};
+ const j={number:nextNo++,group:to||G,pos,route:p.route,line,version:1,state:'running',requested:pos.startsWith('work')?'low':r.effort,actual:null,onDone:opts.onDone,old:[],discuss:!!opts.discuss,independent:opts.independent||'',src:'m'+Date.now()};
  jobs.push(j);const last=[...j.group.log.querySelectorAll('.m.me')].pop();if(last)last.id=j.src;
- say(pos,`#${j.number} ${opts.discuss?'开始讨论':'已发出'}。`,cmd);
+ say(pos,phrase(`#${j.number} ${opts.discuss?'开始讨论':'已发出'}。`,`#${j.number} ${opts.discuss?'Discussion started':'Sent'}.`),cmd);
  j.timer=setTimeout(()=>finish(j),opts.ms||2600);draw();return j;
 }
 function finish(j){
  if(j.state!=='running')return;
  to=j.group;
- j.actual=ROUTES[j.route].model+'（模拟回报）';
+ j.actual=ROUTES[j.route].model;
  j.state=j.discuss?'answered':'returned';
- j.output=j.discuss?'（示例）Lead 的直接回答。讨论不需要通过。':'（示例）结果和证据。做完不等于通过。';
- say(j.pos,`#${j.number} ${j.discuss?'回答好了。':'做完了'+(j.onDone?'。':'，等你看。')}`);if(j.onDone)j.onDone(j);to=null;draw();
+ j.output=j.discuss?local('（示例）Lead 的直接回答。讨论不需要通过。','(Demo) Lead replied directly. A discussion needs no acceptance.'):local('（示例）结果和证据。做完不等于通过。','(Demo) Result and supporting evidence. Acceptance is separate.');
+ say(j.pos,phrase(`#${j.number} ${j.discuss?'回答好了。':'做完了'+(j.onDone?'。':'，等你看。')}`,`#${j.number} ${j.discuss?'Answered.':j.onDone?'Done.':'Done. Review the result.'}`));if(j.onDone)j.onDone(j);to=null;draw();
 }
 function setPause(v,why){invalidate();
- paused=v;say(null,v?(why||'已暂停派发。正在做的会继续做完。'):'已恢复派发。停住的不会自动重发。',v?'/summon pause':'/summon resume');draw();
+ paused=v;say(null,v?(why||phrase('已暂停派发。正在做的会继续做完。','Dispatch paused. Running tasks will finish.')):phrase('已恢复派发。停住的不会自动重发。','Dispatch resumed. Stopped tasks will not restart.'),v?'/summon pause':'/summon resume');draw();
 }
 function emergency(){
  invalidate();
  paused=true;const run=jobs.filter(j=>j.state==='running');
  run.forEach(j=>{clearTimeout(j.timer);j.state=j.route==='ds'||j.route==='kimi'?'unknown':j.state;if(j.state==='running')j.timer=setTimeout(()=>finish(j),2600)});
- say(null,'STOP：不再派新任务，并尝试中断本机正在跑的。云端那边可能停不下来，先查状态。','/summon stop');draw();
+ say(null,phrase('STOP：不再派新任务，并尝试中断本机正在跑的。云端那边可能停不下来，先查状态。','STOP requested. Dispatch paused. Check local and remote tasks as some may still be running.'),'/summon stop');draw();
 }
 function send(text){
  const s=text.trim();mine(s);
@@ -271,32 +338,33 @@ function send(text){
  if(m=s.match(/^\/summon\s+(status|stop|pause|resume)$/))return ({status,stop:emergency,pause:()=>setPause(true),resume:askResume})[m[1]]();
  if(m=s.match(/^\/summon\s+show\s+#?(\d+)$/))return show(+m[1]);
  if(m=s.match(/^[@＠](codex|claude|agy|ds)[ \t:：]+([\s\S]+)$/i)){
-  if(/[@＠]/.test(m[2]))return say(null,'未派发，请分步派发。');
+  if(/[@＠]/.test(m[2]))return say(null,phrase('未派发，请分步派发。','Nothing was sent. Send one step at a time.'));
   const t=m[1].toLowerCase(),p=positions.find(x=>x.route===t&&inGroup(G,x)&&!holding(x.name))||(paused?null:seatFor(t));
-  if(!p)return say(null,`${t} 现在没空，没派。`);
+  if(!p)return say(null,phrase(`${t} 现在没空，没派。`,`${t} is busy. Nothing was sent.`));
   return submit(p.name,m[2],'@'+t+' …');
  }
- if(/[@＠]/.test(s))return say(null,'未派发，请分步派发。');
+ if(/[@＠]/.test(s))return say(null,phrase('未派发，请分步派发。','Nothing was sent. Send one step at a time.'));
  if(m=s.match(/^\/(chat|work|mixed)\s+([\s\S]+)$/)){const pos=m[1]==='work'?'work':'lead';return submit(pos,m[2],'/'+m[1]+' …',{discuss:m[1]==='chat'})}
- if(/^[@＠\/!]/.test(s))return say(null,'没认出这个名字或命令，没派。');
- if(!deskOn)return say(null,'Desk 没开，这句没派。用 @名字 直接叫，或打开右上角的 Desk。');
- if(paused)return say(null,'暂停中。说“恢复”之后再发。');
- ask('让 Desk 听这句？',s,()=>triage(s));
+ if(/^[@＠\/!]/.test(s))return say(null,phrase('没认出这个名字或命令，没派。','Unknown name or command. Nothing was sent.'));
+ if(!deskOn)return say(null,phrase('Desk 没开，这句没派。用 @名字 直接叫，或打开右上角的 Desk。','Desk is off. Use an @mention or turn on Desk. Nothing was sent.'));
+ if(paused)return say(null,phrase('暂停中。说“恢复”之后再发。','Paused. Resume dispatch before sending.'));
+ ask(phrase('让 Desk 听这句？','Send this message to Desk?'),s,()=>triage(s));
 }
-const HEARD={dispatch:'派活',lead:'复杂任务',chat:'只聊聊'};
+const heard=action=>phrase('听成：'+({dispatch:'派活',lead:'复杂任务',chat:'只聊聊'})[action],
+  'Desk suggests '+({dispatch:'dispatch',lead:'a complex task',chat:'a discussion'})[action]+'.');
 function triage(s){
  const a=$('#fake').value;
- if(a==='invalid')return say('triage','Desk 没回话，没派。你是想聊聊，还是要动手做？');
- if(a==='deny')return say('triage','听成：这次不要派。');
- if(a==='clarify')return say('triage','没听明白，没派。聊聊、查旧任务，还是动手做？');
+ if(a==='invalid')return say('triage',phrase('Desk 没回话，没派。你是想聊聊，还是要动手做？','No reply from Desk. Do you want a discussion or a task?'));
+ if(a==='deny')return say('triage',phrase('听成：这次不要派。','Desk understood this as a request to skip dispatch.'));
+ if(a==='clarify')return say('triage',phrase('没听明白，没派。聊聊、查旧任务，还是动手做？','Nothing was sent. Do you want a discussion, a status check or a new task?'));
  const pos=a==='dispatch'?'work':'lead',p=positions.find(x=>x.name===pos);
- say('triage','听成：'+HEARD[a]);
- ask(`${a==='chat'?'只聊不动手，':'只读处理，'}交给 ${posLabel(pos)}（${ROUTES[p.route].model}）？`,s,()=>submit(pos,s,'intake → '+pos,{discuss:a==='chat'}),()=>say(null,'没交出去。'));
+ say('triage',heard(a));
+ ask(phrase(`${a==='chat'?'只聊不动手，':'只读处理，'}交给 ${posLabel(pos)}（${ROUTES[p.route].model}）？`,`Send a ${a==='chat'?'discussion':'read-only request'} to ${posLabel(pos)} (${ROUTES[p.route].model})?`),s,()=>submit(pos,s,'intake → '+pos,{discuss:a==='chat'}),()=>say(null,phrase('没交出去。','No handoff.')));
 }
-function askResume(){ask('恢复派发？','停住和结果不明的任务不会自动重发。',()=>setPause(false),()=>say(null,'继续暂停。'))}
-function status(){say(null,jobsHere().length?jobsHere().map(j=>`#${j.number} ${posLabel(j.pos)} ${STATE[j.state][0]}`).join('\n'):'还没有任务。','/summon status')}
+function askResume(){ask(phrase('恢复派发？','Resume dispatch?'),phrase('停住和结果不明的任务不会自动重发。','Stopped or unresolved tasks will not restart.'),()=>setPause(false),()=>say(null,phrase('继续暂停。','Still paused.')))}
+function status(){say(null,jobsHere().length?jobsHere().map(j=>`#${j.number} ${posLabel(j.pos)} ${t(STATE[j.state][0])}`).join('\n'):phrase('还没有任务。','No tasks yet.'),'/summon status')}
 function show(n){
- const j=jobs.find(x=>x.number===n);if(!j)return say(null,'没找到这个任务。');
+ const j=jobs.find(x=>x.number===n);if(!j)return say(null,phrase('没找到这个任务。','Task not found.'));
  if(j.group!==G)openGroup(j.group);
  if(j.state==='returned')j.state='read';
  j.open=true;draw();
@@ -306,30 +374,30 @@ function act(kind,n){
  const j=jobs.find(x=>x.number===n);
  if(kind==='show')return show(n);
  if(kind==='src'){const el=document.getElementById(j.src);if(el){el.scrollIntoView({block:'center'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1500)}return}
- if(kind==='check'){say(null,`#${n} 还是查不到结果。不会重发。`,'/summon check '+n);return}
- if(kind==='verify'){j.state='verified';say(null,`#${n} 测试过了（模拟）。还没点通过。`,'/summon verify '+n)}
- if(kind==='review')return ask(`看过证据，通过 #${n}？`,j.output+(j.independent?`\n需要另一个模型复审：${j.independent}`:''),()=>{j.state='accepted';say(null,`#${n} 已通过。`,'/summon review '+n)},()=>say(null,`#${n} 没通过。`));
- if(kind==='rework')return ask(`#${n} 重做？旧结果作废，但保留记录。`,j.line,()=>{j.old.push({version:j.version,output:j.output});j.version++;j.state='running';j.output='';say(j.pos,`#${n} 重做，第 ${j.version} 版。`,'/summon revise #'+n+' 原话');j.timer=setTimeout(()=>finish(j),2600)});
- if(kind==='close'){j.state='closed';say(null,`#${n} 已结束。结束不等于通过。`,'/summon close '+n)}
+ if(kind==='check'){say(null,phrase(`#${n} 还是查不到结果。不会重发。`,`#${n} Outcome still unknown. No retry.`),'/summon check '+n);return}
+ if(kind==='verify'){j.state='verified';say(null,phrase(`#${n} 测试过了（模拟）。还没点通过。`,`#${n} Tests passed (simulation). Awaiting acceptance.`),'/summon verify '+n)}
+ if(kind==='review')return ask(phrase(`看过证据，通过 #${n}？`,`Accept #${n} after checking the evidence?`),j.output+(j.independent?'\n'+local('需要另一个模型复审：','Independent review by ')+j.independent:''),()=>{j.state='accepted';say(null,phrase(`#${n} 已通过。`,`#${n} Accepted.`),'/summon review '+n)},()=>say(null,phrase(`#${n} 没通过。`,`#${n} Not accepted.`)));
+ if(kind==='rework')return ask(phrase(`#${n} 重做？旧结果作废，但保留记录。`,`Revise #${n}? The previous result will remain in history.`),j.line,()=>{j.old.push({version:j.version,output:j.output});j.version++;j.state='running';j.output='';say(j.pos,phrase(`#${n} 重做，第 ${j.version} 版。`,`#${n} Revising to version ${j.version}.`),'/summon revise #'+n+' 原话');j.timer=setTimeout(()=>finish(j),2600)});
+ if(kind==='close'){j.state='closed';say(null,phrase(`#${n} 已结束。结束不等于通过。`,`#${n} Closed without acceptance.`),'/summon close '+n)}
  draw();
 }
 
 /* ---------- groups ---------- */
 function openGroup(g){invalidate();
  // a pending question never follows you into another group
- if($('#confirm').style.display==='block'){$('#confirm').style.display='none';say(null,'切换了群，刚才那条没发。')}
+ if($('#confirm').style.display==='block'){$('#confirm').style.display='none';say(null,phrase('切换了群，刚才那条没发。','Group changed. The last message was not sent.'))}
  G=g;$('#who').close();$('#chat').replaceChildren(g.log);$('#chat').scrollTop=1e9;draw();
 }
 function groupForm(){$('#gname').value='';$('#grp').showModal()}
 function createGroup(){
  const name=$('#gname').value.trim();if(!name)return false;
  const g=newGroup(name,[]);groups.push(g);openGroup(g);
- say(null,`群建好了：${esc(name)}。要人的时候 Desk 会拉进来。`);return true;
+ say(null,phrase(`群建好了：${esc(name)}。要人的时候 Desk 会拉进来。`,`Created group ${esc(name)}. Desk adds members as needed.`));return true;
 }
 // pulls a seat into this group and says so; joining never dispatches anything
 function pull(name,route){
  let p=positions.find(x=>x.name===name);if(!p){p={name,route};positions.push(p)}
- if(!inGroup(G,p)){G.members.push(name);say(deskOn?'triage':null,`拉了 ${posLabel(name)}（${ROUTES[p.route].model}）进群。`)}
+ if(!inGroup(G,p)){G.members.push(name);say(deskOn?'triage':null,phrase(`拉了 ${posLabel(name)}（${ROUTES[p.route].model}）进群。`,`Added ${posLabel(name)} (${ROUTES[p.route].model}) to this group.`))}
  return p;
 }
 // an idle seat that runs this route, from any group, else a new extra seat
@@ -343,60 +411,61 @@ function seatFor(route){
 /* ---------- unattended: one yes, then no more prompts (/summon once) ---------- */
 function once(){
  const s=$('#in').value.trim();
- if(!s)return say(null,'先写好要做的事，再点“无人值守”。');
- if(/[@＠]/.test(s))return say(null,'未派发，请分步派发。');
+ if(!s)return say(null,phrase('先写好要做的事，再点“无人值守”。','Enter a task before selecting Run once.'));
+ if(/[@＠]/.test(s))return say(null,phrase('未派发，请分步派发。','Nothing was sent. Send one step at a time.'));
  const lead=positions.find(p=>p.name==='lead');
- if(!deskOn)return say(null,'“无人值守”要先打开 Desk，没派。');
- if(paused)return say(null,'暂停中，没派。');
- if(lead.route!=='agy')return say(null,'目前只有 Lead 是本机 AGY 时才能无人值守，没派。请在设置里换。');
- if(['triage','lead','work'].some(holding))return say(null,'Desk、Lead、Work 都空着才行，没派。');
- ask('同意一次就自己做完：Desk 听一次，Lead 最多两次，Work 一次，只读。做完仍要你点通过。',s,()=>{
+ if(!deskOn)return say(null,phrase('“无人值守”要先打开 Desk，没派。','Turn on Desk to use Run once. Nothing was sent.'));
+ if(paused)return say(null,phrase('暂停中，没派。','Paused. Nothing was sent.'));
+ if(lead.route!=='agy')return say(null,phrase('目前只有 Lead 是本机 AGY 时才能无人值守，没派。请在设置里换。','Run once requires a local AGY Lead. Change the binding in Settings.'));
+ if(['triage','lead','work'].some(holding))return say(null,phrase('Desk、Lead、Work 都空着才行，没派。','This prototype requires Desk, Lead and Work to be idle. Nothing was sent.'));
+ ask(phrase('同意一次就自己做完：Desk 听一次，Lead 最多两次，Work 一次，只读。做完仍要你点通过。','Approve a read-only run with up to one Desk call, two Lead calls and one Work call. Acceptance is separate.'),s,()=>{
   $('#in').value='';mine(s);const a=$('#fake').value;
-  if(!['dispatch','lead','chat'].includes(a))return say('triage',(a==='invalid'?'Desk 没回话':a==='deny'?'听成：这次不要派':'没听明白')+' · 停在这里，没派。');
-  say('triage','听成：'+HEARD[a],'/summon once …');
+  if(!['dispatch','lead','chat'].includes(a))return say('triage',phrase((a==='invalid'?'Desk 没回话':a==='deny'?'听成：这次不要派':'没听明白')+' · 停在这里，没派。',
+   (a==='invalid'?'Desk did not respond.':a==='deny'?'Dispatch declined.':'Clarification needed.')+' Nothing was sent.'));
+  say('triage',heard(a),'/summon once …');
   const free=j=>{j.state='closed'};
-  const work=()=>submit('work',s,'once → work',{ms:1200,onDone:j=>{free(j);if(a==='lead')say('lead','Lead 复查：没问题（模拟）。这还不算你通过。')}});
+  const work=()=>submit('work',s,'once → work',{ms:1200,onDone:j=>{free(j);if(a==='lead')say('lead',phrase('Lead 复查：没问题（模拟）。这还不算你通过。','Lead checked the result (simulation). It still needs your acceptance.'))}});
   if(a==='dispatch')return work();
   submit('lead',s,'once → lead',{discuss:a==='chat',ms:1200,onDone:j=>{if(a==='chat')return;free(j);work()}});
- },()=>say(null,'好，什么都没发。'));
+ },()=>say(null,phrase('好，什么都没发。','Nothing was sent.')));
 }
 
 /* ---------- board ---------- */
 function actions(j){
  const b=(k,t)=>`<button data-act="${k}" data-n="${j.number}">${t}</button>`;
- let out=b('show','看详情')+b('src','回到原话');
- if(j.state==='unknown')out+=b('check','查状态');
- if(['read','returned'].includes(j.state))out+=b('verify','跑测试')+b('rework','重做');
- if(j.state==='verified')out+=b('review','通过')+b('rework','重做');
- if(['returned','read','verified','failed','blocked'].includes(j.state))out+=b('close','结束任务');
+ let out=b('show',t('details'))+b('src',local('回到原话','Original request'));
+ if(j.state==='unknown')out+=b('check',local('查状态','Check status'));
+ if(['read','returned'].includes(j.state))out+=b('verify',t('verify'))+b('rework',t('redo'));
+ if(j.state==='verified')out+=b('review',t('review'))+b('rework',t('redo'));
+ if(['returned','read','verified','failed','blocked'].includes(j.state))out+=b('close',t('end'));
  return out;
 }
 function draw(){
- $('#deskSw').textContent='Desk '+(deskOn?'开':'关');$('#deskSw').className=deskOn?'pri':'';
- $('#pauseBtn').textContent=paused?'已暂停 · 恢复':'暂停';
+ $('#deskSw').textContent=local(deskOn?'Desk 开':'Desk 关',deskOn?'Desk on':'Desk off');$('#deskSw').className=deskOn?'pri':'';
+ $('#pauseBtn').textContent=t(paused?'resume':'pause');
  const need=jobs.filter(j=>needState.includes(j.state));
  $('#needN').textContent=need.length||'';
- $('#need').innerHTML=need.map(j=>`<div class="card t ${STATE[j.state][1]}"><span class="tk" data-go="${j.number}">#${j.number}</span> ${STATE[j.state][0]}<small>${groups.length>1?esc(j.group.name)+' · ':''}${j.state==='unknown'?'下一步：查状态，别重发':j.state==='verified'?'下一步：看过证据后点通过':j.state==='returned'?'下一步：看结果':j.state==='read'?'下一步：跑测试或重做':'下一步：打开看原因'}</small></div>`).join('')||'<small style="color:var(--dim)">没有</small>';
- $('#seats').innerHTML=positions.filter(p=>inGroup(G,p)).map(p=>{const r=ROUTES[p.route],h=holding(p.name),st=posState(p);return `<div class="card seat"><div class="av" data-pos="${p.name}" data-route="${p.route}">${pic(p.route)}</div><div><b>${posLabel(p.name)}</b>${p.locked?' 🔒':''}<small>${r.model} · ${tierOf(p.name,p.route)}${p.name==='triage'&&!deskOn?' · 没开':''}</small></div><small>${st==='闲'&&h?'等你看 #'+h.number:st}</small></div>`}).join('');
+ $('#need').innerHTML=need.map(j=>`<div class="card t ${STATE[j.state][1]}"><span class="tk" data-go="${j.number}">#${j.number}</span> ${t(STATE[j.state][0])}<small>${groups.length>1?esc(roomName(j.group))+' · ':''}${j.state==='unknown'?local('下一步：查状态，别重发','Check the status. Do not resend.'):j.state==='verified'?local('下一步：看过证据后点通过','Check evidence before accepting.'):j.state==='returned'?local('下一步：看结果','Review the result.'):j.state==='read'?local('下一步：跑测试或重做','Test or revise.'):local('下一步：打开看原因','Open the task for details.')}</small></div>`).join('')||`<small style="color:var(--dim)">${local('没有','None')}</small>`;
+ $('#seats').innerHTML=positions.filter(p=>inGroup(G,p)).map(p=>{const r=ROUTES[p.route],h=holding(p.name),st=posState(p);return `<div class="card seat"><div class="av" data-pos="${p.name}" data-route="${p.route}">${pic(p.route)}</div><div><b>${posLabel(p.name)}</b>${p.locked?' 🔒':''}<small>${r.model} · ${tierOf(p.name,p.route)}${p.name==='triage'&&!deskOn?local(' · 没开',' · Off'):''}</small></div><small>${st==='demoIdle'&&h?local('等你看 #','Review #')+h.number:t(st)}</small></div>`}).join('');
  const order={r:0,y:1,g:2,z:3};
  const open=new Set([...document.querySelectorAll('#tickets details[open]')].map(d=>+d.dataset.t));
- $('#tickets').innerHTML=jobsHere().sort((a,b)=>order[STATE[a.state][1]]-order[STATE[b.state][1]]||b.number-a.number).map(j=>`<details class="card t ${STATE[j.state][1]}" data-t="${j.number}" ${j.open||open.has(j.number)?'open':''}><summary><span class="tk">#${j.number}</span><b>${esc(j.line)}</b><span>${STATE[j.state][0]}</span></summary><p>原话：${esc(j.line)}
-${posLabel(j.pos)} · 第 ${j.version} 版
-设定 ${j.requested}
-实际 ${j.actual} · 实际档位读不到${j.independent?'\n需另一个模型复审 '+j.independent:''}${j.output?'\n结果 '+j.output:''}${j.old.map(o=>`\n第 ${o.version} 版（已作废）${o.output}`).join('')}</p>${actions(j)}</details>`).join('')||'<small style="color:var(--dim)">还没有任务</small>';
+ $('#tickets').innerHTML=jobsHere().sort((a,b)=>order[STATE[a.state][1]]-order[STATE[b.state][1]]||b.number-a.number).map(j=>`<details class="card t ${STATE[j.state][1]}" data-t="${j.number}" ${j.open||open.has(j.number)?'open':''}><summary><span class="tk">#${j.number}</span><b>${esc(j.line)}</b><span>${t(STATE[j.state][0])}</span></summary><p>${local('原话：','Original  ')}${esc(j.line)}
+${posLabel(j.pos)} · v${j.version}
+${t('requested',ROUTES[j.route].model+' / '+(j.requested==='按任务'?t('byTask'):j.requested))}
+${t('actual',j.actual?j.actual+local('（模拟回报）',' (demo)'):t('unknownValue'))} · ${local('实际档位读不到','Effort unknown')}${j.independent?'\n'+local('需另一个模型复审 ','Independent review by ')+j.independent:''}${j.output?'\n'+local('结果 ','Result ')+esc(j.output):''}${j.old.map(o=>`\nv${o.version} · ${t('stale')} · ${esc(o.output)}`).join('')}</p>${actions(j)}</details>`).join('')||`<small style="color:var(--dim)">${local('还没有任务','No tasks yet')}</small>`;
  document.querySelectorAll('#tickets details').forEach(d=>d.ontoggle=()=>{const j=jobs.find(x=>x.number===+d.dataset.t);if(j)j.open=d.open});
- $('#groups').innerHTML=groups.map(g=>{const n=need.filter(j=>j.group===g).length;return `<button data-g="${g.id}" class="${g===G?'on':''}"><span># ${esc(g.name)}</span>${n?`<i>${n}</i>`:''}</button>`}).join('')+'<button id="newg">＋ 新建群</button>';
- $('#quota').innerHTML=`<div class="card"><b style="font-size:13px">Codex</b><div class="q"><span>本周剩 58.0%（模拟）</span><span>重置 12-28T14:00Z</span></div><div class="bar"><i style="width:58%"></i></div></div><div class="card"><b style="font-size:13px">AGY</b><div class="q"><span>剩多少读不到</span><span>重置时间读不到</span></div></div><div class="card"><b style="font-size:13px">Claude</b><div class="q"><span>读不到</span></div></div><div class="card"><b style="font-size:13px">OpenCode Go（Kimi 和 DS 共用）</b><div class="q"><span>读不到</span></div></div>`;
+ $('#groups').innerHTML=groups.map(g=>{const n=need.filter(j=>j.group===g).length;return `<button data-g="${g.id}" class="${g===G?'on':''}"><span># ${esc(roomName(g))}</span>${n?`<i>${n}</i>`:''}</button>`}).join('')+`<button id="newg">${t('newGroup')}</button>`;
+ $('#quota').innerHTML=`<div class="card"><b style="font-size:13px">Codex</b><div class="q"><span>${local('本周剩 58.0%（模拟）','58.0% left this week (demo)')}</span><span>${local('重置 12-28T14:00Z','Resets 12-28T14:00Z')}</span></div><div class="bar"><i style="width:58%"></i></div></div><div class="card"><b style="font-size:13px">AGY</b><div class="q"><span>${local('剩多少读不到','Balance unknown')}</span><span>${local('重置时间读不到','Reset unknown')}</span></div></div><div class="card"><b style="font-size:13px">Claude</b><div class="q"><span>${t('unknownValue')}</span></div></div><div class="card"><b style="font-size:13px">${local('OpenCode Go（Kimi 和 DS 共用）','OpenCode Go (Kimi and DS)')}</b><div class="q"><span>${t('unknownValue')}</span></div></div>`;
  if($('#set').open)drawSettings();
 }
 function drawSettings(){
- $('#rows').innerHTML=positions.map(p=>{const h=holding(p.name),dis=p.locked||h,choices=Object.keys(ROUTES).filter(k=>p.locked?k===p.route:k!=='kimi'&&(p.name.startsWith('work')||k!=='ds'));return `<div class="row"><b>${posLabel(p.name)}</b><select data-slot="${p.name}" ${dis?'disabled':''}>${choices.map(k=>`<option value="${k}" ${k===p.route?'selected':''}>${ROUTES[k].model}</option>`).join('')}</select>${p.locked?(p.name==='work'?'<small>固定用 DS（后台目前只固定了一档）</small>':'<small>固定不换</small>'):h?`<small>#${h.number} 还没结束，不能换</small>`:p.name!=='lead'?`<button type="button" data-drop="${p.name}">移除</button>`:''}</div>`}).join('');
+ $('#rows').innerHTML=positions.map(p=>{const h=holding(p.name),dis=p.locked||h,choices=Object.keys(ROUTES).filter(k=>p.locked?k===p.route:k!=='kimi'&&(p.name.startsWith('work')||k!=='ds'));return `<div class="row"><b>${posLabel(p.name)}</b><select data-slot="${p.name}" ${dis?'disabled':''}>${choices.map(k=>`<option value="${k}" ${k===p.route?'selected':''}>${ROUTES[k].model}</option>`).join('')}</select>${p.locked?(p.name==='work'?`<small>${local('固定用 DS（一档）','Fixed to DS (tier 1)')}</small>`:`<small>${local('固定不换','Fixed')}</small>`):h?`<small>#${h.number} ${local('还没结束，不能换','must close before rebinding')}</small>`:p.name!=='lead'?`<button type="button" data-drop="${p.name}">${local('移除','Remove')}</button>`:''}</div>`}).join('');
  $('#addRoute').innerHTML=($('#addPos').value.startsWith('work')?['ds','codex','claude','agy']:['codex','claude','agy']).map(k=>`<option value="${k}">${ROUTES[k].model}</option>`).join('');
 }
 function showWho(name,route,at){
  const p=positions.find(x=>x.name===name),r=ROUTES[route],here=p&&p.route===route,h=here&&holding(name);
  const mineJobs=jobs.filter(j=>j.route===route),row=(a,b)=>`<p><span>${a}</span><b>${b}</b></p>`;
- $('#who').innerHTML=`<div class="av">${pic(route)}</div><h4>${r.model}</h4>${row('位置',posLabel(name)+(here?'':'（已换下）'))}${row('思考档位',tierOf(name,route))}${row('实际用的档','读不到')}${row('现在',h?link('#'+h.number)+' '+STATE[h.state][0]:'闲')}${row('额度',route==='codex'?'本周剩 58%（模拟）':'读不到')}${row('做过 / 通过 / 重做',mineJobs.length+' / '+mineJobs.filter(j=>j.state==='accepted').length+' / '+mineJobs.reduce((n,j)=>n+j.version-1,0))}<form method="dialog" style="text-align:right">${here&&['codex','claude','agy','ds'].includes(route)?`<button type="button" data-at="${route}">@它</button> `:''}<button class="pri">关</button></form>`;
+ $('#who').innerHTML=`<div class="av">${pic(route)}</div><h4>${r.model}</h4>${row(local('位置','Role'),posLabel(name)+(here?'':local('（已换下）',' (reassigned)')))}${row(local('思考档位','Effort'),tierOf(name,route))}${row(local('实际用的档','Observed effort'),t('unknownValue'))}${row(local('现在','Status'),h?link('#'+h.number)+' '+t(STATE[h.state][0]):t('demoIdle'))}${row(t('quota'),route==='codex'?local('本周剩 58%（模拟）','58% left this week (demo)'):t('unknownValue'))}${row(local('做过 / 通过 / 重做','Tasks / accepted / revised'),mineJobs.length+' / '+mineJobs.filter(j=>j.state==='accepted').length+' / '+mineJobs.reduce((n,j)=>n+j.version-1,0))}<form method="dialog" style="text-align:right">${here&&['codex','claude','agy','ds'].includes(route)?`<button type="button" data-at="${route}">${local('@它','Mention')}</button> `:''}<button class="pri">${local('关','Close')}</button></form>`;
  const w=$('#who');if(w.open)w.close();w.show();
  const b=at.getBoundingClientRect(),H=w.offsetHeight,W=w.offsetWidth;
  w.style.top=(b.bottom+6+H<=innerHeight-8?b.bottom+6:Math.max(8,b.top-6-H))+'px';
@@ -404,15 +473,16 @@ function showWho(name,route,at){
 }
 
 /* ---------- the six first-round scenarios from the handoff ---------- */
-function ensureRoom(){if(paused){paused=false;say(null,'（演示）先解除暂停。')}jobs.forEach(j=>{if(busyState.includes(j.state)||['returned','read','verified'].includes(j.state)){clearTimeout(j.timer);j.state='cancelled'}})}
+function ensureRoom(){if(paused){paused=false;say(null,phrase('（演示）先解除暂停。','Resumed for this demo.'))}jobs.forEach(j=>{if(busyState.includes(j.state)||['returned','read','verified'].includes(j.state)){clearTimeout(j.timer);j.state='cancelled'}})}
 const DEMOS={
- direct(){ensureRoom();const t='这两个方案哪个更稳？';mine('/chat '+t);submit('lead',t,'/chat …',{discuss:true,ms:1200})},
- deny(){ensureRoom();deskOn=true;draw();$('#fake').value='dispatch';const t='把登录页改一下';mine(t);ask('让 Desk 听这句？',t,()=>triage(t))},
- review(){ensureRoom();const t='改支付回调，要求 codex 和 claude 各自复审';mine('/work '+t);
-  ask('Desk 听出的要求（发出前给你看）',`要另一个模型复审\n复审人：codex、claude\n\n点了复审人不会自动派给他们。\n\n原话：${t}`,()=>{pull('review.a','codex');pull('review.b','claude');submit('work',t,'/work …',{independent:'codex, claude'})})},
- busy(){ensureRoom();const t='查一下这个报错';mine('/mixed '+t);submit('lead',t,'/mixed …',{ms:60000});$('#open').click()},
- unknown(){ensureRoom();const t='批量整理日志';mine('@ds '+t);submit('work',t,'@ds …',{ms:60000});setTimeout(emergency,900)},
- rework(){ensureRoom();const t='写发布说明';mine('/work '+t);const j=submit('work',t,'/work …',{ms:600});setTimeout(()=>{j.state='read';act('rework',j.number)},1100)}
+ direct(){ensureRoom();const t=local('这两个方案哪个更稳？','Which option is more reliable?');mine('/chat '+t);submit('lead',t,'/chat …',{discuss:true,ms:1200})},
+ deny(){ensureRoom();deskOn=true;draw();$('#fake').value='dispatch';const t=local('把登录页改一下','Update the sign-in page.');mine(t);ask(phrase('让 Desk 听这句？','Send this message to Desk?'),t,()=>triage(t))},
+ review(){ensureRoom();const t=local('改支付回调，要求 codex 和 claude 各自复审','Update the payment callback. Request separate reviews from codex and claude.');mine('/work '+t);
+  ask(phrase('Desk 听出的要求（发出前给你看）','Review the request identified by Desk'),phrase(`要另一个模型复审\n复审人：codex、claude\n\n点了复审人不会自动派给他们。\n\n原话：${t}`,
+    `Independent review requested from codex and claude. Listing reviewers does not dispatch tasks to them.\n\nOriginal  ${t}`),()=>{pull('review.a','codex');pull('review.b','claude');submit('work',t,'/work …',{independent:'codex, claude'})})},
+ busy(){ensureRoom();const t=local('查一下这个报错','Investigate this error.');mine('/mixed '+t);submit('lead',t,'/mixed …',{ms:60000});$('#open').click()},
+ unknown(){ensureRoom();const t=local('批量整理日志','Organize the logs.');mine('@ds '+t);submit('work',t,'@ds …',{ms:60000});setTimeout(emergency,900)},
+ rework(){ensureRoom();const t=local('写发布说明','Write release notes.');mine('/work '+t);const j=submit('work',t,'/work …',{ms:600});setTimeout(()=>{j.state='read';act('rework',j.number)},1100)}
 };
 
 document.addEventListener('click',e=>{
@@ -426,13 +496,13 @@ document.addEventListener('click',e=>{
  if(t.dataset.go){w.close();return show(+t.dataset.go)}
  if(t.dataset.act)return act(t.dataset.act,+t.dataset.n);
  if(t.dataset.demo)return DEMOS[t.dataset.demo]();
- if(t.dataset.drop){invalidate();const n=t.dataset.drop;positions=positions.filter(p=>p.name!==n);groups.forEach(g=>g.members=g.members.filter(m=>m!==n));say(null,posLabel(n)+' 已移除。','/summon slot drop '+n);return draw()}
+ if(t.dataset.drop){invalidate();const n=t.dataset.drop;positions=positions.filter(p=>p.name!==n);groups.forEach(g=>g.members=g.members.filter(m=>m!==n));say(null,phrase(posLabel(n)+' 已移除。',posLabel(n)+' removed.'),'/summon slot drop '+n);return draw()}
 });
-document.addEventListener('change',e=>{const n=e.target.dataset.slot;if(n){invalidate();const p=positions.find(x=>x.name===n);p.route=e.target.value;say(null,`${posLabel(n)} 换成 ${ROUTES[p.route].model}。`,`/summon slot set ${n} ${p.route}`);draw()}});
-$('#addBtn').onclick=()=>{invalidate();const n=$('#addPos').value,r=$('#addRoute').value;const had=positions.find(p=>p.name===n);if(had){if(inGroup(G,had))return say(null,posLabel(n)+' 这个位置已经有人了。');G.members.push(n);say(null,`${posLabel(n)} 进了本群。`);return draw()}positions.push({name:n,route:r});G.members.push(n);say(null,`加了 ${posLabel(n)}：${ROUTES[r].model}。加人不会自动派活。`,`/summon slot set ${n} ${r}`);draw()};
+document.addEventListener('change',e=>{const n=e.target.dataset.slot;if(n){invalidate();const p=positions.find(x=>x.name===n);p.route=e.target.value;say(null,phrase(`${posLabel(n)} 换成 ${ROUTES[p.route].model}。`,`${posLabel(n)} now uses ${ROUTES[p.route].model}.`),`/summon slot set ${n} ${p.route}`);draw()}});
+$('#addBtn').onclick=()=>{invalidate();const n=$('#addPos').value,r=$('#addRoute').value;const had=positions.find(p=>p.name===n);if(had){if(inGroup(G,had))return say(null,phrase(posLabel(n)+' 这个位置已经有人了。',posLabel(n)+' is already assigned.'));G.members.push(n);say(null,phrase(`${posLabel(n)} 进了本群。`,`${posLabel(n)} joined this group.`));return draw()}positions.push({name:n,route:r});G.members.push(n);say(null,phrase(`加了 ${posLabel(n)}：${ROUTES[r].model}。加人不会自动派活。`,`Added ${posLabel(n)} with ${ROUTES[r].model}. Nothing was sent.`),`/summon slot set ${n} ${r}`);draw()};
 $('#addPos').onchange=drawSettings;
 $('#open').onclick=()=>{$('#set').showModal();drawSettings()};
-$('#deskSw').onclick=()=>{invalidate();deskOn=!deskOn;say(null,deskOn?'Desk 开了（原型开关；真实版由配置决定）。':'Desk 关了：随口说的话不会发出去。');draw()};
+$('#deskSw').onclick=()=>{invalidate();deskOn=!deskOn;say(null,deskOn?phrase('Desk 开了（原型开关；真实版由配置决定）。','Desk enabled in this prototype. The live setting comes from your configuration.'):phrase('Desk 关了：随口说的话不会发出去。','Desk disabled. Ordinary chat will stay here.'));draw()};
 $('#pauseBtn').onclick=()=>paused?askResume():setPause(true);
 $('#stop').onclick=emergency;
 $('#once').onclick=()=>{once();draw()};
@@ -448,14 +518,14 @@ $('#mypicoff').onclick=()=>{me.pic='';$('#mypic').value='';saveMe()};
 $('#mypic').onchange=async e=>{const file=e.target.files[0];if(!file)return;
  try{const img=await createImageBitmap(file),d=Math.min(img.width,img.height),c=document.createElement('canvas');c.width=c.height=256;
   c.getContext('2d').drawImage(img,(img.width-d)/2,(img.height-d)/2,d,d,0,0,256,256);me.pic=c.toDataURL('image/jpeg',.9);saveMe()}
- catch{say(null,'这张图打不开，头像没改。')}};
+ catch{say(null,phrase('这张图打不开，头像没改。','Could not open this image. Avatar unchanged.'))}};
 addEventListener('keydown',e=>{if(e.key==='Escape')$('#who').close()});
 addEventListener('resize',()=>$('#who').close());
 $('#chat').addEventListener('scroll',()=>$('#who').close());
 $('#gf').onsubmit=e=>{if(!createGroup())e.preventDefault()};
 $('#gcancel').onclick=()=>$('#grp').close();
 $('#chat').replaceChildren(G.log);
-say(null,'Desk 没开。用 @名字 直接叫人；右下角有演示。');draw();
+say(null,phrase('Desk 没开。用 @名字 直接叫人；右下角有演示。','Desk is off. Use @mentions or try an example in the sidebar.'));draw();
 </script>
 </body>
 </html>

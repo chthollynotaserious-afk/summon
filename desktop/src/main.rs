@@ -2,11 +2,18 @@
 
 mod composer;
 mod guide;
+mod labels;
+mod language;
 mod launcher;
+mod presentation;
+mod preview;
+mod reports;
 mod shell;
 #[cfg(windows)]
 mod win_idle;
 mod wire;
+use labels::label;
+use presentation::{List, rows};
 use serde_json::json;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -34,6 +41,14 @@ fn meter(q: &wire::Quota) -> Meter {
 
 fn row(item: &Item) -> Row {
     Row {
+        // Interpret the host's existing status before any display translation.
+        state: match item.tag.as_str() {
+            "已回复" => "replied",
+            "待验收" => "pending",
+            "已验证" => "verified",
+            _ => "",
+        }
+        .into(),
         key: item.key.as_str().into(),
         provider: item.provider.as_str().into(),
         title: item.title.as_str().into(),
@@ -41,6 +56,7 @@ fn row(item: &Item) -> Row {
         subtitle: item.subtitle.as_str().into(),
         origin: item.origin.as_str().into(),
         body: item.body.as_str().into(),
+        display_body: Default::default(),
         stamp: item.stamp.as_str().into(),
         tag: item.tag.as_str().into(),
         route: item.route.as_str().into(),
@@ -50,11 +66,6 @@ fn row(item: &Item) -> Row {
         mentionable: item.mentionable,
         controlled: item.controlled,
     }
-}
-fn rows<'a>(items: impl IntoIterator<Item = &'a Item>) -> ModelRc<Row> {
-    ModelRc::new(VecModel::from(
-        items.into_iter().map(row).collect::<Vec<_>>(),
-    ))
 }
 fn restore(app: &App) {
     let _ = app.show();
@@ -115,6 +126,7 @@ fn stopping(line: &str) -> bool {
 }
 
 fn present(app: &App, s: &View) {
+    let english = app.get_english();
     if app.get_group() != s.group.as_str() {
         app.set_draft("".into());
         app.set_interject(false);
@@ -144,22 +156,33 @@ fn present(app: &App, s: &View) {
         .iter()
         .find(|g| g.key == s.group)
         .map(|g| g.title.as_str())
-        .unwrap_or("群聊");
-    app.set_group_name(title.into());
+        .unwrap_or_else(|| label("群聊", english));
+    app.set_group_name(labels::group(&s.group, title, english).into());
     app.set_project(s.project_name.as_str().into());
     app.set_library_only(s.library_only);
-    app.set_active_jobs(rows(s.activity.iter().filter(|j| j.busy)));
-    app.set_pending_jobs(rows(s.activity.iter().filter(|j| !j.busy)));
-    app.set_members(rows(&s.members));
-    app.set_quick_seats(rows(s.members.iter().take(3)));
-    app.set_groups(rows(&s.groups));
-    app.set_jobs(rows(&s.jobs));
+    app.set_active_jobs(rows(
+        s.activity.iter().filter(|j| j.busy),
+        List::Activity,
+        english,
+    ));
+    app.set_pending_jobs(rows(
+        s.activity.iter().filter(|j| !j.busy),
+        List::Activity,
+        english,
+    ));
+    app.set_members(rows(&s.members, List::Member, english));
+    app.set_quick_seats(rows(s.members.iter().take(3), List::Member, english));
+    app.set_groups(rows(&s.groups, List::Group, english));
+    app.set_jobs(rows(&s.jobs, List::Ticket, english));
     let pending = s.jobs.iter().filter(|j| j.pending);
     app.set_pending_count(pending.clone().count() as i32);
-    app.set_recent(rows(pending.take(4)));
-    app.set_messages(rows(s.jobs.iter().take(24).rev()));
+    app.set_recent(rows(pending.take(4), List::Ticket, english));
+    app.set_messages(rows(s.jobs.iter().take(24).rev(), List::Ticket, english));
     app.set_quotas(ModelRc::new(VecModel::from(
-        s.quotas.iter().map(meter).collect::<Vec<_>>(),
+        s.quotas
+            .iter()
+            .map(|q| presentation::meter(q, english))
+            .collect::<Vec<_>>(),
     )));
     app.set_paused(s.paused);
     app.set_halted(s.halted);
@@ -184,6 +207,7 @@ fn present(app: &App, s: &View) {
     }
 }
 fn member(app: &App, s: &View, seat: &str) {
+    let english = app.get_english();
     let Some(pin) = s.members.iter().find(|m| m.key == seat) else {
         if app.get_modal() == "member" {
             app.set_modal("".into());
@@ -195,7 +219,20 @@ fn member(app: &App, s: &View, seat: &str) {
         app.set_ticket("".into());
         app.set_detail_title(format!("{} · {}", pin.title, pin.tag).into());
         app.set_detail_text(
-            format!("{} · {}\n\n任务在途、结果未知或待验收期间无法换绑。请先查看原单，完成验收或结束任务。", pin.subtitle, pin.body).into(),
+            format!(
+                "{} · {}\n\n{}",
+                pin.subtitle,
+                if english {
+                    labels::tier(&pin.body)
+                } else {
+                    pin.body.clone()
+                },
+                label(
+                    "任务在途、结果未知或待验收期间无法换绑。请先查看原单，完成验收或结束任务。",
+                    english
+                )
+            )
+            .into(),
         );
         app.set_modal("detail".into());
         return;
@@ -205,11 +242,25 @@ fn member(app: &App, s: &View, seat: &str) {
     let temporary = !pin.origin.is_empty();
     app.set_can_unbind(pin.enabled && !temporary);
     app.set_seat_status(if temporary {
-        pin.origin.as_str().into()
+        label(&pin.origin, english).into()
     } else if pin.enabled {
-        format!("当前  {}  ·  {}", pin.subtitle, pin.body).into()
+        format!(
+            "{}  {}  ·  {}",
+            label("当前", english),
+            pin.subtitle,
+            if english {
+                labels::tier(&pin.body)
+            } else {
+                pin.body.clone()
+            }
+        )
+        .into()
     } else {
-        "未绑定  ·  请选择此岗位可用的 CLI、profile、模型和档位".into()
+        label(
+            "未绑定  ·  请选择此岗位可用的 CLI、profile、模型和档位",
+            english,
+        )
+        .into()
     });
     let options = s
         .choices
@@ -223,29 +274,37 @@ fn member(app: &App, s: &View, seat: &str) {
             && (pin.subtitle.is_empty() || r.title == pin.subtitle)
     });
     app.set_selected_route(selected.map(|r| r.key.as_str()).unwrap_or_default().into());
-    app.set_routes(rows(options));
+    app.set_routes(rows(options, List::Route, english));
     app.set_modal("member".into());
 }
 
 #[derive(Default)]
 struct Display {
     view: Option<Box<View>>,
+    catalog: presentation::Catalog,
+    update_label: String,
+    note: Option<reports::Note>,
     confirmation: Option<String>,
     jump: Option<(String, String)>,
 }
 impl Display {
     fn receive(&mut self, app: &App, frame: Frame) {
+        let english = app.get_english();
         match frame {
             Frame::State(s) => {
+                if s.group != app.get_group().as_str() || app.get_notice().is_empty() {
+                    self.note = None;
+                }
                 if s.demo
                     && matches!(app.get_guide_step(), 1..=3)
                     && self
                         .view
                         .as_ref()
                         .is_some_and(|v| v.group == s.group && s.jobs.len() > v.jobs.len())
-                    && s.jobs
-                        .first()
-                        .is_some_and(|j| j.origin == app.get_example_text().as_str())
+                    && s.jobs.first().is_some_and(|j| {
+                        j.origin == app.get_example_text().as_str()
+                            || j.origin == app.get_example_en().as_str()
+                    })
                 {
                     app.set_guide_step(4);
                 }
@@ -266,8 +325,18 @@ impl Display {
             } => {
                 app.set_setting_confirm(setting);
                 self.confirmation = Some(id);
-                app.set_question(message.into());
-                app.set_preview(details.unwrap_or_default().into());
+                let name = self
+                    .view
+                    .as_ref()
+                    .and_then(|s| s.groups.iter().find(|g| g.key == s.group))
+                    .map(|g| g.title.as_str())
+                    .unwrap_or("");
+                app.set_question(
+                    preview::question(&message, &app.get_group(), name, english).into(),
+                );
+                app.set_preview(
+                    preview::details(details.as_deref().unwrap_or(""), &message, english).into(),
+                );
                 app.set_modal("confirm".into());
                 app.invoke_signal("approval".into());
             }
@@ -310,9 +379,8 @@ impl Display {
                     app.set_client_form(draft);
                 }
                 app.set_client_stage(stage.as_str().into());
-                app.set_client_info(info.into());
-                app.set_client_items(rows(&items));
-                app.set_client_body(body.into());
+                self.catalog = presentation::Catalog { info, items, body };
+                self.catalog.paint(app);
                 app.set_client_id(id.into());
                 app.set_client_project(project.into());
                 app.set_client_folder(folder.into());
@@ -327,8 +395,8 @@ impl Display {
             }
             Frame::Sessions { stage, info, items } => {
                 app.set_session_stage(stage.as_str().into());
-                app.set_session_info(info.into());
-                app.set_session_rows(rows(&items));
+                app.set_session_info(labels::session_info(&stage, &info, english).into());
+                app.set_session_rows(rows(&items, List::Session(stage == "select"), english));
                 if stage == "clear" {
                     if app.get_modal() == "sessions" {
                         app.set_modal("".into());
@@ -350,10 +418,17 @@ impl Display {
                 previous,
             } => {
                 app.set_library_stage(stage.as_str().into());
-                app.set_library_items(rows(&items));
-                app.set_library_label(label.into());
+                app.set_library_items(rows(&items, List::Memory(stage == "sources"), english));
+                app.set_library_label(
+                    if english && matches!(stage.as_str(), "preview" | "results" | "local-preview")
+                    {
+                        labels::memory_source(&label).into()
+                    } else {
+                        label.into()
+                    },
+                );
                 app.set_library_id(id.into());
-                app.set_library_info(info.into());
+                app.set_library_info(labels::memory_info(&stage, &info, english).into());
                 app.set_library_source(source.into());
                 app.set_library_body(body.into());
                 app.set_library_query(query.into());
@@ -374,11 +449,20 @@ impl Display {
                 body,
                 items,
             } => {
-                app.set_file_name(label.into());
+                app.set_file_name(
+                    if english
+                        && id.starts_with("memory-")
+                        && let Some(file) = label.strip_prefix("记忆 · ")
+                    {
+                        labels::fill("记忆 · {0}", &[file]).into()
+                    } else {
+                        label.into()
+                    },
+                );
                 app.set_file_key(id.as_str().into());
                 app.set_file_body(body.into());
                 app.set_file_meta(items.first().map(|x| x.title.as_str()).unwrap_or("").into());
-                app.set_files(rows(&items));
+                app.set_files(rows(&items, List::Raw, english));
                 app.set_citation("".into());
                 match stage.as_str() {
                     "browse" => app.set_modal("browse".into()),
@@ -400,15 +484,9 @@ impl Display {
                 if app.get_modal() == "reading" {
                     app.set_modal("".into());
                 }
-                let first = body.lines().next().unwrap_or_default();
-                let hint = if first.is_empty() || first.starts_with('{') || first.starts_with('[') {
-                    title.clone()
-                } else {
-                    format!("{title}   ·   {first}")
-                };
-                app.set_notice(hint.into());
-                app.set_detail_title(title.into());
-                app.set_detail_text(body.into());
+                let note = reports::Note { title, body };
+                note.paint(app);
+                self.note = Some(note);
                 if panel && self.confirmation.is_none() {
                     app.set_modal("detail".into());
                 }
@@ -425,7 +503,8 @@ impl Display {
             } => {
                 app.set_up_auto(enabled);
                 app.set_up_supported(available);
-                app.set_up_caption(label.into());
+                self.update_label = label;
+                app.set_up_caption(labels::update(&self.update_label, english).into());
                 app.set_up_version(next.into());
                 app.set_up_notes(notes.into());
                 app.set_up_stage(stage.into());
@@ -446,9 +525,41 @@ impl Display {
     fn action(&mut self, app: &App, pipe: &Pipe, action: &str, arg: &str) {
         let group = app.get_group().to_string();
         match action {
+            "language" => {
+                // Local presentation only. Never forward a setting as a command,
+                // replay a preview or request a new controller snapshot.
+                if language::valid(arg) {
+                    app.set_language(arg.into());
+                    app.set_english(language::english(arg));
+                    if let Some(s) = &self.view {
+                        present(app, s);
+                    }
+                    if app.get_modal() == "clients" {
+                        self.catalog.paint(app);
+                    }
+                    if !app.get_notice().is_empty()
+                        && let Some(note) = &self.note
+                    {
+                        note.paint(app);
+                    }
+                    app.set_up_caption(
+                        labels::update(&self.update_label, app.get_english()).into(),
+                    );
+                    app.invoke_signal("update".into());
+                    if language::save(arg).is_err() {
+                        app.set_notice(if app.get_english() {
+                            "Language changed for this window only. Could not save the preference."
+                        } else {
+                            "语言只在本窗口生效，无法保存偏好。"
+                        }.into());
+                    }
+                }
+            }
             "guide-finished" => {
                 if guide::remember().is_err() {
-                    app.set_notice("无法保存引导偏好，下次可再跳过。".into());
+                    app.set_notice(
+                        label("无法保存引导偏好，下次可再跳过。", app.get_english()).into(),
+                    );
                 }
             }
             "exit" => quit(),
@@ -532,8 +643,8 @@ impl Display {
                             && self.view.as_ref().is_some_and(|s| current(&quote, s))
                     });
                     let Some(number) = number else {
-                        app.set_detail_title("未发送".into());
-                        app.set_detail_text("请从本群选择可用消息，点名一个岗位并写明任务。引用不能与其他资料、插话或命令合用。".into());
+                        app.set_detail_title(label("未发送", app.get_english()).into());
+                        app.set_detail_text(label("请从本群选择可用消息，点名一个岗位并写明任务。引用不能与其他资料、插话或命令合用。",app.get_english()).into());
                         app.set_ticket("".into());
                         app.set_modal("detail".into());
                         return;
@@ -570,6 +681,9 @@ impl Display {
             "refresh" | "theme" => pipe.send(json!({"action":action})),
             "member" => {
                 if let Some(v) = &self.view {
+                    if v.members.iter().any(|p| p.key == arg && p.busy) {
+                        self.note = None;
+                    }
                     member(app, v, arg)
                 }
             }
@@ -754,12 +868,16 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         return Ok(());
     }
+    let mode = language::current();
+    app.set_english(language::english(&mode));
+    app.set_language(mode.into());
     composer::bind(&app);
     app.set_version(env!("CARGO_PKG_VERSION").into());
     if guide::first() {
         app.set_guide_step(1);
     }
     let shell = shell::Shell::new(&app)?;
+    shell.update(&app);
     let owner = app.as_weak();
     app.on_signal(move |event| {
         let Some(main) = owner.upgrade() else { return };

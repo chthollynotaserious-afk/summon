@@ -107,7 +107,10 @@ fn candidates(line: &str, caret: i32, members: ModelRc<Row>, mode: ComposeMode) 
                 && (!scoped || cmd.starts_with("summon "))
                 && (short.starts_with(&query) || (query.len() > 1 && cmd.starts_with(&query)))
             {
-                add(format!("/{cmd}"), hint.into());
+                add(
+                    format!("/{cmd}"),
+                    super::labels::label(hint, mode.english).into(),
+                );
             }
         }
     } else {
@@ -119,9 +122,9 @@ fn candidates(line: &str, caret: i32, members: ModelRc<Row>, mode: ComposeMode) 
                 continue;
             }
             let note = if m.controlled {
-                "已绑定会话"
+                super::labels::label("已绑定会话", mode.english)
             } else if m.key == "triage" {
-                "问诊"
+                super::labels::label("问诊", mode.english)
             } else {
                 m.body.as_str()
             };

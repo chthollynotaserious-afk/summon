@@ -1,4 +1,4 @@
-import { Ink, Action, Small, Label, Badge } from "kit.slint";
+import { L, Ink, Action, Small, Label, Badge } from "kit.slint";
 
 export component Guide inherits Rectangle {
     in property <int> step;
@@ -9,6 +9,7 @@ export component Guide inherits Rectangle {
     callback navigate(int);
     callback example();
     callback setup();
+    callback switch-language();
     height: 154px;
     background: Ink.paper;
     border-radius: 14px;
@@ -26,30 +27,35 @@ export component Guide inherits Rectangle {
             spacing: 10px;
             Badge { label: root.step + " / 6"; strong: true; }
             Label {
-                text: root.step == 1 ? "先在群里点名" :
-                    root.step == 2 ? "谁来做这件事？" :
-                    root.step == 3 ? "核对后再派单" :
-                    root.step == 4 ? "找到工单和回执" :
-                    root.step == 5 ? "想补充，或需要停下来？" : "接入自己的 CLI";
+                text: root.step == 1 ? L.t("先在群里点名", "Mention a role") :
+                    root.step == 2 ? L.t("谁来做这件事？", "Who handles what?") :
+                    root.step == 3 ? L.t("核对后再派单", "Review before sending") :
+                    root.step == 4 ? L.t("找到工单和回执", "Track tasks and replies") :
+                    root.step == 5 ? L.t("想补充，或需要停下来？", "Add input or stop") : L.t("接入自己的 CLI", "Connect your CLI");
                 font-size: 16px; font-weight: 650;
                 horizontal-stretch: 1;
             }
-            Action { label: "跳过"; small: true; clicked => { root.navigate(0); } }
+            Action {
+                label: L.english ? "简体中文" : "English";
+                small: true; line: true;
+                clicked => { root.switch-language(); }
+            }
+            Action { label: L.t("跳过", "Skip"); small: true; clicked => { root.navigate(0); } }
         }
         Text {
             text: root.step == 1 ?
-                (root.demo ? "在下方输入 @Lead 和任务。试着合计三笔预算，离线模拟不消耗订阅。" :
-                 "在下方输入 @ 和岗位名，再写清任务。要无消耗地试一单，请双击应用进入独立的离线演示。") :
+                (root.demo ? L.t("在下方输入 @Lead 和任务。试着合计三笔预算，离线模拟不消耗订阅。", "Type @Lead and a task below. Try adding three expenses. The offline demo uses no subscription quota.") :
+                 L.t("在下方输入 @ 和岗位名，再写清任务。要无消耗地试一单，请双击应用进入独立的离线演示。", "Type @, choose a role and describe the task. Launch the app directly to try the separate offline demo without using quota.")) :
                 root.step == 2 ?
-                ((root.desk ? "问诊先澄清需求，确认后会用真实额度。" : "问诊用于澄清需求，当前未开启。") +
-                 "Lead 统筹，Work 执行具体步骤。点右侧成员查看绑定。") :
+                ((root.desk ? L.t("问诊先澄清需求，确认后会用真实额度。", "Triage clarifies your request and uses quota after approval. ") : L.t("问诊用于澄清需求，当前未开启。", "Triage is off. It helps clarify requests. ")) +
+                 L.t("Lead 统筹，Work 执行具体步骤。点右侧成员查看绑定。", "Lead coordinates and Work handles tasks. Select a role on the right to see its CLI.")) :
                 root.step == 3 ?
-                "点「发送」或按 Ctrl + Enter，先核对岗位、模型和原文。可以拒绝，点「同意本次」才会派出。" :
+                L.t("点「发送」或按 Ctrl + Enter，先核对岗位、模型和原文。可以拒绝，点「同意本次」才会派出。", "Click Send or press Ctrl + Enter. Check the role, model and message. Choose Decline or Approve once.") :
                 root.step == 4 ?
-                "点顶栏「运行中」看进度，「待确认」看回执。核对后点「结束」释放岗位，验收需另做检查。" :
+                L.t("点顶栏「运行中」看进度，「待确认」看回执。核对后点「结束」释放岗位，验收需另做检查。", "Track progress at the top. Find replies under Pending. Close a ticket to free a role. Acceptance needs separate checks.") :
                 root.step == 5 ?
-                "「插话」可另请空闲岗位帮忙。已绑定原轮时先核对回合。右上「急停」会停派并请求中断。" :
-                "点顶栏「设置」接入本机项目和 CLI，再点空闲成员选账号和档位。先核实权限、订阅与额度。";
+                L.t("「插话」可另请空闲岗位帮忙。已绑定原轮时先核对回合。右上「急停」会停派并请求中断。", "Follow-up can ask an idle role or target a linked turn. Check the turn first. Stop pauses dispatch and requests interruption.") :
+                L.t("点顶栏「设置」接入本机项目和 CLI，再点空闲成员选账号和档位。先核实权限、订阅与额度。", "Open Settings to add a project and CLI. Choose an idle role, account and effort. Check permissions, billing and quota first.");
             color: Ink.text;
             font-size: 14px;
             wrap: word-wrap;
@@ -60,23 +66,23 @@ export component Guide inherits Rectangle {
             spacing: 6px;
             Small {
                 horizontal-stretch: 1;
-                text: root.step == 1 ? "↓  群聊输入框" :
-                    root.step == 2 ? "成员  →" :
-                    root.step == 3 ? "发送  ↓" :
-                    root.step == 4 ? "任务  →" :
-                    root.step == 5 ? "Ctrl + Shift + S  急停" : "更多 · 新手引导";
+                text: root.step == 1 ? L.t("↓  群聊输入框", "↓  Message") :
+                    root.step == 2 ? L.t("成员  →", "Team  →") :
+                    root.step == 3 ? L.t("发送  ↓", "Send  ↓") :
+                    root.step == 4 ? L.t("任务  →", "Tasks  →") :
+                    root.step == 5 ? L.t("Ctrl + Shift + S  急停", "Ctrl + Shift + S  Stop") : L.t("更多 · 新手引导", "More · Quick tour");
             }
-            if root.step > 1: Action { label: "上一步"; small: true; line: true; clicked => { root.navigate(root.step - 1); } }
+            if root.step > 1: Action { label: L.t("上一步", "Back"); small: true; line: true; clicked => { root.navigate(root.step - 1); } }
             if root.demo && (root.step == 1 || (root.step == 3 && root.sample-available)): Action {
-                label: root.sample-entered ? "示例已填入" : "填入离线示例";
+                label: root.sample-entered ? L.t("示例已填入", "Example added") : L.t("填入离线示例", "Try offline example");
                 active: root.sample-available;
                 primary: true; small: true;
                 clicked => { root.example(); }
             }
-            if root.step == 6: Action { small: true; primary: true; label: "接入设置"; clicked => { root.setup(); } }
+            if root.step == 6: Action { small: true; primary: true; label: L.t("接入设置", "Settings"); clicked => { root.setup(); } }
             Action {
                 small: true;
-                label: root.step == 6 ? "完成" : "下一步";
+                label: root.step == 6 ? L.t("完成", "Done") : L.t("下一步", "Next");
                 primary: root.step != 6 && (root.step != 1 || !root.demo);
                 line: !self.primary;
                 clicked => { root.navigate(root.step == 6 ? 0 : root.step + 1); }

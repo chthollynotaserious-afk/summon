@@ -2,6 +2,12 @@
 
 在 Pi 输入 `/summon ui` 打开本机账本。直接打开 summon.html 只使用模拟数据。右上角半黑半白按钮切换主题。详见[启动和验收](../docs/absorb/README.md)。
 
+### 界面语言 / Language
+
+在设置里选择跟随系统、简体中文或 English。跟随系统按浏览器语言判断，中文环境显示简体中文，其他环境显示英文。Pi 把选择保存在本机用户目录，端口变化后仍有效。静态原型单独使用浏览器的本地存储。切换语言不会重新派单、修改草稿或翻译发送内容。
+
+In Settings, choose Follow system, 简体中文 or English. With Follow system, Chinese browser locales use Simplified Chinese. Other locales use English. Pi remembers your choice in your local user directory across port changes. The standalone prototype uses separate browser storage. Switching languages preserves drafts, pending approvals and the original request.
+
 ## 以下为接入前的原型交接记录
 
 
