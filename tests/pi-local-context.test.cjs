@@ -86,6 +86,9 @@ test('quoted fragment binds to the selected receiver and is rechecked after the 
   await command(r,'context enable claude memory',yes);
   const selected=()=>r.local.read('claude','memory','英镑').items[0].id;
   const cite=()=>'/summon cite claude '+selected()+' lead 核查';
+  let questions=0;
+  await assert.rejects(dispatch(cite()+' @Lead 和 @Claude 不要并行',async()=>{questions++;return true}),/分步/);
+  assert.equal(questions,0);assert.equal(calls.length,0);
   await assert.rejects(dispatch(cite(),async()=>false));
   await assert.rejects(dispatch(cite(),async()=>{r.local.revoke('claude','memory');return true}));
   await command(r,'context enable claude memory',yes);

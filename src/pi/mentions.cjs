@@ -1,22 +1,145 @@
 'use strict';
 const {check}=require('../store.cjs');
 
-// Only user input enters this parser. Never scan a receipt for instructions.
-function mentions(line,pins){
-  const visible=line.replace(/```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]*(?:`|$)|“[^”]*”|「[^」]*」|"[^"]*"|'[^']*'|^\s*>.*$/gm,' ');
-  if(/(?:转述|引用|原话|他说|她说|提到|解释|举例|例如|示例|据说|quoted?|said)\s*[:：]?[^\n]*[@＠]/i.test(visible))return [];
-  const names=new Set();
-  for(const m of visible.matchAll(/(?<![a-z0-9._%+\-])[@＠]([a-z0-9_-]+(?:\.[a-z0-9_-]+)*)?/gi)){
-    const name=m[1]?.toLowerCase();
-    check(name,'unknown mention');
-    const byRole=pins.filter(p=>p.name===name);
-    const matches=byRole.length?byRole:pins.filter(p=>p.target===name||p.route.toLowerCase()===name);
-    check(matches.length===1&&matches[0].name!=='triage','unknown or ambiguous mention');
-    names.add(matches[0].name);
+const clarify='未派发，请澄清收件人和执行顺序，或分步派发。';
+const quoted={'“':'”','‘':'’','「':'」','『':'』','《':'》','"':'"',"'":"'"};
+const data='\uFFFC';
+const apostrophe=(s,i)=>/['’]/.test(s[i])&&/[a-z]/i.test(s[i-1]||'')&&/[a-z]/i.test(s[i+1]||'');
+
+// Only scan the user's request. A literal is an opaque token, not whitespace:
+// removing it could join words or turn an example into a list of recipients.
+function visible(line){
+  let result='',end='';
+  for(let i=0;i<line.length;){
+    const ch=line[i];
+    if(end){
+      if(line.startsWith(end,i)&&!apostrophe(line,i)){i+=end.length;end=''}
+      else i++;
+      continue;
+    }
+    if((!i||line[i-1]==='\n')&&/^[ \t]*[>＞]/.test(line.slice(i))){
+      const nl=line.indexOf('\n',i);
+      result+=data;
+      if(nl<0)break;
+      i=nl;
+      continue;
+    }
+    if(ch==='\x60'||line.startsWith('~~~',i)){
+      let j=i+1;
+      while(line[j]===ch)j++;
+      end=line.slice(i,j);
+      i=j;
+    }else if(quoted[ch]&&!apostrophe(line,i)){
+      end=quoted[ch];i++;
+    }else{
+      result+=ch;i++;continue;
+    }
+    result+=data;
   }
-  check(names.size<=2,'at most two recipients');
-  if(names.size>1)check(/各自|分别|并行|independently/i.test(visible)&&!/(先|再由|然后|之后|随后|完成后|then|after)/i.test(visible),
-    '请分步派发，或明确要求各自检查');
+  return {text:result,unclosed:!!end};
+}
+
+function scan(line){
+  // Exclude mailboxes, never a second address stuck to the first one.
+  const source=line.replace(/(?<![\w.%+@＠-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/gi,data);
+  const {text,unclosed}=visible(source),refs=[];
+  for(const m of text.matchAll(/[@＠]([a-z0-9_-]+(?:\.[a-z0-9_-]+)*)?/gi)){
+    refs.push({name:m[1]?.toLowerCase(),start:m.index,end:m.index+m[0].length});
+  }
+  const prefix=refs.length?text.slice(0,refs[0].start):'';
+  const task=refs.length?text.slice(refs.at(-1).end).trimStart().replace(/^[,，、:：]\s*/,''):text;
+  const reported=/(?:转述|引用|原话|写道|说[过道]?|提到|解释|举例|例子|例如|示例|样例|假设|转发如下|\b(?:quotes?|quoted|said|says|wrote|example|report)\b)/i;
+  // A quoted or reported address is not an unaddressed prompt for Desk.
+  const indirect=refs.length?unclosed||reported.test(prefix)||
+    /^(?:说(?!明|说)[道过]?|写道|提到|是谁|(?:said|says|wrote)\b)/i.test(task):/[@＠]/.test(source);
+  return {text,refs,prefix,task,indirect};
+}
+
+function resolve(ref,pins){
+  const candidates=pins.filter(p=>p.name===ref.name||p.target===ref.name||p.route.toLowerCase()===ref.name);
+  if(ref.name&&candidates.length===1&&candidates[0].name!=='triage')return candidates[0].name;
+}
+
+// A grant must govern the whole list. An occurrence of "parallel" anywhere
+// in the task, a noun such as 并行算法, or separate clauses cannot authorize it.
+function independent({text,refs,prefix,task}){
+  if(!/^(?:请(?:让|安排|帮忙)?|麻烦|让|please)?$/i.test(prefix.trim()))return false;
+  for(let i=1;i<refs.length;i++){
+    const gap=text.slice(refs[i-1].end,refs[i].start);
+    if(!gap||!/^(?:[、,，&＆+＋]|和|与|及|以及|跟|and)?$/i.test(gap.trim()))return false;
+  }
+  const zh=/^(?:请\s*)?(?:各自(?:独立)?|分别(?:独立)?|并行|独立)\s*(?:检查|查|核对|复核|审查|审核|审阅|评审|验收|验证|测试|分析|排查|处理|执行|完成|实现|编写|写|给出|提交|回答|总结|评估|看看|看|跑|做|交付|调查|阅读|review\b)/i;
+  const action='(?:review|check|verify|audit|test|inspect|analyse|analyze|work|run|implement|compare|assess)';
+  const how='(?:independently|separately|in parallel)';
+  const en=new RegExp('^(?:please\\s+)?(?:'+how+'\\s+'+action+'|'+action+'\\s+'+how+')\\b','i');
+  return (zh.test(task)||en.test(task))&&!/[?？]/.test(task);
+}
+
+// Vetoes can only *narrow* a grant. Test the object of negation so task
+// restrictions ("不要改文件", "don't deploy") remain part of the prompt.
+const negative=/(?:不(?:要|能|用|必|得|许|该|可|需(?:要)?)?|(?<!分)别|勿|禁止|拒绝|取消|撤销|暂停|停止)(?:再|先|立即|直接|同时|现在|这次|真的|急着|把任务)?/g;
+const negativeEn=/\b(?:not|never|no|cannot|\w+n't|cancel|stop) (?:(?:ever|yet|actually|immediately) )?/gi;
+function withheld(zh,en){
+  for(const m of zh.matchAll(negative)){
+    const object=zh.slice(m.index+m[0].length);
+    if(/^(?:派|发(?:给|送(?!邮件)|出|[，。！；]|$)|转交|分派|下发|交给|给|让|启动|开始|参与|参加|接收)/.test(object))return true;
+    if(/^(?:执行|做|动|跑|处理)(?:任务|派单|工作|手|这|[，。！；,.;!]|$)/.test(object))return true;
+    if(/^(?:各自|分别|独立|同时|一起|并行|并发|分开)/.test(object)&&
+      !/(?:为什么|为何)$/.test(zh.slice(Math.max(0,m.index-3),m.index)))return true;
+  }
+  for(const m of en.matchAll(negativeEn)){
+    const object=en.slice(m.index+m[0].length);
+    if(/^(?:send|dispatch|assign|forward|notify|involve|start|messages? to|do this|approved?|now|both|in parallel|parallel|independently|separately|together|simultaneously|at once)\b/i.test(object))return true;
+    if(/^work\b/i.test(object)&&/\bdoes $/i.test(en.slice(0,m.index)))continue;
+    if(/^(?:run|work|execute|review|check)(?:[.,;!]|$| (?:this|it|in parallel|independently|separately|yet|together)\b)/i.test(object))return true;
+  }
+  return false;
+}
+
+function conflict({text,prefix,refs,task},group){
+  const zh=text.replace(/\s+/g,'');
+  const en=text.replace(/’/g,"'").replace(/\s+/g,' ');
+  if(withheld(zh,en))return true;
+  // Qualifiers on the addressee apply even if aliases collapse to one pin.
+  if(refs.length){
+    if(/不|别|勿|禁止|除外|排除|若|如果|除非|才|再给|等到|请问|\b(?:not|never|unless|if|except|exclude|after|before)\b|n['’]t\b/i.test(prefix))return true;
+    if(/^(?:请|先|暂时)?(?:等我|等确认|等批准|(?:若|如果|除非).{0,48}(?:才|批准|同意|授权|派单))/.test(task))return true;
+    if(/^(?:(?:until|wait for|only after)\b|(?:if|unless) .{0,56}(?:approv|permit|consent|confirm|authoriz))/i.test(task))return true;
+    if(!task&&!text.slice(refs[0].end,refs.at(-1).start).replace(/[@＠][\w.-]+|和|与|[\s、,，]/g,''))return true;
+  }
+  // A bare name in a dependent hand-off must not turn into a simple
+  // leading @provider request or into an unaddressed Desk turn.
+  if(/(?:失败|通过|完成|成功)(?:时|后)?(?:才|再)(?:给|让|发|交|转|由)/.test(zh))return true;
+  const participants=text.match(/\b(?:codex|claude|agy|ds|kimi|lead)\b/gi)||[];
+  if(!group&&refs.length<2&&participants.length<2)return false;
+
+  const sequence=/顺序|先后|串行|依次|逐[个一]|轮流|再由|然后|随后|接着|之后|之前|完成后|结束后|才交|才发|再[给让派发]|先[^。；!！]{0,48}再|[→⇒]|->/;
+  const conditional=/如果|假如|除非|若|前提|仅在|仅当|未经|未获|尚未|获批后|还没|才|先等|等(?:待|我|他|她|确认|批准|通知|前)|等[^。；!！]{0,40}再|(?:同意|确认|批准|授权|通过|成功|失败)[了时后才](?!的)/;
+  const subset=/(?:前|后)(?:者|一位)|第[一二12](?:个|人|位)|(?:只|仅)(?:需要?|有|由|让|给|发|交|派|请|准|允许|限|用一个)|排除|除外|旁听|暂缓|撤销|取消|等等|(?:先|暂时?)不用/;
+  const uncertain=/(?:别|不要|勿|禁止)$|示例|例子|反例|不是命令|说法|提议|也许|是否|是不是|可以吗|忽略上|撤回|暂不/;
+  if(sequence.test(zh)||conditional.test(zh)||subset.test(zh)||uncertain.test(zh))return true;
+  if(/\b(?:if|unless|once|pending|until|before|after|first|then|later|sequentially|sequential|serially|in sequence|in series|one at a time|wait|hold)\b/i.test(en))return true;
+  return /\b(?:except|exclude|(?<!read[ -])only|instead|but not|cancel|example|hypothetical|ignore that)\b/i.test(en);
+}
+
+function mentions(line,pins,dispatch=false){
+  const input=scan(line);
+  if(input.indirect){check(!dispatch,clarify);return []}
+  const names=new Set(input.refs.map(ref=>resolve(ref,pins)));
+  check(!names.has(undefined)&&names.size<=2,clarify);
+  check(!conflict(input,names.size>1),clarify);
+  if(names.size>1)check(independent(input),clarify);
   return [...names];
 }
-module.exports={mentions};
+
+// Commands have a destination of their own. Never silently discard an
+// incompatible mention, send just the first one, or fall back to the focus.
+function compatible(line,{target,position,pins,group=false}={}){
+  const input=scan(line);
+  if(input.indirect||conflict(input,group))return false;
+  if(!input.refs.length)return true;
+  if(group)return false;
+  if(position)return input.refs.every(ref=>resolve(ref,pins)===position);
+  return !!target&&input.refs.every(ref=>ref.name===target);
+}
+module.exports={mentions,compatible,clarify};

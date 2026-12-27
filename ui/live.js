@@ -211,6 +211,11 @@ $('#stop').onclick=()=>send('STOP');
 $('#yes').onclick=()=>answer(true);
 $('#no').onclick=()=>answer(false);
 $('#once').onclick=()=>{if($('#in').value.trim())cmd('once '+$('#in').value)};
+$('#in').onkeydown=e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+    e.preventDefault();if(!e.repeat)$('#f').requestSubmit();
+  }
+};
 $('#f').onsubmit=e=>{e.preventDefault();send($('#in').value);$('#in').value=''};
 $('#gf').onsubmit=e=>{
   e.preventDefault();$('#grp').close();switchTo({action:'create',name:$('#gname').value});$('#gf').reset();

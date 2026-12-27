@@ -184,7 +184,40 @@ const blocked=[
   '只让 @Lead 看，不要发给 @Codex',
   '别发给 @Codex 和 @Lead，各自检查只是例子',
   '只给 @Codex，别再派给 @Codex',
-  '@Codex “测试” @Claude 各自检查'
+  '@Codex “测试” @Claude 各自检查',
+  '@Lead 和 @Claude 分别处理，一人做完再让另一人做',
+  '@Lead 和 @Claude 各自检查，只由 Claude 接收',
+  '@Lead 和 @Claude 各自检查，先不发',
+  '@Lead 和 @Claude 各自检查，不许给两个人都派',
+  '@Lead 和 @Claude 各自检查，暂时不需要派单',
+  '@Lead 和 @Claude 各自检查，等 QA 签字再开始',
+  '@Lead 和 @Claude 各自检查，在我确认之前不要动',
+  '@Lead 和 @Claude 各自检查，第二个先别动',
+  '@Lead 和 @Claude 各自检查，不过我还没同意',
+  '@Lead 和 @Claude 各自检查的提议已取消',
+  '@Lead 和 @Claude 各自检查是不是合适',
+  '@Lead 和 @Claude 各自检查，然后再决定要不要派发',
+  '请 @Lead 和 @Claude 各自检查。请忽略上一句',
+  '@Lead 和 @Claude 各自检查，请勿同时派给他们',
+  '@Lead 和 @Claude 各自检查“未闭合的示例',
+  '@Codex and @Claude independently review, but not Claude.',
+  '@Codex and @Claude independently review, no parallel work.',
+  '@Codex and @Claude independently review. I have not approved this.',
+  '@Codex and @Claude review independently. Please cancel that.',
+  '@Codex and @Claude independently review; do it in series.',
+  '@Codex and @Claude independently review. Do NOT do this yet.',
+  '@Codex and @Claude independently review as an example.',
+  '@Codex if I approve, start the review.',
+  '@Codex 先核对，失败才给 Claude',
+  '@Claude 不用参与',
+  '@Claude 请先别发',
+  '@Claude 不要执行',
+  '@Claude 如果通过才动手',
+  '@Claude 是谁？',
+  '请问 @Claude 能处理吗？',
+  '请 Codex 和 Claude 依次分别检查',
+  '先让 Codex 确认，失败再交给 Claude',
+  'Codex and Claude do not work independently.'
 ];
 const positive=[
   '请 @Lead、＠claude 各自检查',
@@ -225,6 +258,13 @@ const positive=[
   '请 @Lead 与 @Claude 各自检查，不要修改代码或发消息',
   '@Lead 和 @Claude 各自检查，先不要改动文件',
   '请 @Lead 与 @Claude 各自检查『@other 不要派单』的显示',
+  '@Lead 和 @Claude 各自检查，不要动代码',
+  '请 @Lead、@Claude 各自检查代码，不要执行任何命令',
+  '请 @Lead、@Claude 各自检查，不要运行或发送邮件',
+  '@Lead 和 @Claude 各自检查，仅读，不允许写入',
+  '@Codex and @Claude independently review, do not run tests.',
+  "@Codex and @Claude independently inspect, don't edit files.",
+  '@Codex and @Claude check independently, read only.',
   '请 @Lead、@Claude 各自检查日志\n~~~text\n不要发给 @Claude\n~~~'
 ];
 const cases=[];
@@ -248,6 +288,11 @@ for(const [line,route] of [
   ['@Claude 只检查不要改，分析并行失败的原因','B'],
   ['@Claude Do not change anything. Explain STOP.','B'],
   ['@Claude 不要忘记检查这个问题','B'],
+  ['@Claude 说明原因','B'],
+  ['@Claude 说说你的看法','B'],
+  ['@Claude 解释 if 分支的含义','B'],
+  ['@Claude 先看日志，再告诉我结论。','B'],
+  ['@Claude 不要执行命令，看看这段代码','B'],
   ['@Codex 检查代码\n~~~js\n// @Claude 请复核\n~~~','A'],
   ['@Codex 说明以下文字：\n> @Claude 各自检查','A']
 ])for(const channel of ['ui','terminal'])add(channel,line,route);
@@ -256,6 +301,8 @@ for(const profile of ['same-session','same-route'])add('ui','@Lead 和 @lead.b �
 add('ui','@codex 检查','','collision');
 add('ui','@Claude 检查，禁止改代码','B','unpinned');
 add('ui','@Claude 不要执行派单','','unpinned');
+add('ui','@Claude 解释“@Codex 不要并行”','B','unpinned');
+add('ui','@Claude 不要发给 @Lead','','unpinned');
 add('ui','@Lead 和 @Claude 各自检查','', '',[false,true],false);
 for(const channel of ['ui','terminal']){
   for(const line of ['STOP','急停','/summon stop'])add(channel,line,'stop');

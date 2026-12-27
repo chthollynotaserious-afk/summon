@@ -140,6 +140,9 @@ test('Work scope, versioned rework and terminal ownership share one ledger',asyn
   assert.equal(r.sent.length,0);
   await run(r,'@Lead versioned',yes,group);
   const original=c.job(1);
+  let prompts=0;
+  assert.match(await run(r,'/summon join 1 work.claude @Lead 先做，失败再给 @Claude',async()=>{prompts++;return true},group),/分步/);
+  assert.equal(prompts,0);assert.equal(r.sent.length,1);
   assert.ok((await command(r,'show 1',yes)).includes(group));
   await run(r,'/summon revise #1 @Lead versioned',yes,group);
   const updated=c.job(2);

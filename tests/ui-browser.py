@@ -50,8 +50,8 @@ def prototype(page):
         print('demo', scenario)
 
 import subprocess,json,sys
-def live(browser,width,desk=False,context=False):
-    proc=subprocess.Popen(['node','tests/fixtures/ui-pi.cjs']+(['--desk'] if desk else ['--context'] if context else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+def live(browser,width,desk=False,context=False,mentions=False):
+    proc=subprocess.Popen(['node','tests/fixtures/ui-pi.cjs']+(['--desk'] if desk else [])+(['--context'] if context else [])+(['--mentions'] if mentions else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     calls=[]
     def read(op=''):
         if op:
@@ -80,6 +80,44 @@ def live(browser,width,desk=False,context=False):
         return json.loads(read('jobs'))
     try:
         open_ui()
+        if mentions:
+            for i,line in enumerate([
+                '@Lead 和 @Claude 不要并行，按顺序处理','@Lead 先查，失败才交给 @Claude',
+                '只让 @Lead 看，不要发给 @Claude','@Lead 和 @Claude 不要分别执行',
+                '请 @Lead、＠Claude 各自检查。\n只是例子，不要执行',
+                '~~~js\n@Lead 和 @Claude 各自检查\n~~~',
+                'She said: @Codex and @Claude independently check.',
+                '/chat @Codex and @Claude do not work independently.',
+                '@Codex and @Claude independently review only after approval.',
+                '/summon run lead @Claude 不要并行',
+            ],1):
+                send(line)
+                expect(page.locator('#chat .m:not(.me) .bub',has_text='分步')).to_have_count(i)
+                assert not page.is_visible('#confirm') and not jobs() and not calls,(line,calls)
+            page.fill('#in','@Lead 和 @Claude 各自检查')
+            page.press('#in','Shift+Enter')
+            page.keyboard.insert_text('不要改代码')
+            expect(page.locator('#in')).to_have_value('@Lead 和 @Claude 各自检查\n不要改代码')
+            page.press('#in','Enter')
+            expect(page.locator('#confirm > pre')).to_contain_text('各自独立处理')
+            assert '\n不要改代码' in page.locator('#confirm > pre').text_content()
+            page.click('#no')
+            expect(page.locator('#chat')).to_contain_text('未授权')
+            assert not jobs() and not calls
+            send('请 @Lead、@Codex 和 ＠Claude 各自检查，不要提交')
+            preview=page.locator('#confirm > pre')
+            expect(preview).to_contain_text('A · codex')
+            expect(preview).to_contain_text('B · claude')
+            assert not jobs() and not calls
+            agree()
+            expect(page.locator('#tickets')).to_contain_text('已返回')
+            assert len(jobs())==2 and calls==['CALL 1 A 1','CALL 2 B 1'],calls
+            send('STOP')
+            expect(page.locator('header')).to_contain_text('已暂停')
+            assert len(jobs())==2 and len(calls)==2 and not errors,(calls,errors)
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            print('PASS addressing',width,'Desk',desk,'10 blocked, multiline, decline, aliases, STOP',calls)
+            return
         if context:
             def library():
                 page.get_by_role('button',name='本地',exact=True).click()
@@ -213,6 +251,7 @@ def live(browser,width,desk=False,context=False):
 
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=shutil.which("chromium"))
+    for desk in [False,True]: live(browser,390 if desk else 1280,desk=desk,mentions=True)
     for width in [1280,390]: live(browser,width,context=True)
     live(browser,1280,True)
     for width in [1280,390]: live(browser,width)

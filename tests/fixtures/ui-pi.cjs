@@ -16,7 +16,8 @@ test('run',t=>{
 const config={project:'browser',suite:{file:suite,sha256:hash(fs.readFileSync(suite))},
  routes:['A','B'].map(id=>({id,target:id==='A'?'claude':'codex',effort:'low',model:'test',location:'cloud',
  tools:['text'],authorized:true,online:true,billing:'subscription'}))};
-const desk=process.argv.includes('--desk');
+const desk=process.argv.includes('--desk'),mentions=process.argv.includes('--mentions');
+if(mentions){config.routes[0].target='codex';config.routes[1].target='claude'}
 if(desk){
   const model='opencode-go/kimi-k3.2-flash';
   config.triage=true;config.levels={[model]:['low','high']};
@@ -43,6 +44,7 @@ function mock(){
 async function main(){
   let r=mock();
   r.c.positions('lead','A');
+  if(mentions)r.c.positions('lead.b','B');
   if(desk)r.c.positions('triage','desk');
   let server=await listen(r);
   // Only the isolated fixture passes links to its parent via a private pipe.

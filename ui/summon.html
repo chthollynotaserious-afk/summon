@@ -11,7 +11,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
 header b{font-size:16px}header small{color:var(--dim)}header .sp{margin-left:auto}
-input,select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
+textarea,input,select,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
 button{cursor:pointer}button:disabled,select:disabled{opacity:.45;cursor:default}
 button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
 main{flex:1;display:flex;min-height:0}
@@ -28,7 +28,7 @@ section{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 #confirm{display:none;padding:10px 14px;background:var(--panel);border-top:2px solid var(--warn)}
 #confirm p{margin:0 0 6px}#confirm pre{margin:0 0 8px;padding:8px;background:var(--bg);border-radius:8px;white-space:pre-wrap;max-height:30vh;overflow:auto;font:13px/1.5 inherit}
 form.in{display:flex;gap:8px;padding:10px 14px;background:var(--panel);border-top:1px solid var(--line)}
-form.in input{flex:1;min-width:0}
+form.in textarea{flex:1;min-width:0;field-sizing:content;max-height:7em;resize:vertical}
 aside{width:340px;flex:none;overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:12px}
 #stop{width:100%;padding:9px;font-weight:700;border-color:var(--bad);color:var(--bad)}
 h3{font-size:12px;color:var(--dim);margin:14px 0 6px;display:flex;justify-content:space-between}
@@ -60,7 +60,7 @@ nav #newg{border:1px dashed var(--line);justify-content:center;color:var(--dim)}
 body{height:100dvh}
 button:not(:disabled):hover{background-color:var(--bg);border-color:var(--dim)}
 button.pri:not(:disabled):hover{background-color:var(--ac);filter:brightness(.94)}
-:is(input,select,button,summary):focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+:is(textarea,input,select,button,summary):focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 summary{cursor:pointer;color:var(--ac)}
 small,.muted{color:var(--dim);font-size:12px}
 .ok,.card .ok{color:var(--ok)}
@@ -81,7 +81,7 @@ small,.muted{color:var(--dim);font-size:12px}
 .live .bub{padding:10px 14px;border-radius:12px;line-height:1.65}
 .live .bub details div{padding-top:10px}
 .live form.in{padding:14px 16px}
-.live form.in input{padding:8px 12px}
+.live form.in textarea{padding:8px 12px}
 .live #confirm{padding:12px 16px;border-top:1px solid var(--line)}
 .live #confirm p{font-weight:600;font-size:13px}
 .live #confirm pre{font:inherit;font-size:13px;line-height:1.8;padding:8px 12px}
@@ -154,7 +154,7 @@ small,.muted{color:var(--dim);font-size:12px}
 <section>
  <div id="chat"></div>
  <div id="confirm"><p></p><pre></pre><button class="pri" id="yes">同意</button> <button id="no">不同意</button></div>
- <form class="in" id="f"><input id="in" autocomplete="off" placeholder="@codex 要做的事 · 状态 · 暂停 · /summon stop"><button class="pri">发送</button><button type="button" id="once" title="同意一次，只读，自己做完">无人值守</button></form>
+ <form class="in" id="f"><textarea id="in" rows="1" autocomplete="off" aria-label="消息" title="Enter 发送，Shift+Enter 换行" placeholder="@codex 要做的事 · 状态 · 暂停 · /summon stop"></textarea><button class="pri">发送</button><button type="button" id="once" title="同意一次，只读，自己做完">无人值守</button></form>
 </section>
 <aside>
  <button id="stop">■ STOP</button>
@@ -267,11 +267,12 @@ function send(text){
  if(m=s.match(/^\/summon\s+(status|stop|pause|resume)$/))return ({status,stop:emergency,pause:()=>setPause(true),resume:askResume})[m[1]]();
  if(m=s.match(/^\/summon\s+show\s+#?(\d+)$/))return show(+m[1]);
  if(m=s.match(/^[@＠](codex|claude|agy|ds)[ \t:：]+([\s\S]+)$/i)){
-  if(/^\s*[@＠]/.test(m[2]))return say(null,'一次叫了两个，没派。请一个一个叫。');
+  if(/[@＠]/.test(m[2]))return say(null,'未派发，请分步派发。');
   const t=m[1].toLowerCase(),p=positions.find(x=>x.route===t&&inGroup(G,x)&&!holding(x.name))||(paused?null:seatFor(t));
   if(!p)return say(null,`${t} 现在没空，没派。`);
   return submit(p.name,m[2],'@'+t+' …');
  }
+ if(/[@＠]/.test(s))return say(null,'未派发，请分步派发。');
  if(m=s.match(/^\/(chat|work|mixed)\s+([\s\S]+)$/)){const pos=m[1]==='work'?'work':'lead';return submit(pos,m[2],'/'+m[1]+' …',{discuss:m[1]==='chat'})}
  if(/^[@＠\/!]/.test(s))return say(null,'没认出这个名字或命令，没派。');
  if(!deskOn)return say(null,'Desk 没开，这句没派。用 @名字 直接叫，或打开右上角的 Desk。');
@@ -339,6 +340,7 @@ function seatFor(route){
 function once(){
  const s=$('#in').value.trim();
  if(!s)return say(null,'先写好要做的事，再点“无人值守”。');
+ if(/[@＠]/.test(s))return say(null,'未派发，请分步派发。');
  const lead=positions.find(p=>p.name==='lead');
  if(!deskOn)return say(null,'“无人值守”要先打开 Desk，没派。');
  if(paused)return say(null,'暂停中，没派。');
@@ -430,6 +432,11 @@ $('#deskSw').onclick=()=>{invalidate();deskOn=!deskOn;say(null,deskOn?'Desk 开�
 $('#pauseBtn').onclick=()=>paused?askResume():setPause(true);
 $('#stop').onclick=emergency;
 $('#once').onclick=()=>{once();draw()};
+$('#in').onkeydown=e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+    e.preventDefault();if(!e.repeat)$('#f').requestSubmit();
+  }
+};
 $('#f').onsubmit=e=>{e.preventDefault();const v=$('#in').value.trim();if(v){$('#in').value='';send(v);draw()}};
 $('#myname').value=me.name;
 $('#myname').oninput=e=>{me.name=e.target.value.trim();saveMe()};

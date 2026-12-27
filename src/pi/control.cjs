@@ -560,7 +560,7 @@ function controller(config){
       const number=(p.lastNumber||0)+1;
       p.lastNumber=number;put(key('number',project,demo,number),id);
       if(auth||rollback){
-        const plan={group:t.group||'default',position:q.position,route:route.id,target:targetId,
+        const plan={group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
           model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
           scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
             memory.version(get,project),q.task,step,limits,grantId,fp,t.used]))};

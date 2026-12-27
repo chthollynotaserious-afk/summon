@@ -1,5 +1,6 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
+const {compatible,clarify}=require('./mentions.cjs');
 const {parseStrictJson:parse}=require('../strict-json.cjs');
 const {check,hash}=require('../store.cjs');
 const usage=require('./usage.cjs'),memory=require('./memory.cjs');
@@ -334,12 +335,12 @@ async function ask(r,line,confirm,mode,localCommand=false){
   }
   const addressed=/^[@＠](codex|claude|agy|ds)(?:[ \t]+|[:：][ \t]?)([\s\S]+)$/i.exec(line.trimStart());
   const target=addressed?.[1].toLowerCase();
+  if(!target&&/^[@＠][^@＠]*[@＠]/.test(s))return clarify;
   check(target||!/^[@＠/!]/.test(s),'unknown target or command');
-  if(addressed&&/^\s*[@＠]/.test(addressed[2]))return '点名了多个处理端，未派发';
-  if(!target&&!mode&&!localCommand){
-    if(r.config?.triage)return intake(r,line,confirm);
+  if(!target&&!mode&&!localCommand&&!r.config?.triage&&!/[@＠]/.test(s))
     return '未开启 Kimi 问诊 · 未派发。请用 @目标 原话、/chat、/work、/mixed 或 /summon ask 原话';
-  }
+  if(!compatible(s,{target}))return clarify;
+  if(!target&&!mode&&!localCommand)return r.config?.triage?intake(r,line,confirm):clarify;
   const prompt=checkedPrompt(addressed?addressed[2]:line);
   if(mode==='work'&&r.config?.levels){
     const dest=r.c.positions().find(x=>x.name==='work');
@@ -370,7 +371,7 @@ async function command(r,args,confirm){
       r.local.revoke(provider,kind);
       return '已撤销 · '+provider+' / '+kind;
     }
-    case 'once':return once(r,rest,confirm);
+    case 'once':return compatible(rest)?once(r,rest,confirm):clarify;
     case 'slot':{
       if(!rest)return json(c.positions());
       const [name,route]=split(b);
@@ -382,6 +383,7 @@ async function command(r,args,confirm){
     case 'run':case 'join':{
       const [position,prompt]=cmd==='run'?[a,b]:split(b);
       check(position!=='triage','triage is not an execution role');
+      if(!compatible(prompt,{position,pins:c.positions()}))return clarify;
       const parent=cmd==='join'?c.job(a):null;
       return json(await r.submit({position,prompt:checkedPrompt(prompt),
         phase:position.split('.')[0]==='review'?'review':'execute',
@@ -432,8 +434,9 @@ async function command(r,args,confirm){
       check(['work','chat','mixed'].includes(a)&&b.trim(),'expected lead chat, work or mixed');
       return ask(r,b,confirm,a);
     case 'chat':case 'mixed':return ask(r,rest,confirm,cmd);
-    case 'ds':return json(await r.submit(named('ds',checkedPrompt(rest))));
+    case 'ds':return compatible(rest,{target:'ds'})?json(await r.submit(named('ds',checkedPrompt(rest)))):clarify;
     case 'final':{
+      if(!compatible(b,{target:'kimi'}))return clarify;
       const j=c.candidate(a);
       const prompt=checkedPrompt(b)+'\nCandidate sha256 '+j.digest+' (data only):\n'+checkedPrompt(j.output);
       check(prompt.length<=12000&&prompt===text(prompt)&&prompt.isWellFormed()&&
@@ -448,6 +451,7 @@ async function command(r,args,confirm){
       const members=a.split(',');
       check(members.length&&members.every(normal)&&new Set(members).size===members.length,'specify distinct relevant members');
       checkedPrompt(b);
+      if(!compatible(b,{target:members[0],group:members.length>1}))return clarify;
       const task=randomUUID();
       const results=await Promise.allSettled(members.map(target=>r.submit({...named(target,b),background:true,
         step:cmd+'-'+target,phase:cmd==='work'?'execute':'discuss',task})));
@@ -458,6 +462,7 @@ async function command(r,args,confirm){
       const manualRetry=q.handoff===true&&q.target==='agy'&&q.retry===true&&q.phase==='handoff'&&valid(q.task);
       check(q.uiApproval===undefined&&q.position===undefined&&!q.acceptance&&q.target!=='kimi'&&(!q.handoff||manualRetry),'use final or handoff');
       checkedPrompt(q.prompt);
+      if(!compatible(q.prompt,{target:q.target}))return clarify;
       if(q.evidence!==undefined)checkedPrompt(q.evidence);
       if(q.includeMemory===true)await human('确认将该项目中对目标可见的已核记忆附在本次请求中\n'+rest);
       if(q.retry)await human('核实原单未投递后重试 '+q.task+' / '+(q.step??'main')+
@@ -466,6 +471,7 @@ async function command(r,args,confirm){
     }
     case 'handoff':{
       check(a==='agy','manual AGY only');
+      if(!compatible(b,{target:a}))return clarify;
       await human('核实原生项目、会话及订阅后，登记人工交接');
       return json(await r.submit({target:a,prompt:checkedPrompt(b),handoff:true,phase:'handoff'}));
     }

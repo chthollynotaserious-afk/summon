@@ -86,6 +86,12 @@ let active;
     assert.equal(ledger.job(turn.id).output,'[DEMO claude] 窄屏\n原文');
     assert.equal(ledger.preferences().focus,mode==='auto'?'auto':'codex');
     const n=ledger.preferences().lastNumber;
+    for(const line of ['@Lead 和 @Claude 不要并行，按顺序处理','@codex 先查，失败才交给 @claude',
+      '“@Codex 和 @Claude 各自检查”','/chat @codex and @claude do not work independently.',
+      '/summon ask 只让 @Codex 看，不发给 @Claude','/summon work codex,claude 先后执行']){
+      await c.say(line,/未派发.*分步/);
+      assert.equal(ledger.preferences().lastNumber,n);
+    }
     // Without triage, unaddressed prose cannot create a ticket.
     // Require both notifications and prove neither created a job.
     await c.say('请 ds 不要转交',/^未开启 Kimi/);
@@ -96,5 +102,5 @@ let active;
     assert.equal(ledger.preferences().lastNumber,n);
   }
   await c.stop();
-  console.log('PASS Pi RPC: input + widget + footer + 2 workers + foreground + restart + disable + legacy CLI + usage + pause + named routing + denial, host model turns 0');
+  console.log('PASS Pi RPC: input + widget + footer + 2 workers + foreground + restart + disable + legacy CLI + usage + pause + named routing + ambiguous address guard + denial, host model turns 0');
 })().catch(e=>{console.error(e);active?.stop().catch(()=>{});process.exitCode=1});
