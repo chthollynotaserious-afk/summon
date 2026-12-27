@@ -1,2 +1,2 @@
-可从桌面按来源授权、检索和预览原生记忆。用 --project 加项目绝对路径打开纯只读模式。AGY IDE 仅有样本验证，CLI 长期记忆仍待核实。
-Search native memory with per-source consent. Open a read-only folder with --project and an absolute path. Antigravity IDE has fixture coverage only. CLI long-term memory remains unverified.
+原生会话须先核对项目和 profile，再授权绑定岗位。Codex 可核验同轮插话，Claude Code 仅空闲续聊，AGY 仅尝试发现。
+Check project and profile before binding a native session. Codex supports verified steering, Claude Code idle resume, and AGY discovery only.
