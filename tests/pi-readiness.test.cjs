@@ -17,7 +17,11 @@ function run(data,extra={},args=[]){
   fs.writeFileSync(cfg,JSON.stringify(data));
   const p=spawnSync(process.execPath,[path.join(root,'scripts/pi-doctor.cjs'),'--json',...args],
     {cwd:home,env:{...env,...extra},encoding:'utf8',timeout:10000});
-  assert.equal(p.stderr,'');assert.doesNotMatch(p.stdout,/PRIVATE_|diagnostic-only|[a-z]:\\/i);
+  // Node 22 emits this runtime banner when loading node:sqlite. Keep all
+  // application diagnostics, paths and unexpected warnings out of the CLI.
+  const sqlite=/^\(node:\d+\) ExperimentalWarning: SQLite is an experimental feature and might change at any time\r?\n\(Use `node(?:\.exe)? --trace-warnings \.\.\.` to show where the warning was created\)\r?\n$/;
+  assert.equal(p.stderr.replace(sqlite,''),'');
+  assert.doesNotMatch(p.stdout+p.stderr,/PRIVATE_|diagnostic-only|[a-z]:\\/i);
   return {code:p.status,...JSON.parse(p.stdout)};
 }
 test('read-only readiness never initiates a turn, enrolls a snapshot, or opens a host',()=>{

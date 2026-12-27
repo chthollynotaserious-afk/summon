@@ -41,7 +41,17 @@ function fixture(deferPrograms=false){
   const first=path.join(root,'Standard client.cjs'),second=path.join(root,'Envelope CLI.cjs');
   const install=()=>{write(first,plain);write(second,structured)};
   if(!deferPrograms)install();
-  const common={executable:fs.realpathSync.native(process.execPath),enabled:true,readOnly:true,subscription:'no-overage',
+  // Some hosted tool caches install Node with a group/world-writable mode.
+  // Only the disposable test interpreter may be copied. Leave the shared
+  // installation and the production trust checks untouched.
+  let executable=fs.realpathSync.native(process.execPath);
+  if(process.platform!=='win32'&&(fs.statSync(executable).mode&0o022)){
+    const copy=path.join(home('Private runtime'),'node');
+    fs.copyFileSync(executable,copy,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
+    fs.chmodSync(copy,0o700);
+    executable=copy;
+  }
+  const common={executable,enabled:true,readOnly:true,subscription:'no-overage',
     roles:['lead','work','review'],timeoutMs:8000,variants:[{id:'entry',model:'leaf',effort:'low',tier:1,args:['--variant=leaf']}]};
   const a={...common,id:slug(),label:'Paper Crane',profile:'blue',home:home('Blue user'),script:first,protocol:'text',args:['--read-only']};
   const b={...common,id:slug(),label:'Orbit',profile:'green',home:home('Green user'),script:second,protocol:'json-v1',

@@ -183,6 +183,10 @@ test('only launcher-approved local files, profile roots and static arguments are
   const program=path.join(repo,'agent.cjs');write(program,'process.exit()');
   manifest([{...a,script:program}]);assert.throws(()=>inspect(file),/repositories/);
   if(process.platform!=='win32'){
+    const writable=path.join(root,'untrusted-program');
+    write(writable,'untrusted');fs.chmodSync(writable,0o720);
+    manifest([{...a,executable:writable,script:undefined}]);
+    assert.throws(()=>inspect(file),/must not be writable/);
     const link=path.join(root,'link.cjs');fs.symlinkSync(a.script,link);
     manifest([{...a,script:link}]);assert.throws(()=>inspect(file));
     manifest([{...a,executable:fs.realpathSync('/bin/sh'),script:undefined}]);assert.throws(()=>inspect(file));
@@ -229,14 +233,17 @@ const echoProgram=process.platform==='linux'?'/usr/bin/cat':
   process.platform==='win32'?process.env.SUMMON_TEST_WIN_ECHO:undefined;
 test('a standalone executable with spaces receives raw text without an interpreter or shell',
   {skip:!echoProgram},async t=>{
-  const {a,root,c,load,bind,terminal,say}=setup(t);
-  const executable=path.join(root,'Local Program With Spaces'+(process.platform==='win32'?'.exe':''));
+  const {a,root,c,load,bind,terminal,say,home:mkdir}=setup(t);
+  // Multicall builds of coreutils select "cat" by argv[0]. Exercise the
+  // unquoted path with spaces without changing the selected applet.
+  const executable=process.platform==='win32'?path.join(root,'Local Program With Spaces.exe'):
+    path.join(mkdir('Local Program With Spaces'),'cat');
   fs.copyFileSync(echoProgram,executable);fs.chmodSync(executable,0o700);
   const native={...a,executable,script:undefined,args:[],variants:[{...a.variants[0],args:[]}]};
   await load([native]);await bind(native,'entry','review.a');
   const line='@review.a echo "$(literal)"\n保留换行 ; &';
   const ticket=await terminal(line);
   const receipt=await settle(c,ticket.id);
-  assert.equal(receipt.state,'returned');assert.equal(receipt.output,line);
+  assert.equal(receipt.state,'returned',receipt.reason);assert.equal(receipt.output,line);
   await say('close '+ticket.number);
 });
