@@ -210,7 +210,9 @@ def launch(copies=1):
     cmd=[APP/'Summon'] if APP!=ROOT else ['node','scripts/desktop.cjs']
     if WIN:
         cmd=[loader,APP/'Summon.exe']
-    if APP!=ROOT and not DEMO:
+    if '--memory-local' in sys.argv:
+        cmd+=['--project',env['SUMMON_PROJECT_ROOT']]
+    elif APP!=ROOT and not DEMO:
         cmd.append('--live')
     if APP==ROOT and DEMO:
         cmd.append('--demo')
@@ -560,8 +562,12 @@ try:
             raise RuntimeError('Refusing a demo outside the temporary user directory')
         if ledger_home.parent.exists():
             raise RuntimeError('Refusing a demo launch outside the fresh test home')
-    if '--memory' in sys.argv:
+    if '--memory' in sys.argv or '--memory-local' in sys.argv:
         memory_doc=synthetic_memory()
+        if '--memory-local' in sys.argv:
+            identity=hashlib.sha256(env['SUMMON_PROJECT_ROOT'].encode()).hexdigest()
+            ledger_home=local(data['root'])/'.summon/desktop-projects'/identity
+            ledger=(ledger_home/'room.sqlite').as_uri()+'?mode=ro'
     launch(3)
     initial=gui.pid
     launch()
@@ -670,6 +676,39 @@ try:
         print('PASS minimum window, actual STOP during guide, zero external calls',flush=True)
         sys.exit(0)
     key('Escape')
+    if '--memory-local' in sys.argv:
+        assert not jobs()
+        click(192,744)
+        shot('01-local')
+        click(874,252)
+        auth=read_text(355,272)
+        assert 'Reading Club' in auth and 'Codex' in auth,auth
+        approve()
+        click(813,252)
+        click(359,246)
+        paste('预算')
+        key('Return')
+        time.sleep(.5)
+        click(400,300)
+        shot('02-only')
+        assert '押金 200' in read_text(360,282)
+        # Refresh from the original file in place. No import step.
+        memory_doc.write_text(memory_doc.read_text().replace('押金 200','押金 350'))
+        click(260,657)
+        click(400,300)
+        shot('03-new')
+        body=read_text(360,282)
+        assert '押金 350' in body and '200' not in body,body
+        click(355,657)
+        click(874,252)
+        assert '不自动发送' in read_text(355,272)
+        key('Escape')
+        key('Escape')
+        assert not jobs() and exchange('counts')==[0,0,0]
+        shutdown()
+        assert not (live_home/'room.sqlite').exists()
+        print('PASS --project, grant, original file refresh 200 to 350, revoke, no live ledger or CLI')
+        sys.exit(0)
     if '--record-demo' in sys.argv:
         budget_demo()
         sys.exit(0)
@@ -710,7 +749,6 @@ try:
     click(477,316,.6)
     assert 'profile blue' in read_text(356,270)
     approve()
-    # BEGIN MEMORY TEST
     if '--memory' in sys.argv:
         click(192,744)
         shot('01-sources')
@@ -758,6 +796,7 @@ try:
         key('Escape')
         assert exchange('counts')==[1,0,0]
         shutdown()
+        print('PASS native memory, three separate grants, search and preview, one CLI quote, no private body in ledger, revoke')
         sys.exit(0)
     if '--rooms' in sys.argv:
         rooms()

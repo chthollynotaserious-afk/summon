@@ -1,4 +1,4 @@
-# Summon Desktop v1.1.0-rc.2
+# Summon Desktop v1.1.0-rc.3
 
 [简体中文](README.md) · Pre-release with a Chinese interface. The Windows executables were tested in Wine. Native Windows validation is pending.
 
@@ -19,6 +19,12 @@ On first launch choose **填入离线示例** to fill in a sample draft. Send an
 **暂停** blocks new work. **急停**, standalone `STOP` or **Ctrl + Shift + S** also requests interruption of controlled local processes. Verify unknown outcomes on the original ticket before trying again. Resuming does not resend.
 
 The **窗口** menu offers hide, mini window (**Ctrl + M**), quit GUI (**Ctrl + Q**) and stop core. Quitting the GUI leaves approved work running without notifications. Reopen the same project to reconnect. To exit completely, wait until idle, choose **停止核心并退出 GUI** and confirm.
+
+## Read native memory
+
+This build adds a [read-only memory panel and six-client support table](https://github.com/chthollynotaserious-afk/summon/blob/codex/summon-native-memory-02/docs/desktop/native-memory.md). Use `--project` with an absolute project folder and choose **记忆**. Check the location and scope, grant access, search, preview and revoke. Select another profile without writing a manifest or moving data. Global or uncertain matches require separate permission. This mode disables dispatch.
+
+Linux checks used real Codex and Claude Code binaries with synthetic inputs. Antigravity IDE Knowledge Items were tested with fixtures. AGY CLI 1.6.4 long-term memory remains unverified. Quoting from a configured `--live` project needs an explicit line selection, one recipient and separate approval. The recipient may keep the text.
 
 ## Your own tools
 

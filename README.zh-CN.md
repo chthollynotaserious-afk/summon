@@ -92,6 +92,12 @@ node scripts/pi-clients.cjs trust "$env:SUMMON_PI_CLIENTS" "REPLACE_WITH_REVIEWE
 - 启动前设 `SUMMON_PI_TRIAGE` 为 **项目 ID 的精确值**，在 `SUMMON_PI_LEVELS` 中按模型列出已核实的从低到高档位。重启宿主，在 Pi 用 `/summon slot set triage kimi-final` 绑定实际路线 ID。问诊锁定第二档，Work 用第一档，不能填 `default`。按需绑定 Lead 和 Work。关闭时清除 `SUMMON_PI_TRIAGE` 并重启宿主。
 - 普通问诊的第一次确认会把原话发给 Kimi，**消耗一次真实调用**。需要转给 Lead 或 Work 时再次确认，含糊、超时或格式错误会停止转交。问诊不授予写入权限。另行预授权的 `/summon once` 有不同的调用上限，详见[岗位与问诊](docs/pi-slots.md)。
 
+## 读取原生记忆
+
+**桌面源码构建 1.1.0-rc.3** 新增[只读记忆面板与六项支持矩阵](docs/desktop/native-memory.md)。上方的 rc.2 下载包尚未包含。用 `--project` 加项目绝对路径打开，点「记忆」，核对来源和范围，再授权、检索、预览或撤销。可选其他 profile，无需编写清单或迁移数据。全局内容和归属待确认的目录单独授权。只读项目不能派单。
+
+Codex 与 Claude Code 已用 Linux 客户端和合成数据核对。Antigravity IDE 的 Knowledge Items 仅验证了格式样本，AGY CLI 1.6.4 长期记忆读取仍未确认。在已配置的 `--live` 项目引用时，先选一行，再点名一个岗位并单独确认。接收方可保留原文。
+
 ## 权限与额度
 
 - **只给必要材料。** 拖入文件或目录先在本机预览，选定一份文本和一个收件人后再确认。[本地 IDE 任务和记忆](docs/pi-local-context.md)默认关闭，按项目只读，引用片段需单独授权。回执可能包含原文，请保护本机账本。

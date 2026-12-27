@@ -1,4 +1,4 @@
-# Summon 桌面预发布版 v1.1.0-rc.2
+# Summon 桌面预发布版 v1.1.0-rc.3
 
 [English](README.en.md) · Windows 包经 Wine 兼容层试跑，Windows 真机仍待验证。
 
@@ -13,6 +13,12 @@
 3. 「窗口」菜单可隐藏、打开迷你窗、退出 GUI 或确认停止核心。Ctrl + M 打开迷你窗，Ctrl + Q 仅退出界面。重新运行同一命令接回原核心，不补发旧单。没有系统托盘时也可这样找回窗口。退出 GUI 后不再显示通知。
 4. 「暂停」阻止新派发。「急停」、独立输入 STOP 或 Ctrl + Shift + S 还会请求中断受控的本机进程。结果未知时请核对原单，恢复不会重发。
 5. 文字输入支持换行。插话需要另一个空闲岗位和新确认，不改变已启动的 CLI。拖入文件或目录只在本机预览，选用一份小型 UTF-8 文本后需明确点名一个岗位并确认实际外发的全文。上限 8192 字节。隐藏路径、链接、疑似凭据、网址等可能被拒绝。检测不能替代人工检查。
+
+## 读取原生记忆
+
+本构建新增[只读记忆面板与六项支持矩阵](https://github.com/chthollynotaserious-afk/summon/blob/codex/summon-native-memory-02/docs/desktop/native-memory.md)。用 `--project` 加项目绝对路径打开，点「记忆」，核对来源和范围，再授权、检索、预览或撤销。可选其他 profile，无需编写清单或迁移数据。全局内容和归属待确认的目录单独授权。只读项目不能派单。
+
+Codex 与 Claude Code 已用 Linux 客户端和合成数据核对。Antigravity IDE 的 Knowledge Items 仅验证了格式样本，AGY CLI 1.6.4 长期记忆读取仍未确认。在已配置的 `--live` 项目引用时，先选一行，再点名一个岗位并单独确认。接收方可保留原文。
 
 ## 接入自己的项目
 

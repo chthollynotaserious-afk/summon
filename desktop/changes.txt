@@ -1,2 +1,2 @@
-首次启动有六步引导和可选的离线示例。桌面新增 GitHub 更新检查和自动暂存。打开「更新」可手动检查或关闭自动检查。只在空闲并确认重启后安装，保留旧目录以便回滚。
-The new six-step guide includes an optional offline example. Desktop can check GitHub Releases and stage verified downloads. Open 更新 to check manually or disable automatic checks. Installation needs an idle core and your confirmation. A backup is retained for recovery.
+可从桌面按来源授权、检索和预览原生记忆。用 --project 加项目绝对路径打开纯只读模式。AGY IDE 仅有样本验证，CLI 长期记忆仍待核实。
+Search native memory with per-source consent. Open a read-only folder with --project and an absolute path. Antigravity IDE has fixture coverage only. CLI long-term memory remains unverified.

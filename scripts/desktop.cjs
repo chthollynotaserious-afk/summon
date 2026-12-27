@@ -167,6 +167,7 @@ async function main(){
   const config=local?require('../src/pi/config.cjs').configure({
     project:'local-'+path.basename(process.env.SUMMON_ROOM_HOME).slice(0,14),routes:[]
   },{}):readConfig();
+  if(local)config.libraryOnly=true;
   if(local||!demo&&process.env.SUMMON_PROJECT_ROOT){
     config.projectRoot=local?start[1]:process.env.SUMMON_PROJECT_ROOT;
     require('../src/pi/native-memory.cjs').directory(config.projectRoot);

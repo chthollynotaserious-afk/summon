@@ -92,6 +92,12 @@ Click a desktop member or choose **换绑** in group settings to select a CLI, p
 - Set `SUMMON_PI_TRIAGE` to the **exact project ID** and supply verified effort levels in ascending order per model in `SUMMON_PI_LEVELS`. Restart the host. In Pi, bind the actual route ID with `/summon slot set triage kimi-final`. Triage needs the second level, Work the first. Neither accepts `default`. Bind Lead and Work as needed. To disable Desk, unset `SUMMON_PI_TRIAGE` and restart the host.
 - In regular triage, the first approval sends the original request to Kimi and **uses a real model call**. Routing to Lead or Work needs another approval. Ambiguity, timeout or malformed output stops the handoff. Triage grants no write access. The separately preauthorized `/summon once` flow has its own call limits. See [roles and triage](docs/pi-slots.md).
 
+## Read native memory
+
+**Desktop source build 1.1.0-rc.3** adds a [read-only memory panel and six-client support table](docs/desktop/native-memory.md). The rc.2 downloads above predate it. Use `--project` with an absolute project folder and choose **记忆**. Check the location and scope, grant access, search, preview and revoke. Select another profile without writing a manifest or moving data. Global or uncertain matches require separate permission. This mode disables dispatch.
+
+Linux checks used real Codex and Claude Code binaries with synthetic inputs. Antigravity IDE Knowledge Items were tested with fixtures. AGY CLI 1.6.4 long-term memory remains unverified. Quoting from a configured `--live` project needs an explicit line selection, one recipient and separate approval. The recipient may keep the text.
+
 ## Permissions and quota
 
 - **Share only what is needed.** Dropping a file or folder opens a local preview. Select one text file and one recipient, then confirm. [Local IDE tasks and memory](docs/pi-local-context.md) are off by default and read-only per project. Quoting a passage needs separate consent. Protect the local ledger since replies can repeat the input.

@@ -120,16 +120,16 @@ export component LibraryPanel inherits VerticalLayout {
             Action { label: "下一页"; active: root.more; clicked => { root.request("page","next"); } }
         }
     }
-    if root.stage == "preview": VerticalLayout {
+    if root.stage == "preview" || root.stage == "local-preview": VerticalLayout {
         spacing: 10px;
         TextEdit { text: root.body; font-size: 16px; read-only: true; wrap: word-wrap; }
-        Small { text: "仅在本机预览。选择后需另行点名一个岗位，核对全文，再确认派发。"; }
+        Small { text: root.stage == "local-preview" ? "只读项目 · 未启用派单。配置并核验岗位后，可用 --live 重新授权引用。" : "仅在本机预览。选择后需另行点名一个岗位，核对全文，再确认派发。"; }
         HorizontalLayout {
             spacing: 8px;
             Action { label: "返回检索"; line: true; clicked => { root.request("read",root.source); } }
             Action { label: "撤销授权"; line: true; clicked => { root.request("revoke",root.source); } }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: "引用这一行"; primary: true; clicked => { root.request("cite",root.key); } }
+            if root.stage == "preview": Action { label: "引用这一行"; primary: true; clicked => { root.request("cite",root.key); } }
         }
     }
 }

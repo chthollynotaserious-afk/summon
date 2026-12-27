@@ -27,7 +27,7 @@ function memoryPanel(config,emit){
     catalog??=library({project,root});
     const items=catalog.sources().map(e=>({key:e.key,title:e.label,subtitle:e.scope==='cli'?'':e.dir,
       body:e.reason,enabled:e.enabled,busy:!e.available,tag:e.enabled?'已授权':e.available?'未授权':'不可用'}));
-    frame('sources',{items,label:project+' · '+root,info:message||'只读 · 按来源和范围单独授权 · 关闭界面或切群后失效'});
+    frame('sources',{items,label:project+' · '+root,info:message||'只读 · 按来源和范围单独授权 · 退出窗口或切群后失效'});
   }
   function show(key,query='',page=0){
     release();
@@ -66,9 +66,9 @@ function memoryPanel(config,emit){
       const item=JSON.parse(catalog.resolve(key,id));
       if(op==='preview'){
         ids=new Set([id]);
-        return frame('preview',{label,id,info:item.source+'  #'+item.line+'  ·  '+item.updated,body:item.text,query,source:key});
+        return frame(config.libraryOnly?'local-preview':'preview',{label,id,info:item.source+'  #'+item.line+'  ·  '+item.updated,body:item.text,query,source:key});
       }
-      check(op==='cite'&&ids.size===1);
+      check(op==='cite'&&!config.libraryOnly&&ids.size===1);
       selected={key,id,token:'memory-'+randomUUID(),expires:Date.now()+300000};
       ids.clear();focus=null;
       frame('clear');
