@@ -6,7 +6,7 @@ const path=require('node:path');
 const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
 const {active,routeKey}=require('./control.cjs');
-const {text,labels}=require('./commands.cjs');
+const {text,labels,onceConfigured}=require('./commands.cjs');
 const {sessionProtocols}=require('./clients.cjs');
 
 // Windows named pipes accept multiple servers. Lock an empty sibling file
@@ -174,6 +174,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions){
   }
   return {kind:'state',project:s.project,projectName:r.config.projectRoot?path.basename(r.config.projectRoot):s.project,
     libraryOnly:!!r.config.libraryOnly,activity,group,groups,members,choices,jobs,quotas,
+    canOnce:onceConfigured(r.config,Object.fromEntries(s.team.map(p=>[p.name,p]))),
     paused:!!s.paused,halted:!!s.halted,floor:s.floor,demo:s.demo,dark,desk:s.desk,
     cliError:!!s.clients?.error,running:s.jobs.filter(inFlight).length,unresolved:s.jobs.filter(j=>j.state==='unknown').length,
     nextDeadline:Math.min(...deadlines.filter(t=>t>Date.now()))};

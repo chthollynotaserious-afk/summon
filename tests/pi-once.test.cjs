@@ -399,3 +399,19 @@ test('STOP after Kimi, recovery and resuming do not drain a stale handoff',async
   assert.deepEqual(f.calls,['kimi']);
   assert.equal(restart.c.board().jobs.length,1);
 });
+
+test('native once completion requires the configured handoff roles without asking a provider',t=>{
+  const f=fixture(t);
+  const {state}=require('../src/pi/ui.cjs');
+  const {projection}=require('../src/pi/desktop.cjs');
+  const view=()=>projection(f,state(f),'default',false);
+  assert.equal(view().canOnce,true);
+  f.c.positions('work','-');
+  assert.equal(view().canOnce,false);
+  f.c.positions('work','ds');
+  f.occupy('work');
+  assert.equal(view().canOnce,true,'busy Work does not block a Lead answer');
+  f.config.triage=false;
+  assert.equal(view().canOnce,false);
+  assert.deepEqual(f.calls,[]);
+});

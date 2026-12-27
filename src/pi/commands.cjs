@@ -255,6 +255,12 @@ async function revokeWork(c,name,confirm){
   return json(c.positions(name,'-',{confirmed:true,revoke:pin.grant.id}));
 }
 // A Lead may select only an extra Work seat shown in this one-shot preview.
+// Only the ticket controller grants dispatch. This shared shape check
+// also keeps impossible handoffs out of the desktop command suggestions.
+function onceConfigured(config,{triage,work,lead}){
+  return !!config.triage&&triage?.target==='kimi'&&work?.target==='ds'&&lead?.target==='agy'&&
+    config.routes.some(x=>x.id===lead.route&&x.localLead&&x.target==='agy'&&x.location==='local');
+}
 async function once(r,line,confirm){
   const {c}=r;
   checkedPrompt(line);
@@ -263,9 +269,7 @@ async function once(r,line,confirm){
   // during the turn must not put it on the list of authorized recipients.
   const snapshot=c.onceScope(),{generation,pins,foreground}=snapshot;
   const {triage,lead,work}=pins;
-  check(r.config.triage&&triage?.target==='kimi'&&work?.target==='ds'&&lead?.target==='agy'&&
-    r.config.routes.some(x=>x.id===lead.route&&x.localLead&&x.target==='agy'&&x.location==='local'),
-    'configure triage, local AGY lead and DS work');
+  check(onceConfigured(r.config,pins),'configure triage, local AGY lead and DS work');
   check(!snapshot.paused,'paused');
   const busy=[lead,work].filter(p=>p.state==='busy');
   const reason=p=>p.name+(p.number?' 忙 #'+p.number:' 暂不可用');
@@ -724,4 +728,4 @@ async function command(r,args,confirm){
     default:throw Error('unknown command · /summon help');
   }
 }
-module.exports={intake,deskSummary,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};
+module.exports={intake,deskSummary,onceConfigured,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};
