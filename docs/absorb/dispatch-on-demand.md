@@ -21,7 +21,9 @@ node --test --test-concurrency=2 --test-reporter=tap \
   tests/pi-{once,slots,ui,addressing,clients,desktop-clients,continuity,release-recovery,rc3-stop-guard,runtime,operations}.test.cjs
 ```
 
-Linux x64、Node 24.22.3 实跑 **117/117**，其中新增 50 例。每例使用隔离的临时 SQLite 账本。入口覆盖 Pi 终端命令与群聊 `execute`。测试中的提交函数在同一进程运行原版 `reserve → worker → claim → permit → receive`，Go 流仍由原解析器处理。替身只接管 Go 子命令、AGY 转发和云端请求。以下只计本次通过执行许可后实际进入替身的调用，排除初始占岗、并发插单和仅预留的工单。TAP 输出给出 `previews`、`calls` 和按时间排列的 `targets`。未调用订阅，也未验证真机费用、外部模型的分类准确度或延迟。
+Linux x64、Node 24.22.3 在 [候选源码 3f2ced1](https://github.com/chthollynotaserious-afk/summon/commit/3f2ced131279d197bc3bfde3437576fbaeff1393) 复跑上面 11 个文件，**122/122** 通过。单跑新增的 `pi-once.test.cjs` 为 **52/52**。每例使用隔离的临时 SQLite 账本。入口覆盖 Pi 终端命令与群聊 `execute`。测试中的提交函数在同一进程运行原版 `reserve → worker → claim → permit → receive`，Go 流仍由原解析器处理。替身只接管 Go 子命令、AGY 转发和云端请求。以下只计本次通过执行许可后实际进入替身的调用，排除初始占岗、并发插单和仅预留的工单。TAP 输出给出 `previews`、`calls` 和按时间排列的 `targets`。未调用订阅，也未验证真机费用、外部模型的分类准确度或延迟。
+
+50 次 `once` 流程共弹出 36 次预览，24 次流程没有调用替身。另 26 次流程共调用 49 次，Kimi 26 次、AGY 15 次、DS 7 次、授权给临时 Work 的 Codex 1 次。这些数字来自 TAP 诊断行。另两项测试专门检查点名和桌面命令建议，单点名的 1 次 DS 调用单列。这里的计数包含故意模拟的错误回执，不能用来预估实际成本。
 
 |起始状态、回执或时序|预览次数|新增调用及收件顺序|原单与结果|
 |---|---:|---|---|
