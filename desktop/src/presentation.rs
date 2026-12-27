@@ -41,7 +41,8 @@ fn member_body(raw: &str) -> String {
 
 fn localized(item: &Item, kind: List, english: bool) -> Row {
     let mut r = row(item);
-    if matches!(kind, List::Ticket) && item.local {
+    if matches!(kind, List::Ticket) && (item.local || item.generated) {
+        r.tag = labels::label(&item.tag, english).into();
         r.display_body = labels::local_text(&item.body, english).into();
         return r;
     }

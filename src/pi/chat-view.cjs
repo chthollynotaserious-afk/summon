@@ -31,16 +31,22 @@ function chatReply(info){
 
 // The history, task list and Details keep routing metadata. A chat bubble
 // contains only a real reply, an actionable problem or a live waiting state.
+function waitUntil(row,info){
+  if(!Number.isFinite(info.started)||!['reserved','running','waiting'].includes(row.state))return Infinity;
+  return info.started+(row.position==='triage'?30000:240000);
+}
 function assistant(row,info,loaded=true){
   const desk=row.position==='triage'&&info.output?deskMessage(info.output):null;
   const running=['reserved','running','waiting'].includes(row.state);
   const hiddenChat=!!desk?.hiddenChat||!loaded&&!running;
-  const thinking=!hiddenChat&&running&&!row.stopRequested&&!row.reason&&!info.output;
+  const expired=Date.now()>=waitUntil(row,info);
+  const thinking=!hiddenChat&&running&&!expired&&!row.stopRequested&&!row.reason&&!info.output;
   const generated=!!desk?.generated||!info.output;
   let body='';
   if(!hiddenChat&&!thinking){
-    if(row.state==='unknown')body=progressText.unknown;
+    if(row.state==='unknown')body='结果待核实，请核对原单，勿重复派发。';
     else if(row.stopRequested&&running)body=progressText.stopped;
+    else if(expired)body='等待时间较长，还没收到结果。请查看原来的记录。';
     else if(desk)body=desk.body;
     else if(info.output)body=chatReply(info);
     else{
@@ -65,4 +71,4 @@ function feed(runtime,board,session){
     return [{number:row.number,hiddenChat,thinking,generated,body:body.length>2000?body.slice(0,1999).toWellFormed()+'…':body}];
   });
 }
-module.exports={friendly,chatReply,assistant,feed};
+module.exports={friendly,chatReply,assistant,waitUntil,feed};

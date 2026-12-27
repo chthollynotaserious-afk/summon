@@ -131,7 +131,11 @@
   }
   // Only server-designated, locally generated status lines. Never use this
   // formatter for an assistant's own reply or for a user's text.
-  const local=(value,english)=>value.split('\n').map(line=>error(line,english)).join('\n');
+  function local(value,english){
+    const end=value.indexOf('\n\n');
+    const header=end<0?value:value.slice(0,end);
+    return header.split('\n').map(line=>error(line,english)).join('\n')+(end<0?'':value.slice(end));
+  }
   const api=Object.freeze({question,details,error,result,local});
   if(typeof module==='object')module.exports=api;
   else root.SummonDisplay=api;

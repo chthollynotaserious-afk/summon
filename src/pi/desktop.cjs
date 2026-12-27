@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
-const {friendly,chatReply,assistant}=require('./chat-view.cjs');
+const {friendly,chatReply,assistant,waitUntil}=require('./chat-view.cjs');
 const {active,routeKey}=require('./control.cjs');
 const {belowWeeklyFloor,ttl}=require('./quota.cjs');
 const {text,labels,balanceLabel,onceConfigured}=require('./commands.cjs');
@@ -142,6 +142,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions){
       body:clip(bubble(body),260)};
   });
   const {quotas,deadlines}=balances(r,s,profiles);
+  for(const [i,job] of page.entries())if(jobs[i]?.thinking)deadlines.push(waitUntil(own[i],job));
   // The header covers the whole project. Other groups supply only the
   // destination and status. Bodies are resolved after an explicit switch.
   const activity=[];
@@ -253,7 +254,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     view.canVerify=!!config.suite;
     const settled=new Map(snapshot.jobs.map(j=>[j.number,j.state]));
     const balance=JSON.stringify([view.halted,view.quotas.filter(q=>q.tag!=='未知').map(q=>q.tag)]);
-    if(observed&&snapshot.jobs.some(j=>!inFlight(j)&&
+    if(observed&&snapshot.jobs.some(j=>!inFlight(j)&&j.position!=='triage'&&
         observed.get(j.number)!==j.state))emit({kind:'notify',event:'receipt'});
     if(limits!==undefined&&balance!==limits)emit({kind:'notify',event:'quota'});
     observed=settled;limits=balance;

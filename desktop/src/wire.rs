@@ -28,6 +28,7 @@ pub struct Item {
     pub hidden_chat: bool,
     pub thinking: bool,
     pub local: bool,
+    pub generated: bool,
 }
 
 impl Item {

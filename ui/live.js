@@ -23,9 +23,13 @@ const phases=new Set(['exhausted','idle','busy','running','unavailable','reserve
   'returned','failed','blocked','unknown','cancelled','revoked','active','bound','approved','disabled',
   'client_busy','client_catalog_changed','client_not_verified','read_only_unknown','subscription_unknown']);
 const phase=value=>value==='expired'?t('grantExpired'):phases.has(value)?t(value):value;
-const avatar=target=>{
+const avatar=(target,chat=false)=>{
   const av=el('span','','av'),icon=({codex:'codex',claude:'claude',ds:'deepseek',kimi:'kimi',agy:'gemini'})[target];
-  if(icon){
+  if(chat&&typeof icon==='string'){
+    // Fixed, bundled assets only. The chat itself remains text-only.
+    av.style.backgroundImage='url("/logos/'+icon+'.svg")';
+    av.style.backgroundRepeat='no-repeat';av.style.backgroundPosition='center';av.style.backgroundSize='64%';
+  }else if(typeof icon==='string'){
     const img=el('img','','logo');img.alt='';img.src='/logos/'+icon+'.svg';av.append(img);
   }else{av.classList.add('generic');av.textContent=target?.slice(0,2).toUpperCase()||'·'}
   return av;
@@ -96,7 +100,7 @@ function paintFeed(s){
       item=el('div','','m receipt');item.dataset.receipt=job.number;
       const content=el('div','','response');
       content.append(el('small',role(job.position||job.target),'who'),el('div','','bub'));
-      item.append(avatar(job.target),content);room.append(item);
+      item.append(avatar(job.target,true),content);room.append(item);
     }
     const bubble=item.querySelector('.bub');
     logText.set(bubble,()=>entry.generated?display.local(entry.body,english()):entry.body);

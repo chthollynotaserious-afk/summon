@@ -1,7 +1,7 @@
 'use strict';
 const {check}=require('../store.cjs');
 const compact=s=>s.normalize('NFKC').trim().replace(/[.!?。呀啊哟~～…\s]+$/u,'').replace(/\s+/g,' ').toLowerCase();
-const greeting=s=>/^(?:hi+|hello|hey|good (?:morning|afternoon|evening)|嗨|哈[啰喽罗]|你们?好|您好|[早晚]上好|在吗|大家好|你好[吗嘛])$/.test(compact(s));
+const greeting=s=>/^(?:(?:hi+|hello|hey)(?: there| everyone| folks)?|good (?:morning|afternoon|evening)|嗨|哈[啰喽罗]|你们?好|您好|[早晚]上好|在吗|大家好|你好[吗嘛])$/.test(compact(s));
 // A short acknowledgement never grants permission. A continuation still
 // needs a fresh scoped preview. Negations and questions cannot match.
 function followup(s){
@@ -9,6 +9,7 @@ function followup(s){
   if(/[?]/.test(normalized))return;
   const v=compact(s).replace(/[ ,。!、]+/g,'');
   if(/^(?:(?:是的?|好的?|可以|行|没问题|对的?|yes|sure|ok(?:ay)?))?(?:现在)?(?:开始|开工|继续|开始执行|执行|开始吧|动手|goahead|proceed|start|doit)(?:吧|please)?$/.test(v))return 'start';
+  if(/^(?:yes|yep|right|ok(?:ay)?)?(?:that['’]?s(?:right|correct)|you(?:re|['’]re|are)(?:right|correct)|exactly)$/.test(v))return 'agree';
   if(/^(?:是的?|好的?|可以|行|没问题|对的?|正确|嗯+|yes|yep|sure|correct|right|ok(?:ay)?)(?:(?:你|您)的?(?:判断|理解)(?:没[有]?问题|是?对的?|正确))?$/.test(v))return 'agree';
 }
 // Anchored status questions only. Avoid classifying quoted material, code,
@@ -54,6 +55,7 @@ function workCap(raw){
 // instructions or an analysis of figures which the user already supplied.
 function wantsMemory(s){
   const v=compact(s);
+  if(/(?:进程|程序|应用|服务器|容器|脚本|代码|项目|示例|[0-9]\s*(?:gb|mb|gib|mib)|\b(?:server|process|example|app|application|container|function|virtual|browser)\b)/.test(v))return false;
   if(!/(?:内存|(?:^|[^a-z])(?:ram|memory)\b)/.test(v))return false;
   if(/(?:怎么[样]?查|如何|方法|为什么|代码|脚本|命令|示例|演示|假设|解释|生成|写个|教程|翻译|怎么[样]?看|优化|泄漏|不要|不用|别查|不[必需]|无需|[0-9]\s*%|how (?:do|can|to)|explain|script|example|command|do not|don['’]t|without|sample)/.test(v))return false;
   return /(?:内存.{0,18}(?:占|使用|多少|用量|剩余|利用率)|(?:查|看|测|读|扫描|统计).{0,12}(?:电脑|设备|机器|系统|当前|本机).{0,10}内存|(?:ram|memory) (?:use|used|usage|utilization|load|percentage|is (?:in use|used))|(?:check|measure|show|read|how much).{0,40}(?:ram|memory)\b)/.test(v);
@@ -124,15 +126,21 @@ function progress(r,{number,role}){
   // recent outcome too. No remote inspection or model calls in this path.
   const active=matching.filter(x=>['running','reserved','waiting','unknown'].includes(x.state));
   const results=[...new Set([matching[0],...active])].slice(0,3);
-  return reply(r,results.map(row=>{
+  let excerpt='';
+  const lines=results.map(row=>{
     const job=r.c.job(row.number);
     check((job.group||'default')===(r.group||'default'),'请切回原群');
     const prefix='#'+row.number+' · '+(row.position?name(row.position):row.target);
     const summary=describe(row,job);
-    // The body is shown in its existing bubble and details; never echo
-    // private text, protocol blocks or untrusted output as controller UI.
+    // One bounded excerpt from a visible plain-text reply. Never include
+    // memory, external session text, stale answers or a protocol block.
+    if(row===results[0]&&row.state==='returned'&&job.state==='returned'&&job.output&&
+      !job.privateContext&&!job.sessionControl&&!job.lead&&!job.staged&&job.output.trim()&&!/^[{[]/.test(job.output.trim())){
+      excerpt=job.output.length>120?job.output.slice(0,119).toWellFormed()+'…':job.output;
+    }
     return prefix+'\n'+summary;
-  }).join('\n'));
+  });
+  return reply(r,lines.join('\n')+(excerpt?'\n\n'+excerpt:''));
 }
 function localQuery(r,line){
   const query=progressQuery(line);

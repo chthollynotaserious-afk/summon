@@ -521,7 +521,7 @@ async function ask(r,line,confirm,mode,localCommand=false){
   if(!target&&/^[@＠](?:[^@＠]*[@＠]|[\w.-]+(?:和|与|跟|及|以及|或|[、,，&＆+＋]))/.test(s))return clarify;
   check(target||!/^[@＠/!]/.test(s),'unknown target or command');
   if(!target&&!mode&&!localCommand&&!r.config?.triage&&!/[@＠]/.test(s))
-    return '未开启 Kimi · 未派发。请用 @目标 原话、/chat、/work、/mixed 或 /summon ask 原话';
+    return conversation.reply(r,'未开启 Kimi · 未派发。请用 @目标 原话、/chat、/work、/mixed 或 /summon ask 原话');
   if(!compatible(s,{target,pins:r.c?.positions?.(),mixed:mode==='mixed'}))return clarify;
   if(!target&&!mode&&!localCommand)return r.config?.triage?intake(r,line,confirm,{direct:conversation.greeting(s)}):clarify;
   const prompt=checkedPrompt(addressed?addressed[2]:line);
