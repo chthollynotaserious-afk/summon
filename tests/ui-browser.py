@@ -90,6 +90,10 @@ def live(browser,width,desk=False,context=False,mentions=False):
                 '/chat @Codex and @Claude do not work independently.',
                 '@Codex and @Claude independently review only after approval.',
                 '/summon run lead @Claude 不要并行',
+                '@Lead 和 @Claude 各自检查，A 先做，B 后做',
+                '@Codex and @Claude independently review. Choose just one.',
+                '@Lead 和 Claude 各自检查',
+                '@Lead 和 @Claude 各自检查，Claude 不用看。',
             ],1):
                 send(line)
                 expect(page.locator('#chat .m:not(.me) .bub',has_text='分步')).to_have_count(i)
@@ -116,7 +120,7 @@ def live(browser,width,desk=False,context=False,mentions=False):
             expect(page.locator('header')).to_contain_text('已暂停')
             assert len(jobs())==2 and len(calls)==2 and not errors,(calls,errors)
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-            print('PASS addressing',width,'Desk',desk,'10 blocked, multiline, decline, aliases, STOP',calls)
+            print('PASS addressing',width,'Desk',desk,i,'blocked, multiline, decline, aliases, STOP',calls)
             return
         if context:
             def library():

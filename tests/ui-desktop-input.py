@@ -123,6 +123,8 @@ Layout=
         key('Escape')
         for line in ['@Lead 和 @Claude 不要并行，按顺序处理',
                      '@Lead 和 @Claude 各自检查，Claude 不用看。',
+                     '@Lead 和 @Claude 各自检查，Lead 先做，Claude 后做',
+                     '@Codex and @Claude independently review. Choose just one.',
                      '@Lead、Claude：各自检查',
                      '/mixed @Lead 如果审批通过就交付配置，否则报告进度。',
                      '@Codex and @Claude independently review. Leave Claude out.']:
@@ -136,7 +138,7 @@ Layout=
             response=text()
             assert '澄清' in response,(line,response)
             key('Escape')
-        print('PASS 5 native draft readbacks, canonical, rescoped, partial list, conditional and English dispatch guards')
+        print('PASS 7 native draft readbacks, canonical, rescoped, partial list, sequential, conditional and English dispatch guards')
         key('ctrl+shift+s')
         time.sleep(.4)
         with sqlite3.connect((home/'.summon/desktop-demo/room.sqlite').as_uri()+'?mode=ro',uri=True) as db:

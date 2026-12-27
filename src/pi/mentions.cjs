@@ -117,6 +117,7 @@ function qualified({refs,task,prefix,text},pins){
   const mark=s=>s.replace(/\b[\w-]+(?:\.[\w-]+)*\b/g,word=>names.has(word.toLowerCase())?'@':word);
   const marked=mark(en);
   const compact=marked.replace(/\s+/g,'');
+  if(/@(?:留到|等候|先做|后做|待命|候补|备用|延后|暂缓|优先(?!级)|等@)|@(?:is|stays?)?(?:onstandby|exempt|deferred)/i.test(compact))return true;
   // A partial list is not a single-target request. Preserve ordinary
   // references in the object of a task ("检查 Claude 的错误日志").
   if(/(?:只|仅)?(?:让|交给|发给|委托|派给|指派|交由|通知|安排|联系|转给)@|(?:只|仅|请)给@/.test(compact))return true;
@@ -151,11 +152,31 @@ function taskBranches(task,mixed){
   return branches.every(s=>/交付|输出|保留|说明|报告|列出|给出|回答|返回|解释|总结|\b(?:deliver|output|explain|report|summari[sz]e|list|show|return|describe)\b/i.test(s));
 }
 
+// A list grants one shared task. An unrelated follow-up sentence does not
+// inherit that grant. Admit task details and concrete constraints, keeping
+// quoted examples and code opaque. This rule also covers explicit terminal
+// member lists, whose recipients are outside the task string.
+function sharedTask(task){
+  const parts=task.replace(/’/g,"'").split(/(?:[，,。！!；;\n]|[—–]+|\.(?=\s|$)|但(?:是)?|不过|然而|\b(?:but|however|instead)\b)+/i);
+  const more=/^(?:请|并请|并|再请)?(?:给出|列出|说明|解释|指出|写出|标注|输出|报告|概括|归纳|总结|对比|比较|附上|提供|包含|核对|复核|检查|验证|分析|补充|回答|重点检查|关注|聚焦|覆盖|保留|参考|使用|忽略|跳过)/;
+  const negativeTask=/^(?:请|注意|先|都|均|也|请先|失败时?)?(?:不(?:要|用|必|得|允许|可|需要)?|别|勿|严禁|禁止|无需|避免)(?:同时|真的|直接|擅自|额外|实际|随意)?/;
+  const operation=/^(?:改|更改|修改|修复|重构|变更|覆盖|运行|执行|部署|发(?:布|邮件)|上传|下载|记录|提交|合并|推送|写|动|删|碰|创建|安装|查|访问|收集|泄露|打印|复制|重试|读|看|扫|保存|操作|停止|调试|调用|测试|打开|联网|外发)/;
+  const outputEn=/^(?:please )?(?:read[ -]only|report|list|include|explain|describe|show|give|summari[sz]e|compare|check|highlight|verify|focus on|skip|ignore)\b/i;
+  const constraintEn=/^(?:please )?(?:do not |don't |no need to |never |avoid )(?:edit|change|modify|touch|read|inspect|delete|write|run|execute|push|merge|deploy|install|publish|share|access|collect|print|log|save|update|remove|upload|copy|use|open|commit)\b/i;
+  return parts.slice(1).every(part=>{
+    const clause=part.trim().replace(/\s+/g,' ');
+    const zh=clause.replace(/\s+/g,'');
+    return !clause||zh===data||/^(?:只读|仅读)$/.test(zh)||more.test(zh)||
+      negativeTask.test(zh)&&operation.test(zh.replace(negativeTask,''))||outputEn.test(clause)||constraintEn.test(clause);
+  });
+}
+
 function conflict(input,group,pins=[],mixed=false){
   const {text,prefix,refs,task}=input;
   const zh=text.replace(/\s+/g,'');
   const en=text.replace(/’/g,"'").replace(/\s+/g,' ');
   if(withheld(zh,en,!group&&refs.length===1)||qualified(input,pins))return true;
+  if(group&&!sharedTask(task))return true;
   if(/^(?:(?:请|先|暂时)?(?:等我|等确认|等批准|除非|仅在|只有当)|(?:until|wait for|only after|unless|provided that)\b)/i.test(task))return true;
   if(/^(?:请|先|暂时)?(?:若|如果|if\b)/i.test(task)&&
      (group||refs.length>1||(!mixed&&!refs.length)||!taskBranches(task,mixed)))return true;

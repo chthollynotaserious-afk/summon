@@ -88,7 +88,9 @@ let active;
     const n=ledger.preferences().lastNumber;
     for(const line of ['@Lead 和 @Claude 不要并行，按顺序处理','@codex 先查，失败才交给 @claude',
       '“@Codex 和 @Claude 各自检查”','/chat @codex and @claude do not work independently.',
-      '/summon ask 只让 @Codex 看，不发给 @Claude','/summon work codex,claude 先后执行']){
+      '/summon ask 只让 @Codex 看，不发给 @Claude','/summon work codex,claude 先后执行',
+      '/summon work codex,claude 各自检查，Codex 先做，Claude 后做',
+      '/summon discuss codex,claude independently review. Choose just one.']){
       await c.say(line,/未派发.*分步/);
       assert.equal(ledger.preferences().lastNumber,n);
     }
