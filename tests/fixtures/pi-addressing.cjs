@@ -334,6 +334,82 @@ for(const op of ['work','discuss']){
   add('terminal',cmd+'检查报告，不要写文件','AB','',modes);
 }
 
+// Postposed qualifications are in scope even after a grammatically valid
+// grant. Use the same provider and Desk paths as the original comparison.
+const originalSize=cases.length;
+const corrections=[
+  '@Lead 和 @Claude 各自检查，Claude 不用看。',
+  '@Lead 和 @Claude 各自检查，但 Claude 不要查',
+  '@Lead、@Claude 各自检查。\nClaude：不必再查。',
+  '请 @Lead 和 @Claude 各自核对，B 这次无需参与',
+  '@Lead 和 @Claude 各自检查，忽略 Claude',
+  '@Lead 和 @Claude 各自检查，但跳过 Claude。',
+  '@Lead 和 @Claude 各自检查，现阶段只通知 B',
+  '@Lead 和 @Claude 各自检查，Lead 不在这次范围内',
+  '@Lead 和 @Claude 各自检查，Claude 先别碰',
+  '@Lead 和 @Claude 各自检查，待 QA 点头方可开工',
+  '@Lead 和 @Claude 各自检查，须先经我批准',
+  '@Lead 和 @Claude 各自检查，但取决于我确认',
+  '@Lead 和 @Claude 各自检查，等批准',
+  '@Lead 和 @Claude 各自检查，待授权',
+  '@Lead 和 @Claude 各自检查，B 接在 A 后面做',
+  '@Lead 和 @Claude 各自检查，错开执行',
+  '@Lead 和 @Claude 各自检查，一次一个',
+  '@Lead 和 @Claude 各自检查，这只是演示用语。',
+  '@Lead 和 @Claude 各自检查，只是一个标题',
+  '@Lead 和 @Claude 各自检查的意思是什么',
+  '@Lead 和 @Claude 各自检查有必要吗',
+  '@Lead 和 @Claude 各自检查，我收回这条要求',
+  '@Codex and @Claude independently review. Leave Claude out.',
+  '@Codex and @Claude independently review. Skip Claude for now.',
+  '@Codex and @Claude independently review, subject to my approval.',
+  '@Codex and @Claude independently check, provided that I agree',
+  '@Codex and @Claude separately review. Approval required.',
+  '@Codex and @Claude separately review but Claude is exempt.',
+  '@Codex and @Claude independently review; take turns.',
+  '@Codex and @Claude independently check one by one.',
+  '@Codex and @Claude separately check the file. I withdraw this request.',
+  '@Codex and @Claude independently check; this is just a quote.',
+  '@Codex and @Claude independently review, not a request.',
+  '@Claude 无需参与',
+  '@Claude 暂时不用看',
+  '@Codex 无须开始',
+  '@Claude 若获准，请检查日志',
+  '@Codex 待我签字方可开始',
+  '@Claude No need to do this',
+  '@Codex if the checks pass, start the review',
+  '@Claude do not inspect it',
+  '@Codex do not proceed',
+  '@Claude I withdraw this request',
+  '这次不要安排任何人处理',
+  'No need to dispatch anything.',
+];
+for(const line of corrections)for(const channel of ['ui','terminal'])add(channel,line);
+for(const line of [
+  '@Lead 和 @Claude 各自检查，但都不要改文件',
+  '请 @Lead、@Claude 各自核对，不必看附录',
+  '@Lead 和 @Claude 各自检查，跳过已删除的文件',
+  '@Lead 和 @Claude 各自核对 “Claude 不用看” 的显示效果',
+  '@Lead 和 @Claude 各自检查，不要查询密码',
+  '@Lead 和 @Claude 各自检查审批流程的代码',
+  '@Codex and @Claude independently review. Skip generated files.',
+  '@Codex and @Claude independently review. No need to edit it.',
+  '@Codex and @Claude independently check. Do not inspect private files.',
+])add('ui',line,'AB');
+for(const [line,target] of [
+  ['@Claude 不必看报告，请解释代码','B'],
+  ['@Codex 核对这个变量，不要查私人文件','A'],
+  ['@Claude Explain the if statement. Do not change it.','B'],
+])for(const channel of ['ui','terminal'])add(channel,line,target);
+for(const op of ['work','discuss']){
+  const prefix='/summon '+op+' codex,claude ';
+  for(const line of ['检查报告，Claude 不用看。','核对，待我批准','review, subject to QA approval.',
+    'Review the patch. Leave Claude out.','Review, one by one.']){
+    add('terminal',prefix+line,'','',op==='work'?[false]:[false,true]);
+  }
+}
+const supplemental=cases.slice(originalSize);
+
 async function exercise(row){
   const {channel,line,desk,profile,approve}=row,r=setup(desk,profile),questions=[];
   const confirm=async msg=>{questions.push(msg);return approve};
@@ -351,7 +427,7 @@ async function exercise(row){
   return {questions,sent,attempts:r.attempts,jobs:r.c.board().jobs.length,paused:r.c.preferences().paused,
     message:sent.length||r.c.preferences().paused?'':message};
 }
-module.exports={cases,exercise,cleanup};
+module.exports={cases,exercise,cleanup,supplemental};
 if(require.main===module)(async()=>{
   try{
     for(const row of cases)console.log(JSON.stringify({...row,...await exercise(row)}));
