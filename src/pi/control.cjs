@@ -207,7 +207,7 @@ function controller(config){
     check(r&&r.online===true&&r.authorized===true&&!r.disabled&&!r.manual&&allowed(get,r)&&
       (!pin.hash||pin.hash===routeKey(r)),'position unavailable or binding changed');
     check(!r.globalSwitch,'global switching unsupported');
-    if(r.target==='agy'&&r.location==='local')check(kind==='lead'&&r.localLead,'local AGY requires Lead');
+    if(r.target==='agy'&&r.location==='local')check(r.localLead&&(kind==='lead'||kind==='work'&&pin.grant&&r.effort==='low'),'local AGY requires Lead or authorized low Work');
     const tier=kind==='triage'?2:kind==='work'?1:0;
     check((kind==='triage')===(r.target==='kimi'),'invalid position target');
     if(tier)check(config.levels?.[r.model]?.[tier-1]===r.effort&&r.effort!=='default','position effort locked');
@@ -218,20 +218,56 @@ function controller(config){
       (active(j)||!j.closed&&!get(root(j.task))?.accepted&&
         (!['failed','blocked','cancelled'].includes(j.state)||j.step==='main'&&all.some(x=>x.task===j.task&&x.project===project&&x.demo===demo&&x.step!=='main'&&(active(x)||x.state==='returned')))));
   }
-  function positions(name,route){
+  // Only the optional Work seat is scoped. Never change the default Work binding.
+  function grantState(g){
+    if(g.revoked)return 'revoked';
+    if(g.until&&Date.now()>=g.until)return 'expired';
+    return g.task?'bound':'active';
+  }
+  function validGrant(g,task){
+    return !g.revoked&&(!g.until||Date.now()<g.until)&&(!g.task||g.task===task);
+  }
+  function permittedWork(get,j){
+    if(!j.grantId)return true;
+    const g=get(members)?.[j.position]?.grant;
+    return g?.id===j.grantId&&validGrant(g,j.task);
+  }
+  function positions(name,route,scope){
     return tx((get,put,del,db)=>{
       const pins=get(members)||{},all=rows(db);
       if(name!==undefined){
         position(name);
         const old=pins[name];
-        const next=route==='-'?null:resolvePosition(get,name,{route});
+        let grant;
+        if(scope){
+          check(/^work\./.test(name)&&scope.confirmed===true,'confirm Work grant');
+          if(scope.revoke){
+            check(old?.grant&&old.grant.id===scope.revoke,'grant changed');
+            old.grant.revoked=true;
+            put(members,pins);
+            return {name,state:'revoked'};
+          }
+          check(!old&&route!=='-'&&scope.hash===routeKey(routes.find(x=>x.id===route)),'slot already exists or route changed');
+          grant={id:randomUUID(),scope:scope.value};
+          if(scope.value.startsWith('#')){
+            const j=job(get,scope.value),t=get(root(j.task));
+            check(j.position?.split('.')[0]==='lead'&&j.step==='main'&&!j.discussion&&!j.closed&&
+              !t.closed&&!t.accepted&&t.version===j.version,'expected current Lead ticket');
+            grant.task=j.task;
+          }else if(!['next','manual'].includes(scope.value)){
+            grant.until=Date.parse(scope.value);
+            check(grant.until>Date.now()&&new Date(grant.until).toISOString()===scope.value,'invalid or expired grant');
+          }
+        }
+        check(!old?.grant||route==='-','drop temporary slot before rebinding');
+        const next=route==='-'?null:resolvePosition(get,name,{route,grant});
         if(next){
           check(describe(effective(get,true),[]).find(x=>x.id===route)?.state==='idle','invalid or restricted route');
         }
         if(next?old?.hash!==routeKey(next):old){
           const busy=occupied(get,all,name);
           if(busy)throw Error(name+' busy ticket '+busy.number+' '+busy.task+' '+(busy.state==='returned'?'pending close':busy.state));
-          if(next)pins[name]={route,hash:routeKey(next)};
+          if(next)pins[name]={route,hash:routeKey(next),grant};
           else delete pins[name];
           put(members,pins);
         }
@@ -240,8 +276,10 @@ function controller(config){
         const j=occupied(get,all,name);
         let r;
         try{r=resolvePosition(get,name,pin)}catch{}
+        const grant=pin.grant&&{...pin.grant,state:grantState(pin.grant)};
+        const state=!r?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
         return {name,route:pin.route,target:r?.target,model:r?.model,effort:r?.effort,
-          state:!r?'unavailable':j?'busy':'idle',number:j?.number};
+          ...(grant?{grant}:{}),state,number:j?.number};
       });
     });
   }
@@ -346,9 +384,17 @@ function controller(config){
       if(phase==='rework'&&!q.retry)check(slots.filter(x=>x.project===project&&x.demo===demo&&x.task===task&&
         x.phase==='rework'&&!notSent(job(get,x.id))).length<2,'rework limit reached, return to user');
       check(t.used<t.budget,'task budget spent');
-      let selected;
+      let selected,grantId;
       if(role){
-        selected=resolvePosition(get,q.position,get(members)?.[q.position]);
+        const pins=get(members),pin=pins?.[q.position];
+        selected=resolvePosition(get,q.position,pin);
+        if(q.expectGrant)check(pin.grant?.id===q.expectGrant,'Work grant changed');
+        if(pin.grant){
+          const g=pin.grant;
+          check(validGrant(g,task),'Work grant unavailable');
+          grantId=g.id;
+          if(g.scope==='next'&&!g.task){g.task=task;put(members,pins)}
+        }
         check(!q.expectRoute||selected.id===q.expectRoute,'position binding changed');
         if(q.intake){
           const source=job(get,q.intake);
@@ -369,7 +415,7 @@ function controller(config){
           if(q.decisionFor){
             const part=job(get,q.decisionFor);
             check(q.turn&&phase==='handoff'&&q.position===parent.position&&parent.routeHash===routeKey(selected)&&
-              part.task===task&&part.position==='work'&&part.state==='returned'&&!part.stopRequested&&
+              part.task===task&&part.position?.split('.')[0]==='work'&&part.state==='returned'&&!part.stopRequested&&
               current(get,part)&&!part.closed,'invalid work receipt');
           }
           check(!slots.some(x=>x.project===project&&x.demo===demo&&x.task===task&&(role==='review'||x.phase==='review')&&
@@ -379,7 +425,7 @@ function controller(config){
       }else check(!t.positioned,'use join for a positioned task');
       if(role)t.positioned=true;
       const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
-      check(location==='cloud'||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||role==='lead'&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
+      check(location==='cloud'||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
         'explicit local dependency required');
       const aliases=q.materials??[];
       check(Array.isArray(aliases)&&aliases.length<=4&&aliases.every(valid)&&new Set(aliases).size===aliases.length&&
@@ -447,7 +493,7 @@ function controller(config){
       work.begin(get,put,ref,id);
       const number=(p.lastNumber||0)+1;
       p.lastNumber=number;put(key('number',project,demo,number),id);
-      const j={project,task,number,demo,...(role?{position:q.position}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+      const j={project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
@@ -478,7 +524,7 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(j.state!=='reserved'||!owns(get,j))return false;
-      if(stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
+      if(!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
       j.state='running';save(put,j);return true;
     });
   }
@@ -486,7 +532,7 @@ function controller(config){
     refreshPolicy();
     return tx((get,put,del,db)=>{
       const j=job(get,id);
-      if(j.dispatched||j.state!=='running'||stopped(view(get),j.task)||!current(get,j))return false;
+      if(j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
       const selected=describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id))).find(s=>s.id===j.route);
       if(selected?.state!=='idle'||routeKey(routes.find(r=>r.id===j.route))!==j.routeHash)return false;
       if(j.manual){

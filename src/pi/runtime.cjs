@@ -94,7 +94,8 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo}){
     }
     try{
       if(route.location==='local'&&j.target==='agy'){
-        check(route.localLead&&route.noExtraCost&&j.position?.split('.')[0]==='lead'&&
+        check(route.localLead&&route.noExtraCost&&(j.position?.split('.')[0]==='lead'||
+          j.grantId&&j.position.startsWith('work.')&&route.effort==='low')&&
           route.model==='gemini-4-neon-'+route.effort&&!route.remote,'invalid local Lead');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
         const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,

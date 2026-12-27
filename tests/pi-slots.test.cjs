@@ -25,7 +25,7 @@ function setup(name){
 }
 const run=(r,s)=>command(r,s,yes);
 test('single authorization, local Neon lead, bounded handoff and fail closed',async()=>{
-  for(const mode of ['limited','pass','hold','deny','direct','bad','paused','unknown','swapped','chat']){
+  for(const mode of ['guest','fake','limited','pass','hold','deny','direct','bad','paused','unknown','swapped','chat']){
     const project='loop-'+mode,cfg=config(project);
     const local={id:'neon',model:'gemini-4-neon-medium',effort:'medium',target:'agy',location:'local',
       readOnlyVerified:true,authorized:true,online:true,billing:'subscription',tools:['text']};
@@ -36,31 +36,33 @@ test('single authorization, local Neon lead, bounded handoff and fail closed',as
     const c=controller(cfg),seen=[],r={config:cfg,c,submit:q=>{
       const j=c.reserve({...q,viaPi:true});start(c,j);seen.push(j.position);
       if(j.position==='triage'&&mode==='swapped')c.positions('lead','B');
-      if(j.position==='work'){
+      if(j.position.startsWith('work')){
         if(mode!=='direct')assert.throws(()=>c.positions('lead','B'),/busy/);
         if(mode==='paused')c.pause(true,j.id);
         if(mode==='unknown')return c.receive(j.id,{state:'unknown'});
       }
       if(j.phase==='handoff')assert.match(j.prompt,/"receipt":"42"/);
       const output=j.position==='triage'?JSON.stringify({limits:mode==='limited'?{independent:true}:undefined,action:mode==='direct'?'dispatch':mode==='chat'?'chat':'lead'}):
-        j.position==='work'?'42':j.phase==='handoff'?JSON.stringify({verdict:mode==='hold'?'HOLD':'PASS',proof:'checked',result:'42'}):
+        j.position.startsWith('work')?'42':j.phase==='handoff'?JSON.stringify({verdict:mode==='hold'?'HOLD':'PASS',proof:'checked',result:'42'}):
+        ['guest','fake'].includes(mode)?JSON.stringify({criteria:'math',work:'compute',worker:'work.codex'}):
         mode==='bad'?'{"work":"oops","target":"other"}':'{"criteria":"math","work":"compute"}';
       return c.receive(j.id,{state:'returned',output});
     }};
     c.positions('triage','desk');c.positions('lead','neon');c.positions('work','cheap');
+    if(mode==='guest')await run(r,'slot grant A next');
     let approvals=0;
     const call=command(r,'once synthetic',async()=>{approvals++;return mode!=='deny'});
-    if(['deny','bad','paused','unknown','swapped'].includes(mode)){
+    if(['fake','deny','bad','paused','unknown','swapped'].includes(mode)){
       await assert.rejects(call,/confirmation|invalid lead plan|paused|inspect original|binding changed/);
-      assert.equal(seen.length,{deny:0,bad:2,paused:3,unknown:3,swapped:1}[mode]);
+      assert.equal(seen.length,{fake:2,deny:0,bad:2,paused:3,unknown:3,swapped:1}[mode]);
     }else{
       const out=JSON.parse(await call);
       if(mode==='limited'){assert.deepEqual(seen,['triage']);assert.ok(out.hold&&out.limits.independent)}
       else if(mode==='direct'||mode==='chat')assert.deepEqual(seen,['triage',mode==='chat'?'lead':'work']);
       else{
-        assert.deepEqual(seen,['triage','lead','work','lead']);
-        assert.equal(out.verdict,mode.toUpperCase());
-        assert.equal(Boolean(c.job(2).closed),mode==='pass');assert.ok(!c.job(2).accepted);
+        assert.deepEqual(seen,['triage','lead',mode==='guest'?'work.codex':'work','lead']);
+        assert.equal(out.verdict,mode==='guest'?'PASS':mode.toUpperCase());
+        assert.equal(Boolean(c.job(2).closed),mode!=='hold');assert.ok(!c.job(2).accepted);
         assert.equal(c.job(2).task,c.job(4).task);
         assert.throws(()=>c.stage(c.job(2).id,c.job(2)));
       }
@@ -69,6 +71,105 @@ test('single authorization, local Neon lead, bounded handoff and fail closed',as
     assert.equal(approvals,1);
   }
 });
+
+test('Kimi proposes local Neon Work, but only confirmed low seats join and DS stays default',async t=>{
+  const r=setup('grant-natural'),{c,config:cfg}=r;
+  cfg.triage=true;
+  for(const effort of ['medium','low']){
+    const model='gemini-4-neon-'+effort;
+    const route={id:'neon-'+effort,target:'agy',model,effort,location:'local',authorized:true,
+      online:true,readOnlyVerified:true,billing:'subscription',tools:['text']};
+    cfg.routes.push(configure({project:cfg.project,routes:[route]},{SUMMON_PI_ENABLE:route.id,
+      SUMMON_PI_SUBSCRIPTION:'no-overage',SUMMON_PI_LOCAL_AGY:cfg.project}).routes[0]);
+    cfg.levels[model]=['low','medium','high'];
+  }
+  c.positions('triage','desk');c.positions('work','cheap');
+  const proposed={action:'grant',member:'agy',scope:'next'};
+  let reply=proposed,previews=[];
+  r.submit=q=>{
+    assert.equal(q.position,'triage');
+    const j=c.reserve(q);start(c,j);
+    return c.receive(j.id,{state:'returned',output:JSON.stringify(reply)});
+  };
+  await ask(r,'AGY 五小时后 reset',async msg=>msg.includes('仅交 Kimi'));
+  assert.equal(c.positions().length,2);
+  reply={...proposed,target:'other'};
+  assert.match(await ask(r,'injection',yes),/未转交/);
+  reply=proposed;
+  await ask(r,'授权 AGY 加入 Work，仅本次',async msg=>{previews.push(msg);return true});
+  assert.equal(previews.length,2);assert.match(previews[1],/neon-low.*low/);
+  assert.equal(c.positions().find(x=>x.name==='work').route,'cheap');
+  assert.equal(c.positions().find(x=>x.name==='work.agy').grant.scope,'next');
+  assert.throws(()=>c.positions('work.bypass','neon-low'));
+  const restarted=controller(cfg),j=restarted.reserve({position:'work.agy',prompt:'sample'});
+  assert.equal(j.effort,'low');
+  const relay=t.mock.method(require('../src/summon.cjs'),'relay',async q=>{
+    assert.equal(q.target,'agy');assert.equal(q.effort,'low');assert.equal(q.prompt,'sample');
+    return {state:'returned',output:'ok',provider:{model:q.model,effort:q.effort}};
+  });
+  await require('../src/pi/runtime.cjs').worker({project:cfg.project,id:j.id,prompt:j.prompt,
+    route:cfg.routes.find(x=>x.id===j.route)});
+  assert.equal(relay.mock.callCount(),1);assert.equal(restarted.job(j.id).state,'returned');
+  restarted.closePosition(j.id);
+  assert.throws(()=>c.reserve({position:'work.agy',prompt:'different'}),/grant unavailable/);
+  reply={action:'revoke',member:'agy'};
+  await ask(r,'撤销 AGY 的 Work 授权',yes);
+  assert.equal(c.positions().find(x=>x.name==='work.agy').grant.state,'revoked');
+});
+
+test('expiry prevents both reservation and a late send, while allowing a dispatched reply',async t=>{
+  const r=setup('grant-expiry'),{c}=r;
+  const now=Date.now();t.mock.method(Date,'now',()=>now);
+  for(const sent of [false,true]){
+    const until=Date.now()+60000;
+    const pin=JSON.parse(await run(r,'slot grant A '+new Date(until).toISOString()));
+    const q={position:pin.name,prompt:'sample'},j=c.reserve(q);
+    assert.ok(c.claim(j.id));
+    if(sent)assert.ok(c.permit(j.id));
+    Date.now.mock.mockImplementation(()=>until);
+    if(sent){
+      assert.equal(c.receive(j.id,{state:'returned',output:'after expiry'}).state,'returned');
+      c.closePosition(j.id);
+    }else{
+      assert.equal(c.permit(j.id),false);
+      c.receive(j.id,{state:'blocked',reason:'not_permitted'});
+    }
+    assert.throws(()=>c.reserve(q),/grant unavailable/);
+    assert.equal(c.positions()[0].state,'expired');
+    await run(r,'slot drop '+pin.name);
+  }
+});
+test('manual revoke blocks reserved work and cannot revive an earlier approval',async()=>{
+  const r=setup('grant-manual'),{c}=r;
+  await assert.rejects(run(r,'slot grant A yesterday'));
+  assert.match(await command(r,'slot grant A manual',async()=>false),/未授权/);
+  const route=r.config.routes[0];
+  await assert.rejects(command(r,'slot grant A manual',async()=>{route.remote.environment='changed';return true}),/route changed/);
+  route.remote.environment='fixtureA';
+  const pin=JSON.parse(await run(r,'slot grant A manual'));
+  const q={position:pin.name,prompt:'sample',expectGrant:pin.grant.id};
+  const j=c.reserve(q);
+  await run(r,'slot revoke '+pin.name);
+  assert.equal(c.claim(j.id),false);
+  await run(r,'slot drop '+pin.name);
+  await run(r,'slot grant A manual');
+  assert.throws(()=>c.reserve(q),/grant changed/);
+  const another=c.reserve({...q,expectGrant:undefined});start(c,another);
+  await run(r,'slot revoke '+pin.name);
+  assert.equal(c.receive(another.id,{state:'returned',output:'done'}).state,'returned');
+});
+test('a named Lead grant is bound to its task and cannot run standalone',async()=>{
+  const r=setup('grant-ticket'),{c}=r;c.positions('lead','B');
+  const j=c.reserve({position:'lead',prompt:'root'});start(c,j);
+  c.receive(j.id,{state:'returned',output:'plan'});
+  const pin=JSON.parse(await run(r,'slot grant A #'+j.number));
+  assert.equal(pin.grant.task,j.task);
+  assert.throws(()=>c.reserve({position:pin.name,prompt:'other'}),/grant unavailable/);
+  const w=JSON.parse(await run(r,'join '+j.number+' '+pin.name+' run'));start(c,w);
+  assert.equal(c.job(w.id).task,j.task);
+  c.receive(w.id,{state:'returned',output:'done'});c.closePosition(j.id);
+});
+
 function start(c,j){
   assert.ok(c.claim(j.id));assert.ok(c.permit(j.id));
 }

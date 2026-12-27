@@ -57,6 +57,24 @@ $env:SUMMON_PI_TRIAGE='替换为已核实的项目ID'
 - 同目标返工用 /summon revise #2 完整原话，用户确认后在原预算内最多两次，旧版本失效。岗位模式只接受相同原话。不同任务的语义是否相同交 Lead 判断。反审按风险、分歧、证据缺口或明确要求展开。普通结果看可复验证据，复杂结果由主负责人综合，执行者自报不足以通过。当前只允许隔离文本，不提供付款、删除、外发或写回能力。持续研发仍依赖已获授权的外部宿主。
 - 关停时先停止受理、核实所有未决单、保存并关闭已结任务。退出全部写账本的进程，冷备份原目录。清除本次进程环境变量，换回原源码及其配套的升级前隔离账本。不要让旧版读取仍在运行的新单，也不要覆盖新版证据。
 
+## 临时加入 Work
+
+默认 work 继续给 DS。临时加入只增加一个 work.<目标> 岗位，沿用项目已有的订阅、只读、额度、路线白名单和一档限制。Desk 仍是 Kimi K3.2 Flash 二档。只提到“AGY 五小时后额度补满”不会产生授权或修改真实额度。问诊已开启时，可说“授权 AGY 加入 Work，仅限下一项使用它的任务”。第一步只同意问诊，第二步核对实际路线、模型、档位及范围，确认后仅登记岗位。Kimi 不能自行授权。未指定时，提示词要求建议 next。多条路线匹配时改用显式路线 ID。
+
+例如已核准本机一档路线 neon-low（模型 gemini-4-neon-low，档位 low），并配置 SUMMON_PI_LOCAL_AGY 和该模型的 SUMMON_PI_LEVELS。中档 Lead 的配置不能直接拿来做一档 Work。以下是独立命令示例，授权范围四选一。
+
+~~~text
+/summon slot grant neon-low next
+/summon slot grant neon-low #12
+/summon slot grant neon-low +90
+/summon slot grant neon-low manual
+~~~
+
+- next 在事务中绑定首次成功占用该岗位的任务，重启仍有效，不转给其他任务。已有 Lead 主单请用实际编号替换 #12，仅能通过该单 join。+90 为预览时起算的 90 分钟，也可写带时区的 ISO 8601 截止时间。manual 持续到撤销。额度重置时刻不自动成为截止时间。
+- `/summon slot` 查看 grant.scope、grant.state、grant.task 和 grant.until（毫秒时间戳，按范围提供）。使用 `/summon run work.agy 原话` 或 `/summon join 12 work.agy 原话`。没有新增自动派单。默认 /work 仍走原绑定。
+- `/summon once` 预览会列出空闲的临时 Work。主 Lead 可在原派工 JSON 加 worker 指定其中一个岗位名，默认仍用 work。未预览、授权变更或已失效则不向该岗位发送，也不静默改派。问诊返回授权建议时 once 停止，不能自己批准。原有调用上限不变。
+- `/summon slot revoke work.agy` 即使在忙也可撤销。创建任务、领取、发出前都检查授权。已获发送许可的任务可收尾，不能据此再开单。到期或撤销后保留原记录，核对并结清后用 `/summon slot drop work.agy` 释放空位，再次加入要重新确认。只撤销这个临时岗位，不修改其他岗位或账号级授权。
+
 ## 本地 AGY Lead 与单次自动交接
 
 本地 AGY 的额外开关 SUMMON_PI_LOCAL_AGY 必须等于项目 ID。沿用前述全局和项目授权检查。仅给已经核实的只读订阅路线使用。示例路由对象如下，示例自身不能开通账户或取代授权。
