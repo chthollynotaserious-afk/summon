@@ -2,6 +2,7 @@ import { Guide } from "guide.slint";
 import { ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
 import { Ink, Row, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticket, Message } from "kit.slint";
 
+import { SessionPanel } from "sessions.slint";
 import { LibraryPanel } from "library.slint";
 export { Row }
 
@@ -59,6 +60,9 @@ export component App inherits Window {
     in property <string> file-body;
     in property <string> file-meta;
     in property <string> citation;
+    in property <string> session-stage;
+    in property <string> session-info;
+    in property <[Row]> session-rows;
     in property <[Row]> library-items;
     in property <string> library-stage;
     in property <string> library-label;
@@ -101,6 +105,7 @@ export component App inherits Window {
         if root.modal == "upgrade" { root.act("update","cancel"); }
         if root.modal == "reading" || root.modal == "browse" || root.modal == "file" { root.act("clear",""); }
         if root.modal == "confirm" { root.act("reject", ""); }
+        if root.modal == "sessions" { root.act("sess-dismiss",""); }
         if root.modal == "library" { root.act("lib-dismiss", ""); }
         root.modal = "";
         edit.focus();
@@ -199,7 +204,7 @@ export component App inherits Window {
                         height: 26px;
                         Small {
                             text: root.notice != "" ? root.notice : (root.interject ?
-                                "插话会给另一个空闲岗位发独立工单，不注入原任务。" :
+                                "点名已绑定的运行中会话可同轮插话。其他岗位另开只读单。" :
                                 root.paused ? "已暂停新派发，恢复时不会重发原单。" : "拖入文件或目录可在本机预览，确认后才会引用。");
                             horizontal-stretch: 1;
                         }
@@ -265,6 +270,8 @@ export component App inherits Window {
                             padding-bottom: 4px;
                             padding-left: 8px;
                             Label { text: "成员"; font-size: 16px; font-weight: 670; horizontal-stretch: 1; }
+                            Action { label: "会话"; small: true; active: root.free;
+                                clicked => { root.act("sess-open",""); } }
                             Action { label: "检查 CLI"; small: true; active: root.free;
                                 clicked => { root.act("send","/summon clients check"); } }
                             Action { label: "刷新"; small: true; active: root.free;
@@ -336,8 +343,8 @@ export component App inherits Window {
         background: #00000055;
         TouchArea {}
         Rectangle {
-            width: min(parent.width - 42px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" ? 736px : 550px);
-            height: min(parent.height - 26px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" ? 614px :
+            width: min(parent.width - 42px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "sessions" ? 736px : 550px);
+            height: min(parent.height - 26px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "sessions" ? 614px :
                 root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -357,6 +364,7 @@ export component App inherits Window {
                         font-weight: 650;
                         text: root.modal == "confirm" ? "请核对本次授权" :
                             root.modal == "detail" ? root.detail-title :
+                            root.modal == "sessions" ? "原生会话  /  当前群" :
                             root.modal == "library" ? "本地记忆  /  只读" :
                             root.modal == "member" ? "设置岗位  /  " + root.seat :
                             root.modal == "reading" ? "正在检查本机文件" :
@@ -375,6 +383,12 @@ export component App inherits Window {
                     Action { label: "关闭"; small: true; line: true; clicked => { root.leave(); } }
                 }
                 Rule {}
+                if root.modal == "sessions": SessionPanel {
+                    entries: root.session-rows;
+                    stage: root.session-stage;
+                    info: root.session-info;
+                    request(op, id) => { root.act("sess-" + op,id); }
+                }
                 if root.modal == "library": LibraryPanel {
                     entries: root.library-items;
                     stage: root.library-stage;

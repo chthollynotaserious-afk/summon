@@ -69,6 +69,7 @@ async function execute(runtime,group,line,question,live,options={}){
   if(options.interject){
     const names=mentions(input,c.positions(),true);
     check(!input.startsWith('/')&&names.length===1,'插话请只点名一个空闲岗位');
+    if(options.sessions?.handles(names[0]))return options.sessions.send(runtime,names[0],checkedPrompt(input),confirm,valid,scope(),true);
     check(board.jobs.some(j=>j.group===group&&['reserved','running','waiting'].includes(j.state)),
       '当前群没有执行中的任务，请用普通发送');
     const position=names[0];
@@ -119,6 +120,10 @@ async function execute(runtime,group,line,question,live,options={}){
     const direct=/^[@＠](claude|codex|agy|ds)[ \t:：]/i.exec(input);
     if(direct&&!pins.some(p=>p.target===direct[1].toLowerCase()))return ask(r,input,confirm);
     const names=mentions(input,pins,true);
+    if(names.some(name=>options.sessions?.handles(name))){
+      check(names.length===1,clarify);
+      return options.sessions.send(runtime,names[0],checkedPrompt(input),confirm,valid,scope());
+    }
     if(names.length){
       const prepared=names.map(position=>prepare({position,prompt:input,background:names.length>1,
         phase:position.startsWith('review')?'review':'execute'}));

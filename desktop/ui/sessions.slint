@@ -1,0 +1,57 @@
+import { ScrollView } from "std-widgets.slint";
+import { Ink, Row, Label, Small, Action } from "kit.slint";
+
+export component SessionPanel inherits VerticalLayout {
+    in property <[Row]> entries;
+    in property <string> stage;
+    in property <string> info;
+    callback request(string, string);
+    spacing: 12px;
+    Label { text: root.info; wrap: word-wrap; }
+    scroll := ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        VerticalLayout {
+            width: scroll.visible-width;
+            alignment: start;
+            spacing: 8px;
+            for row in root.entries: Rectangle {
+                background: Ink.panel;
+                height: 106px;
+                border-radius: 10px;
+                VerticalLayout {
+                    padding: 13px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Label { text: row.title; font-weight: 640; horizontal-stretch: 1; }
+                        Small { text: row.stamp; }
+                        Small { text: row.tag; }
+                    }
+                    Small { text: row.subtitle; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Small { text: row.body; wrap: word-wrap; horizontal-stretch: 1; }
+                        if row.route == "interrupt": Action {
+                            label: "中断原轮"; line: true; small: true;
+                            clicked => { root.request("interrupt",row.key); }
+                        }
+                        if row.enabled: Action {
+                            label: "解绑"; line: true; small: true;
+                            clicked => { root.request("revoke",row.key); }
+                        }
+                        if !row.enabled && !row.busy: Action {
+                            label: root.stage == "select" ? "绑定会话" : "发现会话";
+                            primary: true;
+                            clicked => { root.request(root.stage == "select" ? "bind" : "discover",row.key); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Small { text: "断线后请核对原客户端。不会自动重发或改为下一轮。"; horizontal-stretch: 1; }
+        Action { label: root.stage == "select" ? "返回岗位" : "刷新岗位"; line: true; clicked => { root.request("open",""); } }
+    }
+}

@@ -130,6 +130,7 @@ function attach(runtime,write,shutdown,updates){
     j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted);
   const channel=updates?.attach(emit,idle,shutdown);
   const memory=require('./desktop-memory.cjs').memoryPanel(config,emit);
+  const sessions=require('./desktop-sessions.cjs').panel(runtime,emit,()=>s.group);
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
   function cancel(){
     chat.cancel(s);
@@ -146,7 +147,12 @@ function attach(runtime,write,shutdown,updates){
       note('确认已失效','岗位或控制状态已变化，请重新提交。');
     }
     generation=snapshot.generation;
+    sessions.sync(generation,snapshot.jobs);
     const view=projection(runtime,snapshot,s.group,dark,inputs);
+    for(const member of view.members){
+      const suffix=sessions.detail(member.key);
+      if(suffix)member.body+='  ·  '+suffix;
+    }
     const settled=new Map(snapshot.jobs.map(j=>[j.number,j.state]));
     const balance=JSON.stringify([view.halted,view.quotas.filter(q=>q.tag!=='未知').map(q=>q.tag)]);
     if(observed&&snapshot.jobs.some(j=>!inFlight(j)&&
@@ -186,7 +192,15 @@ function attach(runtime,write,shutdown,updates){
         return await channel.request(data.op,data.token);
       }
       if(data.action!=='refresh')channel?.invalidate();
-      let grant;
+      let grant,control;
+      if(data.action==='sessions'){
+        check(data.group===s.group,'当前群已变化');
+        if(data.op==='revoke')cancel();
+        check(!s.pending&&!operation,'请先处理待决请求');
+        control=sessions.act(data);
+        if(!control)return refresh(true);
+        data={action:'send',group:s.group,line:'原生会话 · 仅本次操作'};
+      }
       if(data.action==='library'){
         check(data.group===s.group,'当前群已变化');
         if(data.op==='revoke'||data.op==='root')cancel();
@@ -209,7 +223,7 @@ function attach(runtime,write,shutdown,updates){
       if(action==='switch'||action==='create'){
         const next=action==='create'?c.createGroup(data.name).id:group;
         check(c.board().groups.some(x=>x.id===next),'未知群组');
-        cancel();memory.reset();if(next!==s.group)inputs.clear();s.group=next;save();
+        cancel();memory.reset();sessions.reset();if(next!==s.group)inputs.clear();s.group=next;save();
         return refresh(true);
       }
       check(stop||group===s.group,'当前群已变化，请重新选择');
@@ -219,17 +233,17 @@ function attach(runtime,write,shutdown,updates){
         memory.release();
         return files[action](action==='drop'?data.path:data.id);
       }
-      if(stop)memory.reset();
+      if(stop){memory.reset();sessions.reset()}
       if(stop||action==='send'&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
       if(action==='answer'){
         check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
         emit({kind:'cancel'});
       }else{
         check(action==='send'&&!operation&&!s.pending,'请先处理当前请求');
-        operation={line,tickets:[],grant:!!grant};
+        operation={line,tickets:[],grant:!!grant,control:!!control};
       }
       turn=operation;
-      const options={interject:data.interject===true,authorize:grant};
+      const options={interject:data.interject===true,authorize:grant||control,sessions};
       if(!stop&&action==='send'&&data.citation!==undefined){
         options.privateContext=typeof data.citation==='string'&&data.citation.startsWith('memory-');
         options.material=(options.privateContext?memory:files).take(data.citation);
@@ -240,7 +254,8 @@ function attach(runtime,write,shutdown,updates){
         emit({kind:'question',...reply});
       }else{
         operation=null;
-        if(turn.grant)memory.list(reply.error||(!data.yes?'已拒绝，未读取。':reply.result));
+        if(turn.control){if(reply.error)note('会话操作未完成',reply.error)}
+        else if(turn.grant)memory.list(reply.error||(!data.yes?'已拒绝，未读取。':reply.result));
         else if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
         else if(reply.error)note('未执行',reply.error);
         else if(stop)note('已暂停新派发 · 已请求中断','远端和未决任务仍须核对原单。');
@@ -259,7 +274,7 @@ function attach(runtime,write,shutdown,updates){
     }
   }
   return {receive,refresh,close(){
-    closed=true;channel?.close();chat.close();files.clear();memory.reset();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;channel?.close();chat.close();files.clear();memory.reset();sessions.reset();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance};

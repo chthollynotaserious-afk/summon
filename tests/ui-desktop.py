@@ -46,6 +46,9 @@ if WIN:
             tray_host=sp.Popen(['stalonetray','-c','/dev/null','--geometry','1x1+0+0','--icon-size','20',
                                '--icon-gravity','NW','--grow-gravity','NW'])
     operator_cmd = [loader,WIN,r'tests\fixtures\cli-catalog.cjs']
+if '--sessions' in sys.argv:
+    assert not WIN and not DEMO
+    operator_cmd=['node','tests/fixtures/session-catalog.cjs']
 operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
 
@@ -676,6 +679,50 @@ try:
         print('PASS minimum window, actual STOP during guide, zero external calls',flush=True)
         sys.exit(0)
     key('Escape')
+    if '--sessions' in sys.argv:
+        shot('00-sessions')
+        click(992,103)
+        shot('01-seats')
+        click(847,290)
+        shot('02-consent')
+        assert '发现原生会话' in read_text(352,271)
+        approve()
+        time.sleep(.75)
+        shot('03-list')
+        click(847,290)
+        shot('04-bind')
+        assert '控制此会话' in read_text(352,271)
+        approve()
+        time.sleep(.45)
+        shot('05-bound')
+        key('Escape')
+        enter('@Lead 优先检查 PINE-FIRST')
+        shot('06-steer')
+        preview=read_text(352,271)
+        assert '实时插话' in preview and '当前回合' in preview,preview
+        assert exchange('methods')==[]
+        approve()
+        status(1,'returned')
+        shot('07-steered')
+        assert exchange('methods')==['turn/steer']
+        close_job()
+        enter('@Lead 在原会话继续核对')
+        shot('08-continue')
+        assert '空闲续聊' in read_text(352,271)
+        approve()
+        status(2,'returned')
+        shot('09-resumed')
+        assert exchange('methods')==['turn/steer','turn/start']
+        close_job()
+        click(992,103)
+        click(874,281,.45)
+        shot('10-unbound')
+        key('Escape')
+        enter('@Lead 解绑后检查')
+        assert exchange('methods')==['turn/steer','turn/start'] and len(jobs())==2
+        shutdown()
+        print('PASS Slint discover, grant, steer, same-session continuation, revoke, no fallback')
+        sys.exit(0)
     if '--memory-local' in sys.argv:
         assert not jobs()
         click(192,744)
