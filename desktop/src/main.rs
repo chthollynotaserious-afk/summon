@@ -84,6 +84,7 @@ fn present(app: &App, s: &View) {
         .map(|g| g.title.as_str())
         .unwrap_or("群聊");
     app.set_group_name(title.into());
+    app.set_version(env!("CARGO_PKG_VERSION").into());
     app.set_project(s.project.as_str().into());
     app.set_members(rows(&s.members));
     app.set_quick_seats(rows(s.members.iter().take(3)));
