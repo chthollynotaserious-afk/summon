@@ -16,11 +16,16 @@ ui = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ui)
 
 
-def pixels():
+def capture():
+    # Save exactly the frame whose pixels are checked. A second screenshot
+    # can land on a different animation phase, especially on a shared runner.
+    png = sp.check_output(["import", "-window", ui.win, "png:-"], timeout=8)
+    area = f"{ui.px(752)}x{ui.px(230)}+{ui.px(20)}+{ui.px(145)}"
     # Compare only the message area, excluding the editor's blinking caret.
-    return sp.check_output(["import", "-window", ui.win, "-depth", "8", "-crop",
-                            f"{ui.px(752)}x{ui.px(230)}+{ui.px(20)}+{ui.px(145)}",
-                            "rgb:-"], timeout=5)
+    pixels = sp.check_output(["convert", "png:-", "-depth", "8", "-crop", area, "rgb:-"],
+                             input=png, timeout=5)
+    assert len(pixels) == ui.px(752) * ui.px(230) * 3
+    return pixels, png
 
 
 def check(child, language, reduced):
@@ -48,15 +53,21 @@ def check(child, language, reduced):
                             activity=activity, running=len(active)) | fields))
 
     def observe(name, moving=False):
+        # Allow the asynchronous pipe and the first repaint of the new
+        # state to complete. Then inspect more than two full pulse steps.
+        time.sleep(.35)
         frames = {}
-        for _ in range(8 if moving else 3):
-            shot = pixels()
+        for _ in range(12 if moving else 4):
+            shot, png = capture()
             if shot not in frames:
                 frames[shot] = len(frames) + 1
-                ui.shot(f"{language}-{'quiet-' if reduced else ''}{name}-{len(frames)}")
+                if ui.OUT:
+                    ui.OUT.mkdir(parents=True, exist_ok=True)
+                    file = f"{language}-{'quiet-' if reduced else ''}{name}-{len(frames)}.png"
+                    (ui.OUT / file).write_bytes(png)
             if moving and len(frames) == 3:
                 break
-            time.sleep(.19)
+            time.sleep(.11 if moving else .21)
         assert len(frames) == (3 if moving else 1), (name, len(frames))
         return next(iter(frames))
 
@@ -82,7 +93,7 @@ def check(child, language, reduced):
     ui.key("Escape")
     assert not read("answer")["yes"]
     emit(kind="cancel")
-    update(request | dict(thinking=False, busy=False, tag="已取消", body="Cancelled"))
+    update(request | dict(thinking=False, busy=False, pending=False, tag="已取消", body="Cancelled"))
     observe("cancelled")
     update(request)
     ui.key("ctrl+shift+s")
@@ -104,7 +115,7 @@ def check(child, language, reduced):
     update(relay)
     original = observe("silent")
     update(relay | dict(body="Routing detail B"))
-    assert pixels() == original
+    assert capture()[0] == original
     ui.click(686, 172)
     assert read("send")["line"] == "/summon show 23"
     update(request)
