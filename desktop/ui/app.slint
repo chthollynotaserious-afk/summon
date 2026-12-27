@@ -68,7 +68,7 @@ export component App inherits Window {
     in property <string> chinese-font <=> Ink.cjk;
     in property <string> mono-font <=> Ink.mono;
     pure callback has-cjk(string) -> bool;
-    default-font-family: root.windows-frame && !root.english ? root.chinese-font : root.latin-font;
+    default-font-family: root.english ? root.latin-font : root.chinese-font;
     out property <length> drag-end: header.drag-end;
     title: "Summon";
     icon: @image-url("mark.svg");
