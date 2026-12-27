@@ -8,6 +8,8 @@
 
 **0.9.0-rc.1 · 功能冻结，进入稳定性观察期。** 接下来根据实际使用中发现的问题修复。远程和移动端管理交给 IDE。
 
+[Pi 群聊与黑白主题](docs/absorb/README.md) · [本地 CLI 热插拔和离线试用](docs/absorb/cli-hotplug.md)
+
 ## 云端协作成果与稳定性
 
 **开发预览版 [`37d532c`](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b)** 支持向 Claude、AGY 和 Codex 云端派单，在已运行的 GitHub Codespaces 中核对指定提交，并用本机三列面板跟踪任务。下方安装步骤对应的 0.9.0-rc.1 尚未包含这些功能。

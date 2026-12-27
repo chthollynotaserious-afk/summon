@@ -14,7 +14,7 @@ function configure(raw,env=process.env){
   const routes=demo?['codex','claude','agy'].map(target=>({id:'demo-'+target,target,
     model:'offline',effort:'none',location:'cloud',authorized:true,billing:'subscription',online:true,tools:['text']})):
     (raw.routes||[]).map(input=>{
-      check(valid(input.id)&&targets.includes(input.target),'invalid route');
+      check(!input.cli&&valid(input.id)&&targets.includes(input.target),'invalid route');
       const route={...input,noExtraCost:false,creditsOff:false,balanceOff:false};
       delete route.blocker;
       try{
@@ -66,6 +66,16 @@ function readConfig(){
   if(!config.demo)for(const r of config.routes){
     if(r.online===true&&require('./client.cjs').clientState(r)==='missing'){
       r.online=false;r.blocker='client_missing';
+    }
+  }
+  if(!config.demo&&process.env.SUMMON_PI_CLIENTS){
+    const catalog=require('./clients.cjs').snapshot(config.project);
+    config.clientsEnabled=true;
+    if(catalog.error||catalog.routes.some(x=>config.routes.some(r=>r.id===x.id||r.id.toLowerCase()===x.target))){
+      config.clientError=catalog.error||'duplicate_client_route';
+    }else{
+      config.routes.push(...catalog.routes);
+      config.clientRevision=catalog.revision;
     }
   }
   return config;

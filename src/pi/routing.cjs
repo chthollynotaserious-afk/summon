@@ -4,7 +4,7 @@
 // store.tx. One row per dispatch, including all unsettled rows across projects.
 const UNKNOWN = 'UNKNOWN';
 const minute = 60_000;
-const targets = ['codex','claude','agy','ds','kimi'];
+const {builtins:targets,clientRoute,targetIds}=require('./clients.cjs');
 const names = xs => Array.isArray(xs) && xs.every(name);
 const name = x => typeof x === 'string' && /^[a-zA-Z0-9][\w.:-]{0,127}$/.test(x);
 const stamp = x => Number.isSafeInteger(x) && x >= 0 && x <= 8.64e15;
@@ -56,7 +56,7 @@ function balance(routes, usage, now) {
 
 function describe(routes, usage = [], now = Date.now()) {
   if (!Array.isArray(routes) || !Array.isArray(usage) || !stamp(now) ||
-      routes.some(r=>!name(r?.id) || !targets.includes(r.target) || !name(poolOf(r))) ||
+      routes.some(r=>!name(r?.id) || !(targets.includes(r.target)||clientRoute(r)) || !name(poolOf(r))) ||
       new Set(routes.map(r=>r.id)).size !== routes.length) throw Error('invalid route configuration');
   const ids = new Map(routes.map(r=>[r.id,r]));
   const pools = new Map();
@@ -81,13 +81,15 @@ function describe(routes, usage = [], now = Date.now()) {
       return row(held.some(u=>u.state === 'running') ? 'running' : 'waiting');
     }
     if (target === 'kimi' && route.model !== 'opencode-go/kimi-k3.2-flash') return row('offline','model_locked');
+    if (location==='cli'&&(!clientRoute(route)||!route.readOnlyVerified||!route.noExtraCost||!route.pinnedOnly))
+      return row('offline',route.blocker||'client_unverified');
     if (location==='local'&&!['ds','kimi'].includes(target)&&!(target==='agy'&&route.localLead)) return row('offline','local_forbidden');
     if (route.disabled === true) return row('offline','disabled');
     if (route.online === false) return row('offline');
     if (route.online !== true) return row('unknown','availability_unknown');
     if (route.authorized !== true) return row('unknown','authorization_required');
     if (route.billing !== 'subscription') return row('unknown','billing_unverified');
-    if (!['cloud','linux','local'].includes(location) || typeof route.model !== 'string' ||
+    if (!['cloud','linux','local','cli'].includes(location) || typeof route.model !== 'string' ||
         !/^[a-zA-Z0-9][\w./:-]{0,127}$/.test(route.model) || !name(route.effort) ||
         !names(route.tools ?? [])) return row('unknown','invalid_capability');
     if (route.localExpired) return row('exhausted','subscription_expired');
@@ -100,7 +102,7 @@ function describe(routes, usage = [], now = Date.now()) {
 // location for a fallback. Kimi acceptance is opt-in, never an execution route.
 function choose(routes, request = {}, usage = [], now = Date.now(), readings = {}) {
   const {target='auto',tools=[],location='cloud',previous,allow,model,effort,general,acceptance} = request;
-  if (!['auto',...targets].includes(target) || !['cloud','linux','local'].includes(location) ||
+  if (!['auto',...targetIds(routes)].includes(target) || !['cloud','linux','local','cli'].includes(location) ||
       !names(tools) || (allow !== undefined && !names(allow))) throw Error('invalid routing request');
   const states = describe(routes,usage,now);
   const reasons = new Set();
@@ -111,6 +113,7 @@ function choose(routes, request = {}, usage = [], now = Date.now(), readings = {
     if ((acceptance === true && target !== 'kimi') || (r.target === 'kimi') !== (acceptance === true || request.triage===true&&target==='kimi') || (r.target === 'ds' && general !== true)) {
       reasons.add('role_unavailable'); continue;
     }
+    if (clientRoute(r)&&(target==='auto'||!request.pinned)) { reasons.add('position_required'); continue; }
     if (r.location !== location) { reasons.add('location_unavailable'); continue; }
     const row = states[i];
     if (row.state !== 'idle') { reasons.add(row.reason); continue; }

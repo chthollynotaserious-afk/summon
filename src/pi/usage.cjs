@@ -9,7 +9,7 @@ const U = 'UNKNOWN', NA = 'N/A', prefix = 'pi:usage:v1:';
 const phases = ['plan','handoff','discuss','execute','review','rework','unknown'];
 const active = ['running','snapshot','unknown'];
 const terminal = ['returned','failed','cancelled','timeout','missing','not_sent'];
-const targets = ['codex','claude','agy','kimi','ds'];
+const {builtins:targets,clientId}=require('./clients.cjs');
 const count = n=>Number.isSafeInteger(n) && n>=0;
 const time = n=>count(n) && n<=8.64e15;
 const valid = s=>typeof s==='string' && s.length<=512 && s.trim().length>0;
@@ -59,7 +59,7 @@ function semantics(target, supplied) {
 function clean(e) {
   if (!e || typeof e!=='object') return;
   const {target,at,revision=0,attempt=1,mode='call',state='returned'} = e;
-  if (!valid(e.project) || !valid(e.task) || !time(at) || !targets.includes(target) ||
+  if (!valid(e.project) || !valid(e.task) || !time(at) || !(targets.includes(target)||e.location==='cli'&&clientId(target)) ||
       ![...active,...terminal].includes(state) || !['call','aggregate','cumulative'].includes(mode) ||
       !count(revision) || !count(attempt) || attempt===0) return;
   const account = identifier(e.account) ? digest([id(e.provider) ?? target,id(e.account)]) : undefined;
@@ -74,7 +74,7 @@ function clean(e) {
     local:identifier(e.localId) ? id(e.localId) : undefined,native,source,
     event:identifier(e.eventId) ? digest([source,account,id(e.eventId)]) : undefined,
     target,model:label(e.model),pool:pool.toLowerCase()==='go' ? 'go' : pool,
-    location:['linux','cloud','local'].includes(e.location) ? e.location : 'unknown',
+    location:['linux','cloud','local','cli'].includes(e.location) ? e.location : 'unknown',
     phase:phases.includes(e.phase) ? e.phase : 'unknown',background:e.background===true,
     flagship:typeof e.flagship==='boolean' ? e.flagship : undefined,
     at,revision,attempt,mode,state,context,timeBasis:['receipt','start','completion'].includes(e.timeBasis)?e.timeBasis:undefined,
@@ -585,7 +585,7 @@ function query(q) {
 function footer(q) {
   const {done,visible,pending,info}=select({...q,scope:'session'});
   const {metrics,hit}=summary(done,pending>0 || info.unverifiedAggregates>0);
-  const target=targets.includes(q.target) ? q.target : U, model=label(q.model);
+  const target=targets.includes(q.target)||clientId(q.target)&&q.location==='cli' ? q.target : U, model=label(q.model);
   const last=visible.sort((a,b)=>b.at-a.at)[0];
   const c=last?.context;
   const current=c && !last.pending && last.model===model && model!==U && target===last.target &&

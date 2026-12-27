@@ -1,15 +1,16 @@
 'use strict';
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
-const {check,hash}=require('../store.cjs');
+const {check}=require('../store.cjs');
+const approval=require('./approval.cjs');
 const {command,ask,text,checkedPrompt}=require('./commands.cjs');
 const {mentions,compatible,clarify}=require('./mentions.cjs');
 
 function state(r){
   const {c,config}=r,s=c.status();
   return {...c.board(),team:c.positions(),project:s.project,demo:!!config.demo,leases:s.leases,
-    desk:!!config.triage,paused:s.paused,quota:{codex:s.codexQuota,agy:s.agyQuota},
-    routes:s.routes.map(({id,target,pool,state,quota})=>({id,target,pool,state,quota}))};
+    clients:r.clients?.list(),desk:!!config.triage,paused:s.paused,quota:{codex:s.codexQuota,agy:s.agyQuota},
+    routes:s.routes.map(({id,target,pool,state,quota},i)=>({id,target,pool,state,quota,model:config.routes[i].model,effort:config.routes[i].effort}))};
 }
 
 async function execute(runtime,group,line,question,live){
@@ -28,19 +29,14 @@ async function execute(runtime,group,line,question,live){
     const j=c.job(id);
     check((j.group||'default')===group,'请切回原群');return j;
   };
-  const r={...runtime,c:{...c,job:own,positions(name,route,scope){
+  const r={...runtime,ui:true,c:{...c,job:own,positions(name,route,scope){
     if(scope?.value?.startsWith('#'))own(scope.value);
     return c.positions(name,route,scope);
   }},submit};
-  const scope=()=>({nonce:randomUUID(),group,generation,expires:Date.now()+60000});
+  const scope=()=>approval.scope(group,generation);
   function prepare(q,prior){
     checkedPrompt(q.prompt);
-    const auth=scope();
-    const plan=c.preview({...q,viaPi:true,uiApproval:auth},prior);
-    auth.plan=hash(JSON.stringify(plan));
-    const description=[plan.position,plan.route,plan.target,plan.model,plan.effort,plan.location,plan.phase,'v'+plan.version].filter(Boolean).join(' · ');
-    const details=description+'\n材料　'+(plan.materials.length?JSON.stringify(plan.materials):'仅文本')+'\n'+plan.text;
-    return {q:{...q,uiApproval:auth},description,details,sessionKey:plan.sessionKey};
+    return approval.prepare(runtime,q,prior,scope());
   }
   async function submit(q,prior){
     valid();
@@ -67,7 +63,7 @@ async function execute(runtime,group,line,question,live){
       runtime.local.read(provider,'memory','',id);
       return JSON.stringify(await runtime.submit(p.q));
     }
-    check(/^(context|status|usage|quota|take|release|lock|auto|pause|resume|stop|slot|once|run|join|show|check|verify|review|revise|close|floor)$/.test(op),'命令未开放');
+    check(/^(clients|context|status|usage|quota|take|release|lock|auto|pause|resume|stop|slot|once|run|join|show|check|verify|review|revise|close|floor)$/.test(op),'命令未开放');
     if(['join','show','check','verify','review','revise','close'].includes(op)||a&&['stop','resume','pause'].includes(op)){
       check(/^#?[1-9]\d*$/.test(a)&&(op!=='revise'||a.startsWith('#')),'需要任务编号');
       own(a);
@@ -127,7 +123,7 @@ async function listen(runtime){
     const stop=/^(STOP|急停|\/summon\s+stop)$/i.test(String(data.line).trim());
     check(data.action==='send'&&(stop||data.group===s.group),'当前群已更改');
     if(stop)for(const session of sessions.values())cancel(session);
-    if(s.pending&&!stop&&!/^\/summon (?:context revoke|slot (?:set|drop)|pause)/.test(data.line))throw Error('请先处理待决确认');
+    if(s.pending&&!stop&&!/^\/summon (?:clients refresh|context revoke|slot (?:set|drop)|pause)/.test(data.line))throw Error('请先处理待决确认');
     if(s.pending)cancel(s);
     const epoch=s.epoch,live=()=>!closed&&s.epoch===epoch&&s.until>Date.now();
     return new Promise(resolve=>{

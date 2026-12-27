@@ -1,6 +1,8 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
 const {compatible,clarify}=require('./mentions.cjs');
+const approval=require('./approval.cjs');
+const {clientRoute}=require('./clients.cjs');
 const {parseStrictJson:parse}=require('../strict-json.cjs');
 const {check,hash}=require('../store.cjs');
 const usage=require('./usage.cjs'),memory=require('./memory.cjs');
@@ -11,6 +13,7 @@ const text=s=>String(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066
 const split=s=>{const m=/^(\S+)(?:\s+([\s\S]*))?$/.exec(s.trimStart());return m?[m[1],m[2]||'']:['','']};
 const normal=t=>targets.includes(t)&&t!=='kimi';
 const help=[
+  '/summon clients [check [ID] | refresh] · 本机已批准 CLI · /summon slot set lead <路线> · @Lead 原话',
   '/summon context [enable|revoke|read codex|claude|agy work|memory [关键词]]',
   '/summon ui 本机群聊 · STOP 急停 · /summon floor <周剩余百分比>',
   '/summon once 单次只读任务',
@@ -65,7 +68,7 @@ function widget({config,c},width=80,s=c.status()){
   const parts=[],seen=new Set();
   for(const h of s.holds||[])if(h.demo===Boolean(config.demo))parts.push('单独暂停 #'+h.number);
   if(s.countDisputes)parts.push('用量待核 '+s.countDisputes);
-  for(const t of targets){
+  for(const t of Object.keys(s.leases)){
     const routes=s.routes.filter(r=>r.target===t);
     if(!routes.length){
       if(s.leases[t].manual)parts.push(t+' 人工 #'+s.leases[t].epoch);
@@ -101,7 +104,7 @@ function status(r){
   const info=s.routes.map(x=>{
     const cfg=r.config.routes.find(t=>t.id===x.id);
     const q=x.quota;
-    return [x.id,x.target,x.location,cfg.model,cfg.effort,x.state,cfg.blocker||x.reason,
+    return [x.id,x.target,x.location,...(cfg.cli?[cfg.cli.label,'profile='+cfg.cli.profile]:[]),cfg.model,cfg.effort,x.state,cfg.blocker||x.reason,
       'pool='+x.pool,'余量='+q.available,'重置='+q.resetAt,'来源='+q.source,'采于='+q.observedAt,
       '锁版本='+s.leases[x.target].epoch,x.bindingVersion!==undefined?'绑定版本='+x.bindingVersion:'',cfg.manual?'仅手工':''].join(' ');
   });
@@ -319,7 +322,45 @@ async function intake(r,line,confirm){
   const dest=c.positions().find(x=>x.name===position);
   if(dest?.state!=='idle'||!await approve(title+(chat?'仅讨论，禁止实施':'确认只读处理')+' · '+position+' · '+dest.route+'\n'+line))
     return title+'未转交 · '+position;
-  return title+json(await r.submit({position,limits,intake:ticket.id,phase:chat?'discuss':'execute',expectRoute:dest.route,prompt:line}));
+  return title+json(await positionTurn(r,confirm,{position,limits,intake:ticket.id,phase:chat?'discuss':'execute',expectRoute:dest.route,prompt:line}));
+}
+
+// Terminal clients use the same rolled-back preview and one-use dispatch
+// plan as the group UI. A terminal with no human confirmation fails closed.
+async function positionTurn(r,confirm,q,prior){
+  if(r.ui||!r.clients?.bound(q.position))return r.submit(q,prior);
+  check(q.prompt===text(q.prompt)&&q.prompt.isWellFormed()&&!/[\u200b-\u200f\u2060\ufeff]/u.test(q.prompt),'invalid preview');
+  const auth=approval.scope('default',r.c.board().generation);
+  const p=approval.prepare(r,q,prior,auth);
+  if(!confirm||await confirm('仅本次只读文本 · 本机 CLI · 额度未知\n'+p.details)!==true)
+    return {state:'blocked',reason:'未授权，未派发'};
+  return r.submit(p.q,prior);
+}
+function clientAddress(r,line,mode){
+  const first=/^[@＠]([\w.-]+)(?=[\s:：]|$)/i.exec(line)?.[1].toLowerCase();
+  const role=mode&&(mode==='work'?'work':'lead');
+  if(!first&&!role)return;
+  const pins=r.c.positions(),routes=r.config.routes.filter(clientRoute);
+  const found=pins.filter(p=>routes.some(x=>x.id===p.route)&&
+    (first?[p.target,p.name,p.route].includes(first):p.name===role));
+  if(!found.length&&!routes.some(x=>first===x.id||first===x.target))return;
+  const pin=found[0];
+  if(found.length!==1||role&&pin.name!==role||!compatible(line,{position:pin.name,pins}))return false;
+  return {position:pin.name,expectRoute:pin.route,prompt:checkedPrompt(line),
+    phase:mode==='chat'?'discuss':pin.name.startsWith('review')?'review':'execute',
+    ...(mode==='mixed'?{limits:{mixed:true}}:{})};
+}
+function clientInfo(r,op,id){
+  if(!r.clients?.enabled)return '外部 CLI 未开启 · 仅可从启动环境指定的本机清单读取';
+  check(!op&&!id||op==='refresh'&&!id||op==='check'&&(!id||valid(id)),'clients [check [id] | refresh]');
+  if(op==='check')try{r.clients.verify()}catch{}
+  const {error,items}=op==='refresh'?r.clients.refresh():r.clients.list();
+  const rows=items.filter(x=>!id||x.id===id||x.route===id);
+  const title=error==='client_busy'?'刷新未生效 · 有在途或待验收的任务':
+    error?'清单未核实，已阻止外部派发 · 请检查程序与本机批准后刷新':
+    '本地 CLI · 额度未知 · 登录未核实 · 只读及订阅依据用户声明';
+  return [title,...rows.map(x=>[x.route,x.label,'profile '+x.profile,x.protocol,x.model,x.effort,
+    x.roles.join('/'),x.state].join(' · ')),...(!rows.length?['没有匹配的路线']:[])].join('\n');
 }
 
 // Only explicit syntax selects a destination locally. All other language
@@ -333,6 +374,11 @@ async function ask(r,line,confirm,mode,localCommand=false){
     const ctl=/^(锁定|接管|释放)\s+(codex|claude|agy|ds)(?:\s+(\d+))?$/i.exec(s);
     if(ctl)return command(r,({锁定:'lock',接管:'take',释放:'release'})[ctl[1]]+' '+ctl[2].toLowerCase()+(ctl[3]?' '+ctl[3]:''),confirm);
   }
+  if(r.clients?.enabled){
+    const selected=clientAddress(r,s,mode);
+    if(selected===false)return clarify;
+    if(selected)return json(await positionTurn(r,confirm,selected));
+  }
   const addressed=/^[@＠](codex|claude|agy|ds)(?:[ \t]+|[:：][ \t]?)([\s\S]+)$/i.exec(line.trimStart());
   const target=addressed?.[1].toLowerCase();
   if(!target&&/^[@＠][^@＠]*[@＠]/.test(s))return clarify;
@@ -345,7 +391,7 @@ async function ask(r,line,confirm,mode,localCommand=false){
   if(mode==='work'&&r.config?.levels){
     const dest=r.c.positions().find(x=>x.name==='work');
     check(dest&&(!target||target===dest.target),'pinned work target mismatch');
-    return json(await r.submit({position:'work',expectRoute:dest.route,prompt}));
+    return json(await positionTurn(r,confirm,{position:'work',expectRoute:dest.route,prompt}));
   }
   const q=named(target||r.c.preferences().focus,prompt);
   if(mode)Object.assign(q,{lead:mode,phase:mode==='chat'?'discuss':'execute'});
@@ -358,6 +404,7 @@ async function command(r,args,confirm){
   const premise=j=>j.lead?.mode==='mixed'?'请用原始证据独立核对前提和实际版本，无法确认请取消。\n':'';
   switch(cmd){
     case '':return inbox(r);
+    case 'clients':return clientInfo(r,a,b);
     case 'context':{
       if(!rest)return json(r.local.sources());
       const [provider,options]=split(b),[kind,query]=split(options);
@@ -378,6 +425,18 @@ async function command(r,args,confirm){
       if(a==='grant')return workGrant(r,name,route,confirm);
       if(a==='revoke'&&!route)return revokeWork(c,name,confirm);
       check((a==='set'&&valid(route)&&route!=='-')||(a==='drop'&&!route),'slot set <name> <route> | slot drop <name>');
+      const client=a==='set'&&config.routes.find(x=>clientRoute(x)&&x.id===route);
+      if(client){
+        const prior=c.positions().find(p=>p.name===name);
+        check(!prior?.number,'client busy or awaiting acceptance');
+        check(c.board().choices[name.split('.')[0]]?.includes(route),'client unavailable for position');
+        r.clients.verify();
+        const generation=c.board().generation;
+        await human('确认绑定空闲岗位 '+name+' · 不派发任务\n'+[route,client.cli.label,'profile '+client.cli.profile,
+          client.model,client.effort,client.cli.protocol,'额度未知 · 只读与订阅由用户声明'].join(' · '));
+        r.clients.verify();
+        check(generation===c.board().generation,'position changed');
+      }
       return json(c.positions(name,a==='drop'?'-':route));
     }
     case 'run':case 'join':{
@@ -385,7 +444,7 @@ async function command(r,args,confirm){
       check(position!=='triage','triage is not an execution role');
       if(!compatible(prompt,{position,pins:c.positions()}))return clarify;
       const parent=cmd==='join'?c.job(a):null;
-      return json(await r.submit({position,prompt:checkedPrompt(prompt),
+      return json(await positionTurn(r,confirm,{position,prompt:checkedPrompt(prompt),
         phase:position.split('.')[0]==='review'?'review':'execute',
         ...(parent?{task:parent.task,parent:parent.id,step:position,background:true}:{})}));
     }
@@ -502,7 +561,7 @@ async function command(r,args,confirm){
         check(b===text(b)&&b.isWellFormed()&&!/[\u200b-\u200f\u2060\ufeff]/u.test(b),'invalid preview');
         await human('同单返工一次，废止旧版，使用原预算 · '+a+' v'+j.version+' · '+j.target+' '+j.model+' '+j.effort+
           '\n原话 '+prompt+(evidence?'\n本次新证据 '+evidence:''));
-        if(j.position)return json(await r.submit({position:j.position,expectRoute:j.route,task:j.task,prompt,phase:'rework'},prior));
+        if(j.position)return json(await positionTurn(r,confirm,{position:j.position,expectRoute:j.route,task:j.task,prompt,phase:'rework'},prior));
         return json(await r.submit({...named(prior.target,prompt),task:j.task,lead:j.lead.mode,
           phase:'rework',allow:[j.route],evidence},prior));
       }

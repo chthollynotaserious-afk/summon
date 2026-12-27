@@ -61,7 +61,7 @@ export default function summon(pi){
     else ctx.ui.setWidget('summon',widget(instance,process.stdout.columns||64,s));
     const target=s.focus==='auto'?s.last||'auto':s.focus;
     let f={context:'UNKNOWN',input:'UNKNOWN',output:'UNKNOWN',hit:'UNKNOWN'};
-    try{f=usage.footer({project:s.project,session:s.session,target,model:s.model,window:s.window})}catch{}
+    try{f=usage.footer({project:s.project,session:s.session,target,model:s.model,location:s.location,window:s.window})}catch{}
     if(tty)ctx.ui.setFooter(()=>({render:width=>footer(target,f,width),invalidate(){}}));
     else ctx.ui.setStatus('summon',footer(target,f,100).join(' '));
     if(initial){

@@ -14,7 +14,11 @@ const {poolPolicy}=require('./routing.cjs');
 function launch(payload){
   return new Promise(resolve=>{
     const env={...systemEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
-    for(const key of ['CODEX_HOME','CODEX_CLI','SUMMON_LOCAL_CONFIG','SUMMON_PI_OPENCODE'])
+    if(payload.route.cli){
+      env.SUMMON_PI_CLIENTS=process.env.SUMMON_PI_CLIENTS;
+      env.SUMMON_PI_SUBSCRIPTION=process.env.SUMMON_PI_SUBSCRIPTION;
+    }
+    if(!payload.route.cli)for(const key of ['CODEX_HOME','CODEX_CLI','SUMMON_LOCAL_CONFIG','SUMMON_PI_OPENCODE'])
       if(process.env[key])env[key]=path.resolve(process.env[key]);
     const child=spawn(process.execPath,[__filename,'worker'],{env,cwd:__dirname,
       windowsHide:true,detached:true,stdio:['pipe','ignore','ignore']});
@@ -53,8 +57,8 @@ async function openLocal(route,j){
   check(ref.manifest.length===j.materials.length&&ref.manifest.every((m,i)=>m.sha256===j.materials[i].sha256),'frozen material mismatch');
   return ref;
 }
-async function worker({project,id,prompt,route,poolPolicy:policy=[],demo}){
-  const c=controller({project,routes:[route,...policy],demo});
+async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientRevision}){
+  const c=controller({project,routes:[route,...policy],demo,clientRevision});
   const j=c.job(id);
   check(routeKey(route)===j.routeHash&&j.material===digestText(prompt,j.materials),'binding changed');
   if(j.target==='kimi'&&j.position!=='triage')check(j.acceptance&&j.previewDigest===j.material,'unverified final preview');
@@ -82,10 +86,11 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo}){
       }
       return c.receive(id,{state:'unknown',reason:'inspect_local_room'});
     }
-    const adapter=route.location==='local'?go:cloud;
+    const plugin=route.location==='cli';
+    const adapter=plugin?require('./cli-adapter.cjs'):route.location==='local'?go:cloud;
     // The dispatched worker owns its child. Never kill a PID read from disk.
     let timer,result;
-    if(adapter===go){
+    if(adapter===go||plugin){
       const stop=new AbortController();
       q.signal=stop.signal;
       timer=setInterval(()=>{
@@ -105,9 +110,9 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo}){
         return c.receive(id,{...a,state:valid?'returned':'unknown',source:'agy-local',
           ...(!valid?{reason:'inspect_original_lead'}:{})});
       }
-      result=await adapter.send(route,q);
+      result=plugin?await adapter.send(project,route,q,clientRevision):await adapter.send(route,q);
     }finally{clearInterval(timer)}
-    return c.receive(id,{...result,source:route.location==='local'?'opencode':'official-cloud'});
+    return c.receive(id,{...result,source:plugin?'local-cli':route.location==='local'?'opencode':'official-cloud'});
   }catch{
     const latest=c.job(id);
     if(active(latest))c.receive(id,{state:latest.dispatched?'unknown':'blocked',reason:'check_original'});
@@ -115,6 +120,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo}){
 }
 function runtime(config){
   const {project,routes,demo}=config,c=controller(config);
+  const clients=require('./clients.cjs').manager(config,c);
   function bound(j,lookup=false){
     const r=routes.find(r=>r.online===true&&(routeKey(r)===j.routeHash||
       lookup&&j.lookupHash&&lookupKey(r)===j.lookupHash));
@@ -122,6 +128,7 @@ function runtime(config){
     return r;
   }
   async function submit(request,prior){
+    if(clients.bound(request.position))clients.verify();
     if(request.target==='kimi')check(request.acceptance===true&&typeof request.prompt==='string'&&
       request.step==='final-'+request.candidate&&request.previewDigest===hash(request.prompt),'unverified final preview');
     const j=c.reserve({...request,viaPi:true},prior),route=bound(j);
@@ -133,7 +140,7 @@ function runtime(config){
       if(!c.permit(id))return c.receive(id,{state:'blocked',reason:'not_permitted'});
       return {id,task:j.task,state:'waiting',argv,prompt,manual:true};
     }
-    const queued=await launch({id,project,prompt,route,poolPolicy:poolPolicy(routes,route),demo}).catch(()=>false);
+    const queued=await launch({id,project,prompt,route,poolPolicy:poolPolicy(routes,route),demo,clientRevision:route.cli?config.clientRevision:undefined}).catch(()=>false);
     if(!queued&&c.claim(id))c.receive(id,{state:'blocked',reason:'launch_failed'});
     return {id,number:j.number,task:j.task,step:j.step,...(j.position?{position:j.position,route:j.route,effort:j.effort}:{}),target:j.target,state:c.job(id).state,location:j.location};
   }
@@ -172,7 +179,7 @@ function runtime(config){
     return Promise.allSettled(pending.slice(0,4).map(j=>inspect(j.id)));
   }
   const local=require('./local-context.cjs').contextReader(project,demo?undefined:process.env.SUMMON_PI_CONTEXT);
-  return {c,config,submit,inspect,manual,recover,local};
+  return {c,config,submit,inspect,manual,recover,local,clients};
 }
 module.exports={runtime,worker,openLocal};
 if(require.main===module&&process.argv[2]==='worker'){

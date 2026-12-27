@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "project": "replace-with-stable-project-id",
+  "clients": [
+    {
+      "id": "studio-blue",
+      "label": "Studio",
+      "profile": "blue",
+      "home": "C:\\Users\\Me\\Private CLI\\Blue",
+      "executable": "C:\\Program Files\\My CLI\\client.exe",
+      "protocol": "text",
+      "args": ["--plain", "--read-only"],
+      "roles": ["lead", "work", "review"],
+      "timeoutMs": 90000,
+      "enabled": false,
+      "readOnly": false,
+      "subscription": "unknown",
+      "variants": [
+        {"id":"compact", "model":"small", "effort":"low", "tier":1, "args":["--model","small","--effort","low"]},
+        {"id":"deep", "model":"large", "effort":"high", "tier":2, "args":["--model","large","--effort","high"]}
+      ]
+    },
+    {
+      "id": "lab-green",
+      "label": "Lab",
+      "profile": "green",
+      "home": "C:\\Users\\Me\\Private CLI\\Green",
+      "executable": "C:\\Program Files\\nodejs\\node.exe",
+      "script": "C:\\Users\\Me\\Private CLI\\bridge.cjs",
+      "protocol": "json-v1",
+      "args": [],
+      "roles": ["lead","review"],
+      "timeoutMs": 90000,
+      "enabled": false,
+      "readOnly": false,
+      "subscription": "unknown",
+      "variants": [
+        {"id":"standard", "model":"sample", "effort":"medium", "tier":1}
+      ]
+    }
+  ]
+}

@@ -30,6 +30,7 @@ function inspect(){
   const {clientState}=require('../src/pi/client.cjs');
   const config=readConfig();
   result.demo=config.demo;
+  if(config.clientError)result.blockers.push(config.clientError);
   const file=path.join(root,'room.sqlite');
   const exists=fs.existsSync(file);
   result.ledger=exists?'UNVERIFIED':'ABSENT';
@@ -44,7 +45,9 @@ function inspect(){
     const mode=config.demo?'demo':r.manual?'manual':r.target==='kimi'?'final_only':r.location;
     const reason=r.blocker||(!s||s.state!=='idle'?s?.reason||'unavailable':
       client==='unknown'?'verify_custom_client':'eligible');
-    result.routes.push({index:i+1,target:r.target,mode,client,reason});
+    result.routes.push({index:i+1,target:r.target,mode,client,reason,...(r.cli?{
+      roleAccess:r.cli.roles,protocol:r.cli.protocol,quota:'UNKNOWN',login:'UNVERIFIED',
+      readOnly:r.readOnlyVerified?'USER_DECLARED':'UNKNOWN',subscription:r.noExtraCost?'USER_DECLARED':'UNKNOWN'}:{})});
     if(reason==='eligible')required.delete(r.id);
   }
   if(required.size)result.blockers.push('required_route_unavailable');
@@ -56,7 +59,7 @@ process.exitCode=result.blockers.length?2:0;
 if(args.includes('--json'))console.log(JSON.stringify(result));
 else{
   console.log(result.verdict+' · Pi '+result.host+' · ledger '+result.ledger);
-  for(const r of result.routes)console.log('#'+r.index+' '+r.target+' '+r.mode+' · '+r.reason+' · client '+r.client);
+  for(const r of result.routes)console.log('#'+r.index+' '+r.target+' '+r.mode+' · '+r.reason+' · client '+r.client+(r.protocol?' · '+r.protocol+' · 额度 UNKNOWN · 只读 '+r.readOnly+' · 订阅 '+r.subscription:''));
   for(const reason of result.blockers)console.log('BLOCKED '+reason);
   console.log('本地检查 · 外部调用 0 · 登录、计费、远端身份和真实任务仍需独立核实');
 }

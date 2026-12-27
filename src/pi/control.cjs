@@ -9,13 +9,13 @@ const {artifact,currentSuite,verify}=require('./artifact.cjs');
 const {choose,describe}=require('./routing.cjs');
 const key=(type,...parts)=>'pi:'+type+':'+hash(JSON.stringify(parts));
 const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9][\w.-]{0,127}$/.test(x);
-function checkLimits(limits){
+function checkLimits(limits,permitted=targets){
   check(limits===undefined||limits&&typeof limits==='object'&&!Array.isArray(limits)&&
     Object.keys(limits).length>0&&Object.entries(limits).every(([k,v])=>k==='reviewers'?Array.isArray(v)&&v.length>0&&
-      v.every(t=>targets.includes(t))&&new Set(v).size===v.length:
+      v.every(t=>permitted.includes(t))&&new Set(v).size===v.length:
       ['independent','noBuild','existingOnly','mixed'].includes(k)&&v===true),'invalid constraints');
 }
-const targets=['codex','claude','agy','ds','kimi'];
+const {builtins:targets,targetIds,clientRoute}=require('./clients.cjs');
 const notSent=j=>j.state==='blocked'&&!Object.values(j.tokens||{}).some(n=>n>0)&&
   (!j.dispatched||j.reason==='verified_not_sent'&&valid(j.evidence)&&!j.remoteId||
     j.reason==='not_started'&&Boolean(j.local));
@@ -25,13 +25,13 @@ const jobKey=id=>key('job',id);
 const productChecks=(t,j)=>[...new Set(['run',...t.required,...(j.independent?['independent']:[])])];
 const leaseKey=target=>key('owner',target);
 const owner=(get,t)=>get(leaseKey(t))||{epoch:0,manual:false};
-const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials]));
+const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(clientRoute(r)?[r.cli.seal]:[])]));
 // Read-only lookup may follow a renamed endpoint, never a changed
 // destination or model. Dispatch and retry continue to use the exact pin.
 const lookupKey=r=>routeKey({...r,id:'',remote:r.remote&&
   Object.fromEntries(Object.keys(r.remote).sort().map(k=>[k,r.remote[k]]))});
 const native=r=>Boolean(r.remote?.session||r.remote?.conversation);
-const sessionKey=r=>hash(JSON.stringify([r.target,r.remote?.session||r.remote?.conversation||
+const sessionKey=r=>clientRoute(r)?r.cli.identity:hash(JSON.stringify([r.target,r.remote?.session||r.remote?.conversation||
   (r.remote?.environment?[r.remote.environment,r.remote.branch]:r.id)]));
 const rows=db=>db.prepare("SELECT v FROM records WHERE k GLOB 'pi:slot:*' ORDER BY rowid DESC")
   .all().map(x=>JSON.parse(x.v));
@@ -50,10 +50,10 @@ function save(put,j){
     accepted:j.accepted,verification:j.verification?.state,stopRequested:j.stopRequested,
     requested:j.effort,measured:j.provider?.effort});
 }
-function loadUsage(get,slots){
+function loadUsage(get,slots,routes){
   const usage=slots.filter(s=>s.state!=='blocked').map(s=>({...s,state:active(s)?
     (s.state==='reserved'?'waiting':s.state):'done'}));
-  for(const target of targets)if(owner(get,target).manual)usage.push({target,state:'manual'});
+  for(const target of targetIds(routes))if(owner(get,target).manual)usage.push({target,state:'manual'});
   return usage;
 }
 // Never let a telemetry error roll back a receipt, change a budget or relaunch a turn.
@@ -181,7 +181,7 @@ function controller(config){
       j.state==='returned'&&!t.closed&&!j.closed&&
       (j.position?['lead','work'].includes(position(j.position))&&j.goal:
         ['mixed','work'].includes(j.lead?.mode)&&t.outcome?.id===j.id&&t.outcome.digest===j.digest)&&
-      !j.materials.length&&['cloud','local'].includes(j.location),'original revision unavailable');
+      !j.materials.length&&['cloud','local','cli'].includes(j.location),'original revision unavailable');
     check(!stopped(view(get),j.task)&&t.used<t.budget,'paused or task budget spent');
     const lease=owner(get,j.target);
     check(owns(get,j)&&!lease.manual&&lease.epoch===j.epoch&&work.current(get,j.ref)&&
@@ -212,16 +212,42 @@ function controller(config){
       put(rooms,[...list,group]);return group;
     });
   }
+  // Only an approved catalog can add a client. Keep the same controller,
+  // pin hashes, leases, original tickets and per-project generation on reload.
+  const catalogKey=key('client-revision',project);
+  function clientBusy(get,slots,route,except){
+    return clientRoute(route)&&(owner(get,route.target).manual||slots.some(s=>s.location==='cli'&&s.sessionKey===sessionKey(route)&&
+      (active(s)||!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
+        (s.project!==project||!get(root(s.task))?.accepted))));
+  }
+  function installClients(next,revision){
+    const fixed=routes.filter(r=>!clientRoute(r));
+    check(!demo&&config.clientsEnabled&&revision&&next.every(clientRoute)&&
+      !next.some(x=>fixed.some(r=>r.id===x.id||r.id.toLowerCase()===x.target)),'duplicate or invalid client route');
+    tx((get,put,del,db)=>{
+      const slots=rows(db);
+      for(const s of slots){
+        if(s.project!==project||s.location!=='cli'||s.demo!==demo)continue;
+        if(!active(s)&&(s.closed||s.accepted||get(root(s.task))?.accepted||s.state!=='returned'))continue;
+        const proposed=next.find(x=>x.id===s.route);
+        check(proposed&&routeKey(proposed)===job(get,s.id).routeHash,'client busy or awaiting acceptance');
+      }
+      if(get(catalogKey)!==revision){put(catalogKey,revision);invalidate(put)}
+    });
+    routes.splice(0,routes.length,...fixed,...next);
+    config.clientRevision=revision;
+    delete config.clientError;
+  }
   function board(){
     return tx((get,put,del,db)=>{
       const versionNow=memory.version(get,project);
-      const jobs=rows(db).filter(x=>x.project===project&&x.demo===demo);
+      const all=rows(db),jobs=all.filter(x=>x.project===project&&x.demo===demo);
       const choices={},available=describe(effective(get,true),[]);
       for(const name of ['triage','lead','review','work','work.guest']){
         choices[name]=routes.filter(r=>{
           try{
             resolvePosition(get,name,{route:r.id,grant:name==='work.guest'});
-            return available.some(x=>x.id===r.id&&x.state==='idle');
+            return available.some(x=>x.id===r.id&&x.state==='idle')&&!clientBusy(get,all,r);
           }catch{return false}
         }).map(r=>r.id);
       }
@@ -265,6 +291,11 @@ function controller(config){
     check(r&&r.online===true&&r.authorized===true&&!r.disabled&&!r.manual&&allowed(get,r)&&
       (!pin.hash||pin.hash===routeKey(r)),'position unavailable or binding changed');
     check(!r.globalSwitch,'global switching unsupported');
+    if(clientRoute(r)){
+      check(!config.clientError&&r.readOnlyVerified&&r.noExtraCost&&r.cli.roles.includes(kind)&&
+        (kind!=='work'||r.cli.tier===1&&name==='work')&&!pin.grant,'client capability not approved');
+      return r;
+    }
     if(r.target==='agy'&&r.location==='local')check(r.localLead&&(kind==='lead'||kind==='work'&&pin.grant&&r.effort==='low'),'local AGY requires Lead or authorized low Work');
     const tier=kind==='triage'?2:kind==='work'?1:0;
     check((kind==='triage')===(r.target==='kimi'),'invalid position target');
@@ -320,6 +351,7 @@ function controller(config){
         check(!old?.grant||route==='-','drop temporary slot before rebinding');
         const next=route==='-'?null:resolvePosition(get,name,{route,grant});
         if(next){
+          if(clientRoute(next))check(config.clientRevision===get(catalogKey)&&!clientBusy(get,all,next),'client busy or catalog changed');
           check(describe(effective(get,true),[]).find(x=>x.id===route)?.state==='idle','invalid or restricted route');
         }
         if(next?old?.hash!==routeKey(next):old){
@@ -371,7 +403,7 @@ function controller(config){
     const protocol=q.lead===undefined?'':wish.lead(q.lead);
     const discussion=phase==='discuss'||q.lead==='chat';
     const limits=prior?.limits??q.limits;
-    checkLimits(limits);
+    checkLimits(limits,targetIds(routes.filter(r=>!clientRoute(r)||r.cli.roles.includes('review'))));
     const positionMode=role==='lead'&&!q.turn?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
     const instruction=positionMode&&wish.lead(positionMode);
     const reviewScope=limits?.independent||limits?.reviewers?
@@ -454,6 +486,7 @@ function controller(config){
       if(role){
         const pins=get(members),pin=pins?.[q.position];
         selected=resolvePosition(get,q.position,pin);
+        check(!clientBusy(get,slots,selected,prior?.id),'client busy or awaiting acceptance');
         if(q.expectGrant)check(pin.grant?.id===q.expectGrant,'Work grant changed');
         if(pin.grant){
           const g=pin.grant;
@@ -491,14 +524,18 @@ function controller(config){
       }else check(!t.positioned,'use join for a positioned task');
       if(role)t.positioned=true;
       const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
-      check(location==='cloud'||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
+      if(location==='cli'){
+        check(clientRoute(selected)&&!q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&
+          (auth||rollback)&&config.clientRevision===get(catalogKey),'client needs fresh position confirmation');
+      }
+      check(location==='cloud'||location==='cli'||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
         'explicit local dependency required');
       const aliases=q.materials??[];
       check(Array.isArray(aliases)&&aliases.length<=4&&aliases.every(valid)&&new Set(aliases).size===aliases.length&&
         (aliases.length?location==='linux'&&q.reason==='file':q.reason!=='file'),'explicit file scope required');
       const allow=selected?[selected.id]:q.allow??t.allow;
       check(Array.isArray(allow)&&allow.every(x=>t.allow.includes(x)),'outside task scope');
-      const request={target,location,reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
+      const request={target,location,...(location==='cli'?{pinned:true}:{}),reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
         general:role?target==='ds':q.general===true,...(role==='triage'?{triage:true}:{}),acceptance:target==='kimi'&&q.acceptance===true&&phase==='review'};
       if(target==='kimi'&&role!=='triage'){
         const a=job(get,q.candidate);
@@ -515,7 +552,7 @@ function controller(config){
       if(prev?.version===t.version){
         check(q.retry===true&&notSent(prev)&&prev.requestHash===fp,'step already used or retry changed');
       }
-      const usage=loadUsage(get,slots);
+      const usage=loadUsage(get,slots,routes);
       // Pin the exact ordered material manifest AND visible text before
       // choosing a retry. Another route may bind the same alias differently.
       const retry=prev?.version===t.version;
@@ -562,6 +599,7 @@ function controller(config){
       if(auth||rollback){
         const plan={group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
           model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
+          ...(route.cli?{profile:route.cli.profile,client:route.cli.label}:{}),
           scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
             memory.version(get,project),q.task,step,limits,grantId,fp,t.used]))};
         if(rollback){rollback.plan=plan;throw rollback}
@@ -571,7 +609,7 @@ function controller(config){
         put(used,id);
       }
       const j={group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
-        route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
+        ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
         acceptance:request.acceptance,previewDigest:request.acceptance?q.previewDigest:undefined,requestHash:fp,budget:t.budget,bytes:Buffer.byteLength(text),flagship:route.flagship};
@@ -609,8 +647,9 @@ function controller(config){
     refreshPolicy();
     return tx((get,put,del,db)=>{
       const j=job(get,id);
+      if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
       if(belowFloor(get)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
-      const selected=describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id))).find(s=>s.id===j.route);
+      const selected=describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id),routes)).find(s=>s.id===j.route);
       if(selected?.state!=='idle'||routeKey(routes.find(r=>r.id===j.route))!==j.routeHash)return false;
       if(j.manual){
         const r=routes.find(x=>x.id===j.route);
@@ -789,10 +828,10 @@ function controller(config){
         return row;
       }
       const unread=projectJobs.filter(s=>s.background&&!active(s)&&!s.read).map(display);
-      const leases=Object.fromEntries(targets.map(t=>{
+      const leases=Object.fromEntries(targetIds(routes).map(t=>{
         const l=owner(get,t);return [t,{epoch:l.epoch,manual:l.manual,mine:l.manual&&l.project===project}];
       }));
-      const states=describe(effective(get,readOnly),loadUsage(get,all)).map((r,i)=>{
+      const states=describe(effective(get,readOnly),loadUsage(get,all,routes)).map((r,i)=>{
         if(native(routes[i])){
           const b=binding(get,sessionKey(routes[i]));
           if(b.own||b.valid&&b.moving&&[b.meta.sender,b.meta.recipient].includes(mine)){
@@ -858,16 +897,16 @@ function controller(config){
       const requested=[];
       if(interrupt)for(const s of pending){
         const live=job(get,s.id);
-        if(live.state==='running'&&live.dispatched&&live.location==='local'){
+        if(live.state==='running'&&live.dispatched&&['local','cli'].includes(live.location)){
           live.stopRequested=true;save(put,live);requested.push(live.number);
         }
       }
-      return {paused,...(interrupt?{requested,warning:'仅请求中断本机 Go 进程，远端或未决单需核对原单'}:{}),...(j?{scope:'task',task:j.task,number:j.number,projectPaused:p.paused}:{}),pending:pending.filter(s=>!paused||active(job(get,s.id))).map(s=>s.id),
+      return {paused,...(interrupt?{requested,warning:'仅请求中断本机 Go 和受信 CLI 进程，远端或未决单需核对原单'}:{}),...(j?{scope:'task',task:j.task,number:j.number,projectPaused:p.paused}:{}),pending:pending.filter(s=>!paused||active(job(get,s.id))).map(s=>s.id),
         conflict:memory.conflicted(get,project)};
     });
   }
   function control(target,action,expected){
-    check(targets.includes(target),'unknown target');
+    check(targetIds(routes).includes(target),'unknown target');
     return tx((get,put,del,db)=>{
       const l=owner(get,target);
       check(routes.every(r=>r.target!==target||allowed(get,r)),'native session belongs to another project');
@@ -1001,7 +1040,7 @@ function controller(config){
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {board,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     job:id=>tx((get,put,del,db)=>{
       const j=job(get,id);
       return active(j)?j:flag(detail(get,j),disputes(get,db));

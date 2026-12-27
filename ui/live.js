@@ -21,7 +21,7 @@ const avatar=target=>{
   const av=el('span','','av'),icon=({codex:'codex',claude:'claude',ds:'deepseek',kimi:'kimi',agy:'gemini'})[target];
   if(icon){
     const img=el('img','','logo');img.alt='';img.src='/logos/'+icon+'.svg';av.append(img);
-  }else av.textContent='·';
+  }else{av.classList.add('generic');av.textContent=target?.slice(0,2).toUpperCase()||'·'}
   return av;
 };
 let token=sessionStorage.getItem('session'),state,question,signature,sequence=0;
@@ -132,6 +132,9 @@ function render(){
       $('#in').value='@'+p.name+' ';$('#in').focus();
     },p.name==='triage');
     info.append(mention,el('b',' · '+p.route),el('small',(p.model||'读不到')+' · 请求 '+(p.effort||'读不到')));
+    const client=s.clients?.items.find(x=>x.route===p.route);
+    if(client)info.append(el('small',client.label+' · '+client.profile+' · 额度未知'));
+    info.append(button('换绑',()=>settings(p.name),!!p.number||!!p.grant));
     box.append(avatar(p.target),info,el('small',phase(p.state)+(p.number?' #'+p.number:''),p.state==='idle'?'ok':''));
     if(p.grant)info.append(el('small',[p.grant.scope,p.grant.state,p.grant.task,p.grant.until&&time(p.grant.until)].filter(Boolean).join(' · ')));
     return box;
@@ -163,7 +166,7 @@ function render(){
   for(const j of here.slice().reverse())history.append(button(label(j)+' · '+outcome(j),()=>cmd('show '+j.number)));
   $('#chat').prepend(history);
 }
-function settings(){
+function settings(focus){
   const dialog=$('#set');dialog.replaceChildren(el('h3','团队 · 全项目共享，换岗不会派发任务'));
   const names=new Set(['lead','work','triage','review.a','review.b',...state.team.map(p=>p.name)]);
   for(const name of names){
@@ -173,9 +176,16 @@ function settings(){
     if(pin?.grant)row.append(button('撤权',()=>apply('slot revoke '+name)));
     else{
       const select=el('select');select.dataset.slot=name;
-      for(const id of routes)select.add(new Option(id,id,false,pin?.route===id));
+      if(!pin||!routes.includes(pin.route))select.add(new Option(pin?'原路线 '+pin.route+' · 暂不可选':'请选择路线','',true,true));
+      for(const id of routes){
+        const client=state.clients?.items.find(x=>x.route===id);
+        const label=client?[client.label,client.profile,client.model,client.effort,id].join(' · '):id;
+        select.add(new Option(label,id,false,pin?.route===id));
+      }
       select.disabled=!!pin?.number;
-      row.append(select,button('绑定',()=>apply('slot set '+name+' '+select.value),select.disabled||!routes.length));
+      const bind=button('绑定',()=>apply('slot set '+name+' '+select.value),select.disabled||!select.value);
+      select.onchange=()=>{bind.disabled=!select.value};
+      row.append(select,bind);
     }
     if(pin)row.append(button('移除',()=>apply('slot drop '+name),!!pin.number));
     dialog.append(row);
@@ -186,12 +196,28 @@ function settings(){
     const scope=prompt('next、#任务号、+分钟、ISO 截止时间或 manual','next');
     if(scope)apply('slot grant '+id+' '+scope);
   }));
+  if(state.clients?.enabled){
+    const list=state.clients;
+    dialog.append(el('h3','本地 CLI · 只读与订阅由用户声明'),button('刷新 CLI',async()=>{
+      dialog.close();await cmd('clients refresh');settings();
+    }));
+    if(list.error)dialog.append(el('small',list.error==='client_busy'?'在途或待验收，换绑未生效':'清单未核实，暂不可派发'));
+    for(const x of list.items){
+      const item=el('div','','card client');
+      const info=el('div');
+      info.append(el('b',x.label+' · '+x.profile+' · '+x.route),el('small',[x.model,x.effort,x.roles.join('/'),
+        x.state==='approved'?'已批准':x.state,'登录未核实','额度未知'].join(' · ')));
+      item.append(info,button('检查',()=>apply('clients check '+x.id)));
+      dialog.append(item);
+    }
+  }
   dialog.append(el('h3','人工接管'));
   for(const [target,l] of Object.entries(state.leases)){
     if(state.routes.some(r=>r.target===target))dialog.append(button((l.manual?'释放 ':'接管 ')+target,
       ()=>apply(l.manual?'release '+target+' '+l.epoch:'take '+target),l.manual&&!l.mine));
   }
   dialog.append(el('hr'),button('返回',()=>dialog.close()));dialog.showModal();
+  if(focus)dialog.querySelector('[data-slot="'+focus+'"]')?.focus();
 }
 async function refresh(){
   const seq=++sequence;
