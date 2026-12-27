@@ -373,6 +373,7 @@ fn main() -> Result<(), slint::PlatformError> {
         })
         .select()?;
     let app = App::new()?;
+    app.set_version(env!("CARGO_PKG_VERSION").into());
     let shell = shell::Shell::new(&app)?;
     let owner = app.as_weak();
     app.on_signal(move |event| {

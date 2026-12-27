@@ -18,6 +18,7 @@ export component App inherits Window {
     in property <bool> demo;
     in property <bool> desk;
     in property <bool> cli-error;
+    in property <string> version;
     in property <string> project;
     in property <string> group;
     in property <string> group-name;
@@ -332,7 +333,7 @@ export component App inherits Window {
                 }
                 if root.modal == "about": VerticalLayout {
                     spacing: 8px;
-                    Label { text: "Summon Desktop   /   0.1.0"; font-weight: 630; }
+                    Label { text: "Summon Desktop   /   " + root.version; font-weight: 630; }
                     Small { text: "本机原生界面  ·  共用 Pi 的授权、岗位和任务账本"; }
                     AboutSlint {}
                 }
