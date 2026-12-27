@@ -1,4 +1,9 @@
-# Summon UI：接入交接
+# Summon 群聊
+
+在 Pi 输入 `/summon ui` 打开本机账本。直接打开 summon.html 只使用模拟数据。右上角半黑半白按钮切换主题。详见[启动和验收](../docs/absorb/README.md)。
+
+## 以下为接入前的原型交接记录
+
 
 现状：`summon.html` 是独立原型，**全是模拟数据**，不调模型、不读写账本，刷新即清空。设计和接口对照见 `DESIGN.zh-CN.md`。
 基于 `codex/lean-wish` 的 `d078064`。设计稿对照的是它之前一版（a3f3ace）；`d078064` 加了可选的一档 Work 授权席位（见 `docs/pi-slots.md`），页面还没体现。
