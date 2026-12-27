@@ -7,6 +7,7 @@ const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
 const {active,routeKey}=require('./control.cjs');
 const {text,labels}=require('./commands.cjs');
+const {sessionProtocols}=require('./clients.cjs');
 
 // Windows named pipes accept multiple servers. Lock an empty sibling file
 // before publishing the pipe. This deliberately never locks room.sqlite,
@@ -115,7 +116,7 @@ function balances(r,s,profiles){
   }
   return {quotas,deadlines};
 }
-function projection(r,s,group,dark,inputs=new Map()){
+function projection(r,s,group,dark,inputs=new Map(),sessions){
   const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
   const description=route=>{
     const cli=profiles.get(route.id);
@@ -129,8 +130,12 @@ function projection(r,s,group,dark,inputs=new Map()){
   if(s.desk||choices.triage?.length)names.add('triage');
   const members=[...names].map(name=>{
     const p=s.team.find(x=>x.name===name),t=s.routes.find(x=>x.id===p?.route);
-    const status=s.blockedTargets?.includes(t?.target)?'额度停派':!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
-    return {key:name,provider:t?.target||'',title:role(name),tag:status,busy:!!p?.number,enabled:!!p,
+    const blocked=s.blockedTargets?.includes(t?.target),session=sessionProtocols.includes(profiles.get(p?.route)?.protocol);
+    const ready=!!p&&!s.paused&&!s.halted&&!blocked&&(name!=='triage'||s.desk);
+    const controlled=!!(ready&&session&&!s.clients?.error&&sessions?.controlled(name));
+    const mentionable=!!(ready&&p.state==='idle'&&t?.state==='idle'&&(!session||controlled));
+    const status=blocked?'额度停派':!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
+    return {key:name,provider:t?.target||'',title:role(name),tag:status,busy:!!p?.number,enabled:!!p,mentionable,controlled,
       subtitle:p?.state==='unavailable'?p.route:t?name==='triage'?'':description(t).title:p?.route||'选择 CLI 和档位',
       body:p?.state==='unavailable'?'原绑定失效，请核对账号':t?description(t).subtitle:'',
       origin:p?.grant?'临时授权仅能由终端管理':'',route:p?.route||''};
@@ -243,7 +248,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     if(generation!==snapshot.generation)thread=[];
     generation=snapshot.generation;
     sessions.sync(generation,snapshot.jobs);
-    const view=projection(runtime,snapshot,s.group,dark,inputs);
+    const view=projection(runtime,snapshot,s.group,dark,inputs,sessions);
     for(const member of view.members){
       const suffix=sessions.detail(member.key);
       if(suffix)member.body+='  ·  '+suffix;

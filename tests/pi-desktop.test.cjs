@@ -547,3 +547,24 @@ test('a quote never recovers private bodies or session controls, and the exact v
   assert.equal(f.c.board().jobs.length,1);
   assert.match(w.last('note').body,/引用已变化/);
 });
+
+test('member suggestions use the actual seat, quota and pause state without probing the CLI',async t=>{
+  const f=setup(t),w=f.connect();
+  const member=name=>w.view().members.find(x=>x.key===name);
+  assert.equal(member('lead').mentionable,false);
+  await w.bind('lead',f.a);
+  await w.bind('review',f.b);
+  assert.equal(member('lead').mentionable,true);
+  assert.equal(member('review').controlled,false);
+  await w.send('/summon pause');
+  assert.equal(member('lead').mentionable,false);
+  await w.agree('/summon resume');
+  assert.equal(member('lead').mentionable,true);
+  require('../src/pi/quota.cjs').save(f.a.id,f.project,'synthetic',
+    [{id:'weekly',remaining:.08,resetAt:Date.now()+100000}],Date.now());
+  await w.act('refresh');
+  assert.equal(member('lead').mentionable,false);
+  assert.equal(member('review').mentionable,true);
+  assert.deepEqual(f.c.board().jobs,[]);
+  assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[0,0,0]);
+});
