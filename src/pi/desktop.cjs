@@ -144,6 +144,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions){
     tag:String(s.jobs.filter(j=>j.group===g.id&&!j.closed&&!j.accepted&&(active(j)||j.state==='returned')).length)}));
   const own=s.jobs.filter(j=>j.group===group).sort((a,b)=>b.number-a.number);
   const page=r.c.jobDetails(own.slice(0,24).map(j=>j.number),group);
+  const displayTag=j=>!r.config.suite&&tag(j)==='待验收'?'已回复':tag(j);
   const jobs=own.map((j,i)=>{
     const info=page[i]||{};
     // Never relabel an old receipt with the name of a replacement profile.
@@ -155,7 +156,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions){
       origin:inputs.get(j.number)||'',
       quotable:j.state==='returned'&&!!info.output&&!info.privateContext&&!info.sessionControl,
       pending:!j.closed&&!j.accepted&&(active(j)||j.state==='returned'),
-      tag:!r.config.suite&&tag(j)==='待验收'?'已回复':tag(j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
+      tag:displayTag(j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
       body:clip(bubble(text(info.output&&j.position==='triage'?require('./commands.cjs').deskSummary(info.output):
         info.output?chatReply(info):pending||'')),260)};
   });
@@ -168,7 +169,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions){
     if(!live&&(j.closed||j.accepted||!['unknown','stale','returned'].includes(j.state)))continue;
     const g=groups.find(x=>x.key===j.group);
     if(g)activity.push({key:id(j.number),title:(j.position?role(j.position):j.target)+'   ·   '+g.title,
-      tag:tag(j),origin:j.group,enabled:j.group===group,busy:live,route:live?'active':'review'});
+      tag:displayTag(j),origin:j.group,enabled:j.group===group,busy:live,route:live?'active':'review'});
   }
   return {kind:'state',project:s.project,projectName:r.config.projectRoot?path.basename(r.config.projectRoot):s.project,
     libraryOnly:!!r.config.libraryOnly,activity,group,groups,members,choices,jobs,quotas,
@@ -352,7 +353,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
         return files[action](action==='drop'?data.path:data.id);
       }
       if(stop){memory.reset();sessions.reset();catalog.close()}
-      if(stop||action==='send'&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
+      if(stop||action==='send'&&data.quote===undefined&&data.citation===undefined&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
       if(action==='answer'){
         check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
         emit({kind:'cancel'});

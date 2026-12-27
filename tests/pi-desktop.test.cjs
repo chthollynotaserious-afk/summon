@@ -482,6 +482,7 @@ test('message quotes require one explicit recipient and consent even with full a
   await w.answer(first,false);
   assert.equal(f.calls(f.a).length,0);
   const ok=await w.preview(line,{quote});
+  await w.send('/summon clients refresh',{quote}); // malformed requests cannot cancel pending consent
   await w.answer(ok);
   await w.answer(ok);
   const received=await settle(f.c,2);

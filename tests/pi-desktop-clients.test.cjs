@@ -98,6 +98,7 @@ test('desktop settings discover without execution, require two declarations, rec
   assert.equal(await set(routes[1].origin),undefined);
   await a.req('refresh',{});
   assert.equal(a.last('state').activity[0].route,'review');
+  assert.equal(a.last('state').activity[0].tag,'已回复');
   await ask('/summon close 1');await answer();
   const q=await set(routes[1].origin);
   assert.match(q.message,/blue/);assert.match(q.message,/green/);
@@ -225,4 +226,24 @@ test('variant expansion needs unbinding, reopening restores the exact profile an
   assert.equal(b.c.board().jobs.length,0);
   assert.equal(f.calls(f.a).length,0);
   assert.deepEqual(fs.readdirSync(a.project),[]);
+});
+test('opening or checking a stale CLI card never installs a different trusted catalog without explicit refresh',async t=>{
+  const {r,op,f}=setup(t,'live');
+  f.approve([f.a]);
+  const previous=(await op('refresh')).items[0],revision=r.config.clientRevision;
+  assert.match(previous.title,/blue/);
+  f.approve([f.b]);
+  for(const view of [await op('check',{id:previous.key}),await op('open')]){
+    assert.equal(r.config.clientRevision,revision);
+    assert.equal(view.stage,'list');
+    assert.match(view.info,/异常/);
+    assert.equal(view.items[0].title,previous.title);
+    assert.equal(view.items[0].tag,'异常');
+    assert(!view.items[0].enabled);
+  }
+  const next=await op('refresh');
+  assert.notEqual(r.config.clientRevision,revision);
+  assert.match(next.items[0].title,/green/);
+  assert.equal(next.items[0].tag,'可用');
+  assert.deepEqual([f.calls(f.a),f.calls(f.b)],[[],[]]);
 });
