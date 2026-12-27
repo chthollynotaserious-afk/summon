@@ -329,6 +329,8 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         return launcher::run();
     }
+    #[cfg(windows)]
+    launcher::ensure_default_font();
     slint::BackendSelector::new()
         .with_winit_window_attributes_hook(|attrs| {
             if attrs.title == "Summon Notice" {

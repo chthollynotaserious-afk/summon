@@ -7,6 +7,51 @@ use std::{
     process::Command,
 };
 
+// Fontique's Windows generic families are Arial and Segoe UI. On a stripped
+// installation with neither family the software renderer can panic before
+// the first frame, even if a suitable CJK font is installed.
+#[cfg(windows)]
+pub fn ensure_default_font() {
+    use std::path::{Component, Prefix};
+    if env::var_os("SLINT_DEFAULT_FONT").is_some() {
+        return;
+    }
+    let Some(root) = env::var_os("SystemRoot").map(PathBuf::from) else {
+        return;
+    };
+    // Only inspect known files in the local Windows fonts directory.
+    if !root.is_absolute()
+        || !matches!(root.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+    {
+        return;
+    }
+    let dir = root.join("Fonts");
+    if dir.join("arial.ttf").is_file() && dir.join("segoeui.ttf").is_file() {
+        return;
+    }
+    for name in [
+        "msyh.ttc",
+        "msyh.ttf",
+        "NotoSansCJK-Regular.ttc",
+        "NotoSansSC-Regular.ttf",
+        "Deng.ttf",
+        "simhei.ttf",
+        "simsun.ttc",
+        "segoeui.ttf",
+        "arial.ttf",
+        "LiberationSans-Regular.ttf",
+        "DejaVuSans.ttf",
+    ] {
+        let file = dir.join(name);
+        if file.is_file() {
+            // SAFETY: Windows-only, before Slint initialization. This sets
+            // the current process environment, not the user's login profile.
+            unsafe { env::set_var("SLINT_DEFAULT_FONT", file) };
+            return;
+        }
+    }
+}
+
 slint::slint! {
     #[edition = "1.19"]
     export component LaunchError inherits Window {
@@ -83,6 +128,8 @@ fn start() -> Result<(), &'static str> {
 }
 pub fn run() -> Result<(), slint::PlatformError> {
     if let Err(message) = start() {
+        #[cfg(windows)]
+        ensure_default_font();
         eprintln!("{message}");
         let popup = LaunchError::new()?;
         popup.set_message(message.into());
