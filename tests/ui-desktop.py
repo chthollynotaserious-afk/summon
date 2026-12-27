@@ -394,6 +394,15 @@ def manage():
     original=core.pid
     def clients():
         return json.loads(approvals.read_text())['clients']
+    def approve_catalog(count):
+        # The controller verifies the executable and publishes the catalog and
+        # its grant separately. Observe both files after a single approval.
+        grant=Path(str(approvals)+'.trusted')
+        previous=grant.read_bytes() if grant.exists() else None
+        start=time.monotonic()
+        approve()
+        until(lambda:len(clients())==count and grant.is_file() and grant.read_bytes()!=previous)
+        print('CATALOG entries',count,'approval to observed commit (s)',round(time.monotonic()-start,2),flush=True)
     def fill(x,y,value):
         click(x,y,.09)
         key('ctrl+a')
@@ -440,7 +449,7 @@ def manage():
         question=read_text(411,267)
         assert '保存本机授权' in question and data['project'] in question and item['profile'] in question,question
         assert clients()==before and exchange('counts')==[0,0,0]
-        approve()
+        approve_catalog(len(before)+1)
         after=clients()
         assert len(after)==len(before)+1 and after[:-1]==before
         assert after[-1]['roles']==['lead'] and after[-1]['profile']==item['profile']
@@ -529,9 +538,10 @@ def manage():
         click(857,655)
         question=read_text(396,265)
         assert '移除' in question and '保留' in question,question
-        assert len(clients())==count
-        approve()
-        assert len(clients())==count-1
+        before=clients()
+        assert len(before)==count and before[0]['id'] in question and before[0]['profile'] in question
+        approve_catalog(count-1)
+        assert clients()==before[1:]
     key('Escape')
     click(1081,33)
     until(paused)
