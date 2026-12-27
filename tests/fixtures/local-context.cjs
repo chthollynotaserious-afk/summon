@@ -1,7 +1,8 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 function fixture(home,project){
-  const root=fs.realpathSync(home);
+  // Match the reader's canonical path check even under Windows 8.3 TEMP.
+  const root=fs.realpathSync.native(home);
   const sid='aaaaaaaa-bbbb-cccc-dddd-000000000001';
   const sources={
     codex:{work:'rollout-2026-01-01-'+sid+'.jsonl',memory:'AGENTS.md'},

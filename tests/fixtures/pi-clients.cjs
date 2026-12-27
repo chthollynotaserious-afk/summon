@@ -31,7 +31,9 @@ process.stdout.write(JSON.stringify(reply));
 `;
 
 function fixture(deferPrograms=false){
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'Summon clients '));
+  // Windows runners can supply an 8.3 alias for TEMP. The production
+  // manifest deliberately requires the native canonical path to each file.
+  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'Summon clients ')));
   const file=path.join(root,'client inventory.json'),project=slug(),config=path.join(root,'pi.json');
   const write=(file,s)=>fs.writeFileSync(file,s,{mode:0o600});
   const home=name=>{const dir=path.join(root,name);fs.mkdirSync(dir,{recursive:true,mode:0o700});return dir};
