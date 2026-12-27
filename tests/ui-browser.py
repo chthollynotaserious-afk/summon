@@ -50,8 +50,8 @@ def prototype(page):
         print('demo', scenario)
 
 import subprocess,json,sys
-def live(browser,width,desk=False):
-    proc=subprocess.Popen(['node','tests/fixtures/ui-pi.cjs']+(['--desk'] if desk else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+def live(browser,width,desk=False,context=False):
+    proc=subprocess.Popen(['node','tests/fixtures/ui-pi.cjs']+(['--desk'] if desk else ['--context'] if context else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     calls=[]
     def read(op=''):
         if op:
@@ -80,6 +80,42 @@ def live(browser,width,desk=False):
         return json.loads(read('jobs'))
     try:
         open_ui()
+        if context:
+            def library():
+                page.get_by_role('button',name='本地',exact=True).click()
+                expect(page.locator('.library')).to_contain_text('Antigravity')
+            def row(name):
+                return page.locator('.library .row').filter(has_text=name)
+            for name in ['Codex','Claude Code','Antigravity']:
+                library()
+                row(name+' · 任务').get_by_text('启用').click()
+                agree()
+                library()
+                row(name+' · 任务').get_by_text('进度').click()
+                expect(page.locator('.source-view')).to_contain_text('已完成' if name=='Antigravity' else '回合结束')
+                row(name+' · 任务').get_by_text('撤权').click()
+                expect(page.locator('#chat')).to_contain_text('已撤销')
+            library()
+            row('Claude Code · 记忆').get_by_text('启用').click()
+            agree()
+            library()
+            row('Claude Code · 记忆').get_by_text('检索').click()
+            page.fill('.source-view input','英镑')
+            page.click('.source-view button:has-text("搜索")')
+            expect(page.locator('.source-view .card')).to_have_count(1)
+            page.click('.source-view button:has-text("选择片段")')
+            page.select_option('.source-view select','lead')
+            page.fill('.source-view .card input','核对单位')
+            if '--capture' in sys.argv: page.screenshot(path=f'docs/absorb/local-{width}.png')
+            page.click('.source-view button:has-text("预览派发")')
+            expect(page.locator('#confirm > pre')).to_contain_text('使用英镑显示')
+            assert not jobs() and not calls
+            agree()
+            expect(page.locator('#tickets')).to_contain_text('已返回')
+            assert len(jobs())==1 and calls==['CALL 1 A 1']
+            assert not errors,errors
+            print('PASS local sources',width,'three progress reads, revoke, search, single quotation')
+            return
         if desk:
             send('复杂任务')
             page.click('#yes')
@@ -177,6 +213,7 @@ def live(browser,width,desk=False):
 
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=shutil.which("chromium"))
+    for width in [1280,390]: live(browser,width,context=True)
     live(browser,1280,True)
     for width in [1280,390]: live(browser,width)
     prototype(browser.new_page())

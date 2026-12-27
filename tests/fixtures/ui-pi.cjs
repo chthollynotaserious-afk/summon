@@ -23,6 +23,9 @@ if(desk){
   config.routes.push({...config.routes[0],id:'desk',model,effort:'high',target:'kimi',location:'local',
     expiresAt:Date.now()+3600000,pinnedOnly:true});
 }
+delete process.env.SUMMON_PI_CONTEXT;
+if(process.argv.includes('--context'))
+  process.env.SUMMON_PI_CONTEXT=require('./local-context.cjs').fixture(home,config.project).manifest;
 function mock(){
   const r=runtime(config),c=r.c;
   r.submit=async(q,prior)=>{

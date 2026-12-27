@@ -225,3 +225,82 @@ async function init(){
   await refresh();setInterval(refresh,2000);
 }
 init().catch(e=>{$('header small').textContent=e.message});
+
+// Local files are queried only on explicit actions. No snippets are placed
+// in chat history, localStorage, the task list or a future prompt by default.
+const library=el('dialog','','library');
+document.body.append(library);
+$('#open').before(button('本地',openLibrary));
+let lookupVersion=0;
+library.onclose=()=>{lookupVersion++;library.replaceChildren()};
+async function openLibrary(){
+  const version=++lookupVersion;
+  const close=button('关闭',()=>library.close());
+  const heading=el('div','','line');
+  heading.append(el('b','本地来源 · '+state.project),close);
+  const info=el('small','按需只读 · 仅选定片段和收件人后可引用');
+  const list=el('div'),view=el('div','','source-view');
+  library.replaceChildren(heading,info,list,view);
+  if(!library.open)library.showModal();
+  try{
+    const {sources}=await api({action:'sources'});
+    if(version!==lookupVersion)return;
+    if(!sources.length)view.textContent='未配置来源。请在本机设置 SUMMON_PI_CONTEXT 后重启 Pi。';
+    for(const source of sources){
+      const {provider,kind,label,enabled,unavailable}=source;
+      const name=({codex:'Codex',claude:'Claude Code',agy:'Antigravity'})[provider];
+      const row=el('div','','row');
+      const main=el('div');
+      main.append(el('strong',name+' · '+(kind==='work'?'任务':'记忆')),el('small',label||'不可用'));
+      row.append(main);
+      if(enabled)row.append(button(kind==='work'?'进度':'检索',()=>lookup(source,view)));
+      row.append(button(enabled?'撤权':'启用',()=>{
+        library.close();cmd('context '+(enabled?'revoke':'enable')+' '+provider+' '+kind);
+      },unavailable));
+      list.append(row);
+    }
+  }catch(e){view.textContent=e.message}
+}
+function lookup(source,view){
+  const {provider,kind}=source;
+  const search=el('input'),results=el('div');
+  search.placeholder='关键词，留空预览前 20 行';search.maxLength=100;
+  view.replaceChildren(el('h3',provider+' · '+source.label));
+  if(kind==='memory'){
+    const form=el('form','','row');form.append(search,el('button','搜索'));
+    form.onsubmit=e=>{e.preventDefault();read()};view.append(form);
+  }
+  view.append(results);
+  async function read(){
+    const version=++lookupVersion;
+    results.replaceChildren();
+    try{
+      const data=await api({action:'lookup',provider,kind,query:search.value});
+      if(version!==lookupVersion)return;
+      results.append(el('small','文件更新于 '+time(data.updated)));
+      if(kind==='work'){
+        results.append(el('p',data.activity?data.activity+' · '+data.events+' 条事件':
+          '已完成 '+data.done+' / '+data.total+' · 进行中 '+data.active));
+        return;
+      }
+      if(!data.items.length)results.append(el('p','没有可预览的匹配片段'));
+      for(const item of data.items){
+        const row=el('div','','card');
+        row.append(el('small','第 '+item.number+' 行'),el('p',item.value),button('选择片段',()=>{
+          const recipient=el('select'),task=el('input');
+          recipient.add(new Option('选择一个空闲岗位',''));
+          for(const p of state.team)if(p.state==='idle'&&p.name!=='triage')
+            recipient.add(new Option(p.name+' · '+p.route+' · '+p.target,p.name));
+          task.placeholder='本次任务';task.maxLength=6000;
+          const next=button('预览派发',()=>{
+            if(!recipient.value||!task.value.trim())return;
+            library.close();cmd(['cite',provider,item.id,recipient.value,task.value.trim()].join(' '));
+          });
+          row.lastChild.replaceWith(recipient,task,next);
+        }));
+        results.append(row);
+      }
+    }catch(e){results.textContent=e.message}
+  }
+  read();
+}

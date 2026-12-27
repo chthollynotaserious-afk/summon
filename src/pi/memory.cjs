@@ -160,4 +160,4 @@ function run(project,q,{confirmed=false}={}){
     return {project,sync:result.sync,added,version:result.version,conflicts:result.conflicts,pending:result.pending};
   });
 }
-module.exports={run,version,context,conflicted};
+module.exports={run,version,context,conflicted,safe};

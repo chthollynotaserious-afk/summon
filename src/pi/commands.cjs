@@ -10,6 +10,7 @@ const text=s=>String(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066
 const split=s=>{const m=/^(\S+)(?:\s+([\s\S]*))?$/.exec(s.trimStart());return m?[m[1],m[2]||'']:['','']};
 const normal=t=>targets.includes(t)&&t!=='kimi';
 const help=[
+  '/summon context [enable|revoke|read codex|claude|agy work|memory [关键词]]',
   '/summon ui 本机群聊 · STOP 急停 · /summon floor <周剩余百分比>',
   '/summon once 单次只读任务',
   '/summon slot grant <路线> next|#主单号|ISO时间|manual · slot revoke work.<目标>',
@@ -356,6 +357,19 @@ async function command(r,args,confirm){
   const premise=j=>j.lead?.mode==='mixed'?'请用原始证据独立核对前提和实际版本，无法确认请取消。\n':'';
   switch(cmd){
     case '':return inbox(r);
+    case 'context':{
+      if(!rest)return json(r.local.sources());
+      const [provider,options]=split(b),[kind,query]=split(options);
+      if(a==='read')return json(r.local.read(provider,kind,query));
+      check(!query,'unexpected context options');
+      if(a==='enable'){
+        await r.local.enable(provider,kind,confirm);
+        return '已启用本地只读 · '+provider+' / '+kind;
+      }
+      check(a==='revoke','unknown context action');
+      r.local.revoke(provider,kind);
+      return '已撤销 · '+provider+' / '+kind;
+    }
     case 'once':return once(r,rest,confirm);
     case 'slot':{
       if(!rest)return json(c.positions());

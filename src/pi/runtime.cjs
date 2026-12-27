@@ -171,7 +171,8 @@ function runtime(config){
     // One bounded startup pass only. Reopening the host is not consent to resubmit.
     return Promise.allSettled(pending.slice(0,4).map(j=>inspect(j.id)));
   }
-  return {c,config,submit,inspect,manual,recover};
+  const local=require('./local-context.cjs').contextReader(project,demo?undefined:process.env.SUMMON_PI_CONTEXT);
+  return {c,config,submit,inspect,manual,recover,local};
 }
 module.exports={runtime,worker,openLocal};
 if(require.main===module&&process.argv[2]==='worker'){

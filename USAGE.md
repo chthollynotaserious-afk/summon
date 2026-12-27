@@ -4,7 +4,7 @@
 
 ## 本机群聊
 
-启动交互式 Pi 后输入 `/summon ui`。参见[接入和验收记录](docs/absorb/README.md)。
+启动交互式 Pi 后输入 `/summon ui`。参见[接入和验收记录](docs/absorb/README.md)。如需查询三家 IDE 的任务与项目记忆，见[本地只读来源](docs/pi-local-context.md)。
 
 ## 安装和启动
 
