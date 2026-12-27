@@ -394,13 +394,28 @@ def manage():
     original=core.pid
     def clients():
         return json.loads(approvals.read_text())['clients']
-    def approve_catalog(count):
+    def approve_catalog(count, *, delay=False):
         # The controller verifies the executable and publishes the catalog and
         # its grant separately. Observe both files after a single approval.
         grant=Path(str(approvals)+'.trusted')
         previous=grant.read_bytes() if grant.exists() else None
         start=time.monotonic()
-        approve()
+        if delay:
+            # Hold the first removal behind a competing writer in this
+            # disposable Linux project only. Never replay the click.
+            if WIN or not ledger_home.is_relative_to(local(data['root'])):
+                raise RuntimeError('the lock check requires an isolated native test ledger')
+            active=clients()
+            lock=sqlite3.connect(ledger.replace('?mode=ro','?mode=rw'),uri=True)
+            try:
+                lock.execute('BEGIN IMMEDIATE')
+                approve()
+                assert clients()==active and grant.read_bytes()==previous
+                print('PASS no catalog or trust change while the test ledger is locked',flush=True)
+            finally:
+                lock.close()
+        else:
+            approve()
         until(lambda:len(clients())==count and grant.is_file() and grant.read_bytes()!=previous)
         print('CATALOG entries',count,'approval to observed commit (s)',round(time.monotonic()-start,2),flush=True)
     def fill(x,y,value):
@@ -540,7 +555,7 @@ def manage():
         assert '移除' in question and '保留' in question,question
         before=clients()
         assert len(before)==count and before[0]['id'] in question and before[0]['profile'] in question
-        approve_catalog(count-1)
+        approve_catalog(count-1,delay=not WIN and count==2)
         assert clients()==before[1:]
     key('Escape')
     click(1081,33)

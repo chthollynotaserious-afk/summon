@@ -28,6 +28,8 @@ xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 96" python3 tests/ui-desktop.py
 xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 96" python3 tests/ui-desktop.py --manage
 ~~~
 
+`--manage` 使用临时项目和两种协议的替身程序。Linux 端第一次移除 CLI 时会短暂锁住测试账本，复验一次同意后只撤销指定 profile。Windows 不模拟跨系统写锁，仍核对清单和授权记录均已更新。
+
 托盘和 Ctrl + M 都能调出带急停的迷你窗。支持 Windows 通知区域与 Linux 的 StatusNotifierItem。桌面环境无托盘时，再运行一次相同的启动命令即可找回隐藏的窗口。GUI 运行时会用短暂的原生小窗提醒后台审批、回执及额度变化，只显示固定类别。退出 GUI 后不保留通知进程。Linux 的托盘测试还需要 dbus-run-session 和 Python 的 dbus-next。
 
 ~~~sh
