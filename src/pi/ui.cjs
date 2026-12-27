@@ -2,6 +2,7 @@
 const {randomUUID}=require('node:crypto');
 const {check}=require('../store.cjs');
 const approval=require('./approval.cjs');
+const conversation=require('./conversation.cjs');
 const {command,ask,text,checkedPrompt}=require('./commands.cjs');
 const {mentions,compatible,clarify}=require('./mentions.cjs');
 
@@ -34,7 +35,10 @@ async function execute(runtime,group,line,question,live,options={}){
     const j=c.job(id);
     check((j.group||'default')===group,'请切回原群');return j;
   };
-  const r={...runtime,ui:true,dialog:options.dialog,c:{...c,job:own,positions(name,route,scope){
+  const r={...runtime,ui:true,group,dialog:options.dialog,...options.intent,
+    localReply(value){options.present?.('local');return value},
+    timeline(value){options.present?.('timeline');return value},
+    c:{...c,job:own,positions(name,route,scope){
     if(scope?.value?.startsWith('#'))own(scope.value);
     return c.positions(name,route,scope);
   }},submit};
@@ -48,7 +52,14 @@ async function execute(runtime,group,line,question,live,options={}){
     if(q.turn)return runtime.submit({...q,uiApproval:scope()},prior);
     const p=prepare(q,prior);
     const kind=q.position==='triage'?'kimi':q.intake?'handoff':'single';
-    check(allow(kind)||await confirm((prior&&q.phase==='rework'?'按原话重做一次，使用原预算，旧版本将失效':kind==='kimi'?'发给 Kimi · 仅本次只读文本':'仅本次只读文本')+'\n'+p.description,p.details),'未授权，未派发');
+    // Referencing a previous turn always needs a new authorisation, even in
+    // automatic modes. The exact combined input is in the full preview.
+    check((!r.continuation&&allow(kind))||await confirm((prior&&q.phase==='rework'?'按原话重做一次，使用原预算，旧版本将失效':kind==='kimi'?'发给 Kimi · 仅本次只读文本':'仅本次只读文本')+'\n'+p.description,p.details),'未授权，未派发');
+    if(r.continuation){
+      const last=Math.max(0,...c.board().jobs.map(j=>j.number));
+      check(r.continuation.active()&&Date.now()<r.continuation.expires&&
+        (q.position!=='triage'||r.continuation.ticket===last),'确认已失效，请重新提交');
+    }
     return runtime.submit(p.q,prior);
   }
   check(line===text(line)&&line.isWellFormed()&&!/[\u200b-\u200f\u2060\ufeff]/u.test(line),'请移除隐藏字符');
@@ -128,6 +139,8 @@ async function execute(runtime,group,line,question,live,options={}){
     }
     return ask(r,mode[2],confirm,mode[1]);
   }
+  const local=conversation.localQuery(r,input);
+  if(local!==undefined)return local;
   if(/^恢复$/.test(input))check(await confirm('确认恢复项目派发，不重发原单'),'已取消');
   const kimi=/^[@＠]kimi[ \t:：]+([\s\S]+)$/i.exec(input);
   if(kimi&&r.config.triage&&!/[@＠]/.test(kimi[1]))return require('./commands.cjs').intake(r,kimi[1],confirm,{direct:true});
@@ -142,11 +155,15 @@ async function execute(runtime,group,line,question,live,options={}){
       return options.sessions.send(runtime,names[0],checkedPrompt(input),confirm,valid,scope());
     }
     if(names.length){
+      const max=conversation.workCap(input);
+      if(max!==undefined&&names.filter(n=>n.split('.')[0]==='work').length>max)
+        return r.localReply(conversation.progressText.work_capacity_reached);
       const prepared=names.map(position=>prepare({position,prompt:input,background:names.length>1,
         phase:position.startsWith('review')?'review':'execute'}));
       check(new Set(prepared.map(x=>x.sessionKey)).size===names.length,clarify);
       check(allow(names.length>1?'multiple':'single')||await confirm((names.length>1?'各自独立处理 · ':'')+'仅本次只读文本\n'+prepared.map(x=>x.description).join('\n'),prepared.map(x=>x.details).join('\n\n')),'未授权，未派发');
       const result=await Promise.allSettled(prepared.map(async p=>runtime.submit(p.q)));
+      if(result.every(x=>x.status==='fulfilled'))options.present?.('timeline');
       return result.map((x,i)=>x.status==='fulfilled'?
         names[i]+' · #'+x.value.number+' · '+x.value.state:names[i]+' · '+text(x.reason.message)).join('\n');
     }
@@ -160,7 +177,8 @@ function conversations(runtime){
   let closed=false;
   const sessions=new Map();
   function cancel(s){
-    s.epoch++;s.pending?.answer(false);s.pending=null;
+    s.epoch++;s.intentSerial=(s.intentSerial||0)+1;delete s.intent;
+    s.pending?.answer(false);s.pending=null;
   }
   function run(s,data,options){
     if(data.action==='answer'){
@@ -177,6 +195,9 @@ function conversations(runtime){
     if(s.pending&&!stop&&!/^\/summon (?:clients refresh|context revoke|slot (?:set|drop)|pause)/.test(data.line))throw Error('请先处理待决确认');
     if(s.pending)cancel(s);
     const epoch=s.epoch,live=()=>!closed&&s.epoch===epoch&&s.until>Date.now();
+    const intent=conversation.turnContext(s,runtime,data.line,!stop&&!options?.material&&!options?.interject&&!options?.authorize);
+    let display;
+    const context={...options,intent,present(kind){display=kind}};
     return new Promise(resolve=>{
       let reply=resolve;
       function question(message,details){
@@ -189,8 +210,16 @@ function conversations(runtime){
           reply({message,details,id,expires});
         });
       }
-      execute(runtime,s.group,stop?'/summon stop':data.line,question,live,stop?undefined:options)
-        .then(result=>reply({result}),e=>reply({error:text(e.message)}));
+      const host=s.sent?{...runtime,async submit(q,prior){
+        const result=await runtime.submit(q,prior);
+        if(live()&&Number.isSafeInteger(result?.number)){
+          s.sent.add(result.number);
+          if(s.sent.size>24)s.sent.delete(s.sent.values().next().value);
+        }
+        return result;
+      }}:runtime;
+      execute(host,s.group,stop?'/summon stop':data.line,question,live,stop?undefined:context)
+        .then(result=>reply({result,...(display?{display}:{})}),e=>reply({error:text(e.message)}));
     });
   }
   return {sessions,cancel,run,close(){

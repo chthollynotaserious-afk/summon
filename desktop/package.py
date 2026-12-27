@@ -28,7 +28,7 @@ CORE = (
     'paths room sandbox scope similar store strict-json summon temporary wish work'
 ).split()
 PI = (
-    'approval artifact cli cli-adapter client clients cloud commands config control '
+    'approval artifact cli cli-adapter client clients cloud commands config control conversation receipts chat-view '
     'demo desktop-clients desktop-inventory desktop-project desktop-drop desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
     'runtime ui usage'
 ).split() + ['autofresh']

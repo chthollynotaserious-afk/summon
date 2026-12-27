@@ -62,6 +62,48 @@ function log(value,mine=false,group=state?.group){
     if(!logs.get(group).isConnected)$('#chat').append(logs.get(group));$('#chat').scrollTop=1e9;
   }
 }
+// Waiting belongs to the request or to live ledger rows. It is not a
+// transcript entry and never survives a failed connection or room switch.
+const waiting=el('div','','thinking');
+waiting.setAttribute('role','status');waiting.hidden=true;
+const pendingRequests=new Set();
+let connected=false;
+function paintWaiting(){
+  const active=connected&&!question&&state?.feed?.filter(x=>x.thinking);
+  const local=connected&&!question&&[...pendingRequests].some(p=>p.group===state?.group);
+  waiting.hidden=!local&&!active?.length;
+  if(waiting.hidden){waiting.replaceChildren();return}
+  const names=[...new Set((active||[]).map(row=>{
+    const job=state.jobs.find(j=>j.number===row.number);
+    return job&&role(job.position||job.target);
+  }).filter(Boolean))];
+  const dots=el('span','','dots');dots.setAttribute('aria-hidden','true');
+  for(let i=0;i<3;i++)dots.append(el('i'));
+  waiting.replaceChildren(el('span',names.length?t('thinkingFor',names.join(' · ')):t('thinking')),dots);
+}
+function clearWaiting(){
+  pendingRequests.clear();waiting.replaceChildren();waiting.hidden=true;
+}
+function paintFeed(s){
+  const room=logs.get(s.group);
+  const keep=new Set();
+  for(const entry of s.feed||[]){
+    const job=s.jobs.find(j=>j.group===s.group&&j.number===entry.number);
+    if(!job||entry.thinking||entry.hiddenChat||!entry.body)continue;
+    keep.add(String(job.number));
+    let item=room.querySelector('[data-receipt="'+job.number+'"]');
+    if(!item){
+      item=el('div','','m receipt');item.dataset.receipt=job.number;
+      const content=el('div','','response');
+      content.append(el('small',role(job.position||job.target),'who'),el('div','','bub'));
+      item.append(avatar(job.target),content);room.append(item);
+    }
+    const bubble=item.querySelector('.bub');
+    logText.set(bubble,()=>entry.generated?display.local(entry.body,english()):entry.body);
+    paintLog(bubble);
+  }
+  for(const item of room.querySelectorAll('[data-receipt]'))if(!keep.has(item.dataset.receipt))item.remove();
+}
 function clear(){
   question=null;$('#confirm').style.display='none';
   $('#confirm pre').textContent='';body.textContent='';
@@ -91,15 +133,29 @@ function resultKind(line,op){
 }
 async function request(data,op='',kind=op?'controller':'raw'){
   const group=state.group,originalName=state.groups.find(g=>g.id===group).name;
+  const pending={group};
+  const stop=/^(STOP|急停|\/summon\s+stop)$/i.test((data.line||'').trim());
+  if(stop)clearWaiting();
+  if(!stop&&(!op||op==='once')&&data.yes!==false){
+    pendingRequests.add(pending);paintWaiting();
+  }
   try{
     const result=await api({...data,group});
     if(result.id&&state.group===group){
       sequence++;
-      question={...result,groupName:originalName,isDefault:group==='default',op};
+      question={...result,groupName:originalName,isDefault:group==='default',op,kind};
       detail.open=false;renderQuestion();
-    }else if(result.result)log(()=>kind==='raw'?result.result:display.result(result.result,english(),op,kind==='lead'),false,group);
-  }catch(e){log(()=>formatError(e),false,group)}
-  await refresh();
+    }else if(result.display==='local')log(()=>display.local(result.result,english()),false,group);
+    else if(result.result&&result.display!=='timeline')log(()=>kind==='raw'?result.result:
+      display.result(result.result,english(),op,kind==='lead'),false,group);
+  }catch(e){
+    if(e.disconnected){connected=false;clearWaiting()}
+    log(()=>formatError(e),false,group);
+  }finally{
+    pendingRequests.delete(pending);
+    if(question||stop)clearWaiting();
+  }
+  await refresh();paintWaiting();
 }
 function send(line){
   if(!line.trim()||!state)return;
@@ -111,12 +167,12 @@ function send(line){
 const cmd=s=>send('/summon '+s);
 function answer(yes){
   if(!question)return;
-  const {id,op}=question;clear();return request({action:'answer',yes,id},op);
+  const {id,op,kind}=question;clear();return request({action:'answer',yes,id},op,kind);
 }
 async function switchTo(data){
   try{
     if(question)log(()=>t('groupChanged'));
-    clear();await api(data);await refresh();
+    clear();clearWaiting();await api(data);await refresh();
   }catch(e){log(()=>formatError(e))}
 }
 const label=j=>'#'+j.number+' · '+role(j.position||j.target)+' / '+j.route+' · v'+j.version;
@@ -201,11 +257,16 @@ function render(){
   }
   quota.append(pools);
   if(!logs.has(s.group))logs.set(s.group,el('div'));
-  $('#chat').replaceChildren(logs.get(s.group));
+  const chat=$('#chat'),nearEnd=chat.scrollHeight-chat.scrollTop-chat.clientHeight<75;
+  const count=logs.get(s.group).childElementCount;
+  paintFeed(s);
+  chat.replaceChildren(logs.get(s.group),waiting);paintWaiting();
   const history=el('div','','history');
   history.append(el('small',t(here.length?'history':'tip'),'muted'));
-  for(const j of here.slice().reverse())history.append(button(label(j)+' · '+outcome(j),()=>cmd('show '+j.number)));
-  $('#chat').prepend(history);
+  for(const j of here.slice().reverse())if(j.position!=='triage')
+    history.append(button(label(j)+' · '+outcome(j),()=>cmd('show '+j.number)));
+  chat.prepend(history);
+  if(nearEnd||logs.get(s.group).childElementCount>count)chat.scrollTop=chat.scrollHeight;
 }
 let settingsGeneration;
 function settings(focus){
@@ -279,9 +340,13 @@ async function refresh(){
     if(question&&(next.pending!==question.id||Date.now()>=question.expires||next.generation!==state.generation||state.group!==next.group)){
       clear();log(()=>t('expired'));api({action:'cancel'}).catch(()=>{});
     }
+    connected=true;
     const key=JSON.stringify(next);
     if(key!==signature){state=next;signature=key;render()}
-  }catch(e){clear();$('header small').textContent=formatError(e);signature=null}
+  }catch(e){
+    if(seq!==sequence)return;
+    connected=false;clearWaiting();clear();$('header small').textContent=formatError(e);signature=null;
+  }
 }
 $('#open').onclick=()=>state&&settings();
 $('#pauseBtn').onclick=()=>cmd(state.paused?'resume':'pause');
@@ -300,6 +365,7 @@ $('#gf').onsubmit=e=>{
 };
 $('#gcancel').onclick=()=>$('#grp').close();
 window.addEventListener('pagehide',()=>{
+  connected=false;clearWaiting();
   if(token)fetch('/api',{method:'POST',keepalive:true,headers:{Authorization:token,'Content-Type':'application/json'},body:'{"action":"cancel"}'}).catch(()=>{});
 });
 async function init(){

@@ -81,3 +81,130 @@ test('a text stop containing a tool envelope fails closed and does not become a 
   }
 });
 
+
+test('a short continuation cannot cross a room, role change, explicit progress, expiry or rejection',async t=>{
+  for(const change of ['switch','rebind','expired','progress','decline','concurrent','stop','access','hi']){
+    const r=setup('intent-'+change),w=desktop(r);t.after(w.win.close);
+    await w.send('请把 2 + 3 算出来。');
+    switch(change){
+      case 'switch':await w.act('create',{name:'新群'});await w.act('switch',{group:'default'});break;
+      case 'rebind':r.c.positions('lead','B');break;
+      case 'progress':await w.send('进度如何？');break;
+      case 'decline':await w.send('是的',()=>false);break;
+      case 'concurrent':await send(r,'@lead check 1 + 1');break;
+      case 'stop':await w.send('STOP');break;
+      case 'access':await w.act('access',{id:'full'});break;
+      case 'hi':await w.send('hi');break;
+      case 'expired':{
+        const later=Date.now()+125000;
+        const clock=t.mock.method(Date,'now',()=>later);
+        try{await w.send('可以，开始吧')}finally{clock.mock.restore()}
+      }
+    }
+    const a=await w.send('可以，开始吧');
+    assert.equal(a.approvals.length,0,change);
+    assert.equal(r.sent.length,change==='concurrent'?2:1,change);
+    assert.equal(r.reads.length,0);
+  }
+});
+
+test('a short yes cannot authorise a transfer, change project settings or grant a new role',async t=>{
+  for(const action of ['dispatch','grant','pause','lead']){
+    const second=action==='grant'?{action,member:'codex',scope:'next'}:{action};
+    const r=setup('no-auto-'+action,{answers:[replies[0],second]}),w=desktop(r);t.after(w.win.close);
+    await w.act('access',{id:'full'});
+    await w.send('请检查 8+9，不过要先问我。');
+    const result=await w.send('是的');
+    assert.equal(result.approvals.length,1);
+    assert.deepEqual(roles(r),['triage','triage']);
+    assert.ok(!r.c.preferences().paused&&!r.c.positions().some(x=>x.grant));
+  }
+});
+test('a read requires an explicit choice even under full access, in demo no live counter is opened',async t=>{
+  for(const mode of ['decline','missing','demo','ok']){
+    const r=setup('memory-'+mode,{answers:[{action:'dispatch'}]});
+    if(mode==='missing')delete r.readMemory;
+    if(mode==='demo')r.config.demo=true;
+    const w=desktop(r);t.after(w.win.close);
+    if(mode!=='demo')await w.act('access',{id:'full'});
+    const e=await w.send('How much RAM is my computer using? Check memory usage.',q=>mode!=='decline'||!q.message.includes('仅读取'));
+    assert.deepEqual(roles(r),['triage']);
+    assert.equal(r.reads.length,mode==='ok'?1:0);
+    assert.equal(e.approvals.filter(q=>q.message.includes('仅读取本机')).length,['decline','ok'].includes(mode)?1:0);
+    if(mode!=='ok')assert.doesNotMatch(publicText(e),/62\.5/);
+  }
+});
+test('unknown if a counter is invalid, denied, missing, timed out or merely a text assertion',async()=>{
+  for(const [i,read] of [()=>null,()=>({total:8,free:9}),()=>({total:0,free:0}),()=>({total:8,free:0}),
+    ()=>({total:8.5,free:1}),()=>raw,()=>['bin','src'],()=>'',()=>{throw Error('EACCES private-path')},
+    ()=>new Promise(()=>{})].entries()){
+    const r=setup('probe-'+i,{desk:false,read});
+    const value=await send(r,'查看本机内存占比');
+    assert.match(value,/结果未知/);assert.doesNotMatch(value,/EACCES|private-path|bin|DSML|%/);
+    assert.deepEqual(r.sent,[]);assert.equal(r.reads.length,1);
+  }
+  for(const [i,work] of ['bin\nsrc\nindex.cjs','65%',{state:'unknown',reason:'inspect_original'},
+    {state:'failed',reason:'go_timeout'},''].entries()){
+    const r=setup('no-capability-'+i,{work});
+    await send(r,'@work 扫描这台电脑，看看内存占比');
+    assert.equal(r.reads.length,0);
+    const j=r.c.job(1);assert.notEqual(j.state,'returned');
+    assert.equal(j.output,undefined);assert.ok(!j.accepted);
+    if(j.state==='unknown')r.c.receive(j.id,{state:'cancelled'});
+  }
+});
+test('ordinary replies remain verbatim and a late tool envelope cannot replace them',async()=>{
+  const work='To inspect your own project, run the tests. The words "DSML", ls, bash and <tool> are just text.';
+  const r=setup('real-text',{work});
+  await send(r,'@work Explain these nouns');
+  assert.equal(r.c.job(1).output,work);
+  assert.equal(r.c.receive(r.c.job(1).id,{state:'returned',output:raw}).output,work);
+  assert.equal(r.c.job(1).state,'returned');
+  assert.deepEqual(roles(r),['work']);
+});
+
+test('atomic Work ceiling survives restart and unknown delivery, never spawns workers',async()=>{
+  const {controller}=require('../src/pi/control.cjs');
+  const r=setup('seats'),{c}=r;
+  c.positions('work.b','B');c.positions('work.c','C');
+  const first=c.reserve({position:'work',prompt:'只校对摘要，Work席位上限2',background:true});
+  assert.ok(c.claim(first.id)&&c.permit(first.id));
+  assert.equal(c.board().jobs.length,1);
+  const b=controller(r.config);
+  const second=b.reserve({position:'work.b',prompt:'另一条',background:true});
+  assert.ok(b.claim(second.id)&&b.permit(second.id));
+  const third={position:'work.c',prompt:'check another figure',background:true};
+  assert.throws(()=>c.reserve(third),/work_capacity_reached/);
+  assert.equal(c.board().jobs.length,2);
+  c.receive(first.id,{state:'unknown',reason:'check_original'});
+  assert.throws(()=>b.reserve(third),/work_capacity_reached/);
+  const status=await send(r,'现在work开工了吗');
+  assert.match(status,/还不确定/);assert.match(status,/已发出/);
+  assert.deepEqual(r.sent,[]);
+  b.receive(second.id,{state:'returned',output:'ok'});
+  const j=c.reserve(third);
+  assert.ok(c.claim(j.id)&&c.permit(j.id));
+  assert.equal(c.board().jobs.length,3);
+  c.receive(first.id,{state:'cancelled'});c.receive(j.id,{state:'cancelled'});
+});
+test('mixed and unsupported Work limits never turn into unbounded dispatch',async()=>{
+  const {workCap}=require('../src/pi/conversation.cjs');
+  for(const input of ['Work 席位上限 2','Work并发上限：２','最多两个 Work 席位','最多同时开2个work',
+    'up to 2 Work seats','Work slots ≤ 2','limit Work concurrency to two','Work at most 2 seats'])assert.equal(workCap(input),2,input);
+  for(const input of ['Work上限0','Work 并发上限 -2','work最多2.5','work席位上限二十','work最多2 或 3','Work上限2 但 Work上限3']){
+    assert.throws(()=>workCap(input),/上限/,input);
+  }
+  const r=setup('impossible');r.c.positions('work.b','B');
+  await assert.rejects(send(r,'@Work 和 @work.b 各自检查，Work 最多 1 席'),/澄清|上限/);
+  const res=await send(r,'@work @work.b 各自检查 Work limit 1');
+  assert.match(res,/上限/);assert.deepEqual(r.sent,[]);
+});
+test('ordinary questions and commands are not mistaken for progress, a greeting, or machine access',()=>{
+  const {wantsMemory,progressQuery,greeting}=require('../src/pi/conversation.cjs');
+  for(const input of ['Please implement the Work status page','hi @lead check this','how do I check my memory usage?',
+    '帮我写个看内存占比的脚本','请解释进度条','@work 请核对“进度如何”','\x60status\x60','Work 结束了吗，没做就继续',
+    'STOP','@Lead 各自检查','review the progress report','别查电脑的内存占比','hello, please start']){
+    assert.equal(progressQuery(input),undefined,input);
+    assert.equal(greeting(input),false,input);assert.equal(wantsMemory(input),false,input);
+  }
+});

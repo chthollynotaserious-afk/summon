@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
+const {friendly,chatReply,assistant}=require('./chat-view.cjs');
 const {active,routeKey}=require('./control.cjs');
 const {belowWeeklyFloor,ttl}=require('./quota.cjs');
 const {text,labels,balanceLabel,onceConfigured}=require('./commands.cjs');
@@ -36,31 +37,6 @@ const id=x=>String(x);
 const clip=(s,n)=>s.length<=n?s:s.slice(0,n-1).replace(/[\uD800-\uDBFF]$/,'').toWellFormed()+'…';
 const role=x=>x==='triage'?'Kimi':x[0].toUpperCase()+x.slice(1);
 const time=t=>Number.isSafeInteger(t)?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
-function friendly(reason=''){
-  const low=/weekly quota below stop line: ([\w-]+)/.exec(reason);
-  if(low)return low[1].toUpperCase()+' 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。';
-  const messages=new Map([
-    ['original revision unavailable','这条记录不支持原单重做。需要修改时，请另发一条新消息。'],
-    ['use the exact original request','重做需要完整原文，请重新输入原来的请求。'],
-    ['go_continued','第一次没有返回正文。客户端随后自动续答，未采纳后续结果。请查看详情，避免重复发送。'],
-    ['go_not_sent','本机 OpenCode 未能发出消息，请检查登录和订阅。'],
-    ['foreground pending','上一条任务还没结束。请稍等，或点击「插话」点名其他成员。'],
-    ['run approved product tests before review','请先验证结果，再进行验收。'],
-    ['configure a reviewed verification suite first','这个项目还没有配置验证工具。'],
-    ['请先处理当前请求','上一条消息仍在处理，请稍后再发。'],
-    ['paused','当前已暂停，请先点击右上角的恢复。'],
-    ['unknown target or command','没有找到这个成员或命令，请点击「点名」选择。']
-  ]);
-  return messages.get(reason)||reason;
-}
-function chatReply(info){
-  const wish=require('../wish.cjs');
-  const f=info.lead&&wish.finding(info);
-  if(f&&f.data.s==='OK'&&f.data.decision==='supported'&&f.data.choice==='use'&&
-    !f.prohibited&&!f.deliver&&!f.gap&&!f.handover&&typeof f.data.result==='string'&&f.data.result.trim())
-    return f.data.result+'\n仅供参考，依据和限制见详情。';
-  return wish.render(info);
-}
 function bubble(value){
   if(value.includes('\x60'))return value;
   return value.replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/\\\(([\d\s.+*/=()\-×÷]+(?:\\(?:times|div)[\d\s.+*/=()\-×÷]+)*)\\\)/g,
@@ -156,15 +132,14 @@ function projection(r,s,group,dark,inputs=new Map(),sessions){
     // Never relabel an old receipt with the name of a replacement profile.
     const original=r.config.routes.find(t=>t.id===j.route&&routeKey(t)===info.routeHash);
     const subtitle=[j.position==='triage'?null:original?description(original).title:j.route,info.model,info.effort].filter(Boolean).join('  ·  ');
-    const pending=j.state==='unknown'?'结果待核实，请核对原单，勿重复派发。':
-      j.stopRequested?'已请求中断，等待原单状态更新。':friendly(j.reason);
+    const {hiddenChat,thinking,generated,body}=assistant(j,info,i<24);
     return {key:id(j.number),provider:j.target||'',title:j.position?role(j.position):j.target,subtitle,
+      hiddenChat,thinking,generated,
       origin:inputs.get(j.number)||'',
-      quotable:j.state==='returned'&&!!info.output&&!info.privateContext&&!info.sessionControl,
+      quotable:!hiddenChat&&!generated&&j.state==='returned'&&!!info.output&&!info.privateContext&&!info.sessionControl,
       pending:!j.closed&&!j.accepted&&(active(j)||j.state==='returned'),
-      tag:displayTag(j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
-      body:clip(bubble(text(info.output&&j.position==='triage'?require('./commands.cjs').deskSummary(info.output):
-        info.output?chatReply(info):pending||'')),260)};
+      tag:displayTag(info.reason==='tool_request_unexecuted'?info:j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
+      body:clip(bubble(body),260)};
   });
   const {quotas,deadlines}=balances(r,s,profiles);
   // The header covers the whole project. Other groups supply only the
@@ -207,7 +182,16 @@ function attach(runtime,write,shutdown,updates,launchProject){
   }});
   const key='pi:desktop:'+hash(JSON.stringify([config.project,!!config.demo]));
   const settings=tx(get=>get(key))||{};
-  let thread=[];
+  let thread=[],localId=0;
+  // In-memory, view-only responses. They do not allocate a ticket, retain
+  // private material across rooms, or participate in confirmation/quotation.
+  const replies=[];
+  function answerHere(turn,result){
+    const at=c.board().jobs.filter(j=>j.group===s.group).reduce((n,j)=>Math.max(n,j.number),0);
+    replies.unshift({at,key:'local-'+(++localId),local:true,title:'Summon',stamp:time(Date.now()),
+      origin:turn.tickets.length?'':clip(text(turn.line.trim()),160),body:clip(text(result),260)});
+    if(replies.length>16)replies.pop();
+  }
   let dark=settings.dark===true;
   const modes=['ask','smart','full','kimi'];
   let access=config.demo?'ask':modes.includes(settings.access)?settings.access:'ask';
@@ -260,6 +244,10 @@ function attach(runtime,write,shutdown,updates,launchProject){
     for(const member of view.members){
       const suffix=sessions.detail(member.key);
       if(suffix)member.body+='  ·  '+suffix;
+    }
+    for(const entry of replies){
+      const i=view.jobs.findIndex(row=>!row.local&&Number(row.key)<=entry.at);
+      view.jobs.splice(i<0?view.jobs.length:i,0,entry);
     }
     view.access=access;
     view.canVerify=!!config.suite;
@@ -345,13 +333,13 @@ function attach(runtime,write,shutdown,updates,launchProject){
       if(action==='switch'||action==='create'){
         const next=action==='create'?c.createGroup(data.name).id:group;
         check(c.board().groups.some(x=>x.id===next),'未知群组');
-        cancel();memory.reset();sessions.reset();catalog.close();if(next!==s.group)inputs.clear();s.group=next;save();
+        cancel();memory.reset();sessions.reset();catalog.close();if(next!==s.group){inputs.clear();replies.length=0}s.group=next;save();
         return refresh(true);
       }
       check(stop||group===s.group,'当前群已变化，请重新选择');
       if(action==='access'){
         check(!config.demo&&!operation&&!s.pending&&modes.includes(data.id),'请先完成当前操作');
-        thread=[];access=data.id;save();return refresh(true);
+        thread=[];chat.cancel(s);access=data.id;save();return refresh(true);
       }
       if(action==='clear'){memory.release();files.clear();return}
       if(['drop','choose','use'].includes(action)){
@@ -399,20 +387,25 @@ function attach(runtime,write,shutdown,updates,launchProject){
         else if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
         else if(reply.error)note('未执行',friendly(reply.error));
         else if(stop)note('已暂停新派发 · 已请求中断','远端和未决任务仍须核对原单。');
+        else if(reply.display==='local')answerHere(turn,reply.result);
+        else if(reply.display==='timeline')return refresh();
         else if(/^\/summon (show|check|clients|usage|status|verify|review|context|quota)\b/.test(turn.line))
           note(({quota:'订阅额度',clients:'本机工具检查',usage:'用量明细',status:'运行状态',verify:'验证结果',review:'验收结果',context:'参考资料',show:'任务详情',check:'任务进度'})[turn.line.split(' ')[1]],reply.result,true);
         else if(/^\/summon slot /.test(turn.line))note('岗位已更新','仅更改岗位，未派发任务。');
         else if(/^\/summon close /.test(turn.line))note('已结束并释放岗位','未标记为验收通过。');
         else if(/^\/summon (pause|resume)\b/.test(turn.line))note('控制状态已更新','不会重新发送原任务。');
         else if(reply.result?.startsWith?.('未转交 · '))note('未转交',reply.result);
-        else if(turn.tickets.length===1&&c.board().jobs.some(j=>'#'+j.number===turn.tickets[0]&&j.position==='triage'))note('Kimi',reply.result);
+        else if(turn.tickets.length===1&&c.board().jobs.some(j=>'#'+j.number===turn.tickets[0]&&j.position==='triage'))note('任务详情',reply.result,true);
         else {
           // A per-recipient refusal after approval is a settled result.
           // Keep every recipient, including any already registered tickets.
           const summary=reply.result?.replace?.(/^([\w.-]+ · )(weekly quota below stop line: [\w-]+)$/gm,
             (_,name,reason)=>name+friendly(reason))||reply.result;
-          if(turn.tickets.length)note('工单已登记 '+turn.tickets.join('、'),'请查看各收件人的实际状态。\n'+summary);
-          else note('处理结果',summary||'请查看任务列表。');
+          if(turn.tickets.length){
+            const failed=typeof summary==='string'&&summary.split('\n').filter(x=>/^[\w.-]+ · (?!#)/.test(x));
+            if(failed?.length)note('未执行',failed.join('\n'));
+            else if(/^\/summon\s+once\b/.test(turn.line))note('任务详情',summary,true);
+          }else note('处理结果',summary||'请查看任务列表。');
         }
       }
       refresh();
@@ -423,7 +416,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     }
   }
   return {receive,refresh,close(){
-    closed=true;channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();replies.length=0;watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance,bubble,chatReply};

@@ -3,6 +3,7 @@
 // never parsed as commands, HTML or additional message templates.
 (()=>{
   const labels={
+    thinking:['正在思考','Thinking'],thinkingFor:['{0} 正在思考','Waiting for {0}'],
     changeRole:['换人（只能换空着的）','Change an idle role'],addMember:['加人','Add member'],
     you:['你','You'],name:['名字','Name'],avatar:['头像','Avatar'],useDefault:['用默认','Use default'],ok:['好','OK'],
     demos:['演示','Examples'],directDemo:['直接回答','Direct answer'],denyDemo:['不让听','Decline access'],

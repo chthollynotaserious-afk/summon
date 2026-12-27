@@ -181,7 +181,13 @@ function runtime(config){
     return Promise.allSettled(pending.slice(0,4).map(j=>inspect(j.id)));
   }
   const local=require('./local-context.cjs').contextReader(project,demo?undefined:process.env.SUMMON_PI_CONTEXT);
-  return {c,config,submit,inspect,manual,recover,local,clients};
+  // Optional, explicit one-shot local read. No shell, model, disk scan or
+  // periodic sampling. This capability is never available to a worker.
+  const readMemory=demo||!['win32','linux'].includes(process.platform)?undefined:()=>{
+    const os=require('node:os');
+    return {total:os.totalmem(),free:os.freemem()};
+  };
+  return {c,config,submit,inspect,manual,recover,local,clients,readMemory};
 }
 module.exports={runtime,worker,openLocal};
 if(require.main===module&&process.argv[2]==='worker'){
