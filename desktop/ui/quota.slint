@@ -1,0 +1,90 @@
+import { LineEdit } from "std-widgets.slint";
+import { Action, Ink, Label, Small } from "kit.slint";
+
+// The host resolves windows, freshness and billing boundaries. Fraction is
+// only a drawing coordinate, never an authority to dispatch or reset a pool.
+export struct Meter {
+    title: string,
+    tag: string,
+    detail: string,
+    known: bool,
+    fraction: float,
+    weekly: bool,
+    fresh: bool,
+    held: bool,
+}
+
+export component QuotaRow inherits VerticalLayout {
+    in property <Meter> info;
+    in property <float> floor-percent;
+    padding-left: 8px;
+    padding-right: 8px;
+    padding-top: 3px;
+    padding-bottom: 4px;
+    spacing: 3px;
+    HorizontalLayout {
+        height: 20px;
+        spacing: 6px;
+        Label { text: root.info.title; horizontal-stretch: 1; font-size: 13px; font-weight: 580; }
+        Small {
+            text: root.info.tag;
+            font-size: 13px;
+            color: root.info.held ? Ink.alert : root.info.fresh ? Ink.text : Ink.mute;
+        }
+    }
+    if root.info.known: Rectangle {
+        height: 12px;
+        Rectangle {
+            height: 6px;
+            y: 3px;
+            background: Ink.rule;
+            border-radius: 3px;
+            Rectangle {
+                x: 0px;
+                width: root.info.fraction * parent.width;
+                border-radius: 3px;
+                background: root.info.held ? Ink.alert : Ink.text;
+                opacity: root.info.fresh ? 1 : 0.4;
+            }
+        }
+        if root.info.weekly: Rectangle {
+            x: clamp(parent.width * root.floor-percent / 100 - 2px, 0px, parent.width - 4px);
+            width: 4px;
+            background: Ink.panel;
+            Rectangle { x: 1px; width: 2px; background: Ink.alert; border-radius: 1px; }
+        }
+    }
+    Text {
+        text: root.info.detail;
+        wrap: word-wrap;
+        color: Ink.mute;
+        font-size: 12px;
+    }
+}
+
+export component FloorDialog inherits VerticalLayout {
+    in property <string> current;
+    callback apply(string);
+    callback cancel();
+    spacing: 12px;
+    Text { text: "每个订阅池按各自的周余量停派。低于这条线时，该池暂停新任务，不影响其他池。"; color: Ink.text; wrap: word-wrap; }
+    HorizontalLayout {
+        height: 39px;
+        spacing: 10px;
+        Label { text: "周剩余低于"; }
+        value := LineEdit { text: root.current; horizontal-stretch: 1; }
+        Label { text: "%  停派"; }
+    }
+    Small { text: "可填 0 至 100，现为 " + root.current + "%。确认后生效。"; }
+    Rectangle { vertical-stretch: 1; }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Action { label: "取消"; line: true; clicked => { root.cancel(); } }
+        Action {
+            label: "核对修改"; primary: true;
+            active: value.text != root.current && value.text.is-float() && value.text.to-float() >= 0 && value.text.to-float() <= 100;
+            clicked => { root.apply(value.text); }
+        }
+    }
+}

@@ -34,6 +34,9 @@ function current(get,project,now=Date.now(),target='agy'){
   return {...r,fresh:latest&&!held&&r.windows.length>0&&timely(r.at,r.windows,now,target),
     ...(held?{held:true}:{}),exhausted:empty||held};
 }
+// Compare fractions directly. For example, .29 * 100 is slightly below
+// 29 in binary floating point. Do not round a lower balance up to the line.
+const belowWeeklyFloor=(remaining,line)=>remaining<line/100;
 // A later five-hour-only observation must not clear a weekly stop.
 // Preserve the last comparable fraction independently of display freshness.
 const weeklyKey=(project,target)=>key(project,target)+':last-week';
@@ -180,7 +183,7 @@ async function updateCodex(project,exec=codexLimits,now=Date.now()){
   check(windows.length||signals.some(([,empty])=>empty),'no windows');
   return save('codex',project,'codex account/rateLimits/read',windows,now,signals);
 }
-module.exports={save,ttl,bucket,weeklyRemaining,snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
+module.exports={save,ttl,bucket,belowWeeklyFloor,weeklyRemaining,snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
 
 // One anonymous subscription constraint per canonical pool in this ledger.
 // Persist observations separately from a tentative reservation: a rejected

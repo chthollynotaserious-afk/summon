@@ -7,6 +7,7 @@ const {parseStrictJson:parse}=require('../strict-json.cjs');
 const {check,hash}=require('../store.cjs');
 const usage=require('./usage.cjs'),memory=require('./memory.cjs');
 const wish=require('../wish.cjs');
+const {belowWeeklyFloor}=require('./quota.cjs');
 const {checkLimits,targets,valid,routeKey}=require('./control.cjs');
 const json=x=>JSON.stringify(x,null,2);
 const text=s=>String(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,'�');
@@ -85,7 +86,7 @@ function widget({config,c},width=80,s=c.status()){
     }
   }
   for(const [name,data] of [['AGY',s.agyQuota],['Codex',s.codexQuota],['Claude',s.claudeQuota],['Go',s.goQuota]])if(data)for(const w of data.windows){
-    const balance=data.fresh?(100*w.remaining).toFixed(1)+'%':'UNKNOWN';
+    const balance=data.fresh?balanceLabel(w,s.weeklyFloor??10):'UNKNOWN';
     parts.push(name+' '+w.id.replace(/^gemini-/,'')+' '+balance+(w.resetAt?' ↻'+new Date(w.resetAt).toISOString().slice(5,16)+'Z':''));
   }
   if(s.codexQuota?.held)parts.push('Codex 限制待核 · 未恢复');
@@ -99,15 +100,21 @@ function inbox(r){
   return ['在途 '+s.pending.length+' · 待阅 '+s.unread.length+' · /summon show 编号',
     ...items.map(j=>'#'+j.number+' '+j.target+' '+(labels[j.state]||j.state)+' · '+j.step)].join('\n');
 }
+function balanceLabel(w,line){
+  const pct=(100*w.remaining).toFixed(1);
+  // Keep the display consistent if rounding would hide a stop.
+  return w.id.endsWith('weekly')&&belowWeeklyFloor(w.remaining,line)&&Number(pct)>=line?'<'+line+'%':pct+'%';
+}
 function quotaReport(c){
   const s=c.status(),line=s.weeklyFloor??10,rows=['周余量低于 '+line+'% 时仅暂停对应订阅池'];
   for(const [name,v] of [['Codex',s.codexQuota],['AGY',s.agyQuota],['Claude',s.claudeQuota],['Go（Kimi / DS）',s.goQuota]]){
     if(!v)continue;
-    const held=v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&w.remaining*100<line);
+    const held=v.retainedWeeklyStop||v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&belowWeeklyFloor(w.remaining,line));
     rows.push('',name+(held?' · 停派':'')+' · '+(v.fresh?'采于 ':'上次 ')+new Date(v.at).toLocaleString('zh-CN'));
+    if(v.retainedWeeklyStop)rows.push('周余量未知 · 上次低于停派线 · 重置未知');
     for(const w of v.windows){
       const label=w.id==='opus-weekly'?'Opus 周':w.id.endsWith('weekly')?'周':w.id==='monthly'?'月':w.id.endsWith('5h')?'5 小时':w.id;
-      rows.push(label+'余量 '+(100*w.remaining).toFixed(1)+'%'+(w.resetAt?' · 重置 '+new Date(w.resetAt).toLocaleString('zh-CN'):''));
+      rows.push(label+'余量 '+balanceLabel(w,line)+(w.resetAt?' · 重置 '+new Date(w.resetAt).toLocaleString('zh-CN'):''));
     }
   }
   return rows.join('\n');
@@ -255,25 +262,60 @@ async function revokeWork(c,name,confirm){
   return json(c.positions(name,'-',{confirmed:true,revoke:pin.grant.id}));
 }
 // A Lead may select only an extra Work seat shown in this one-shot preview.
+// Only the ticket controller grants dispatch. This shared shape check
+// also keeps impossible handoffs out of the desktop command suggestions.
+function onceConfigured(config,{triage,work,lead}){
+  return !!config.triage&&triage?.target==='kimi'&&work?.target==='ds'&&lead?.target==='agy'&&
+    config.routes.some(x=>x.id===lead.route&&x.localLead&&x.target==='agy'&&x.location==='local');
+}
 async function once(r,line,confirm){
   const {c}=r;
   checkedPrompt(line);
-  const pins=Object.fromEntries(c.positions().map(x=>[x.name,x]));
+  const tickets=[],hold=reason=>json({tickets,verdict:'HOLD',hold:reason});
+  // Freeze membership before showing the preview. Releasing a busy seat
+  // during the turn must not put it on the list of authorized recipients.
+  const snapshot=c.onceScope(),{generation,pins,foreground}=snapshot;
   const {triage,lead,work}=pins;
-  check(r.config.triage&&triage?.state==='idle'&&lead?.state==='idle'&&work?.state==='idle'&&
-    work.target==='ds'&&r.config.routes.some(x=>x.id===lead.route&&x.localLead&&x.target==='agy'&&x.location==='local'),
-    'configure idle triage, local AGY lead and DS work');
-  check(!c.preferences().paused,'paused');
-  const extra=Object.values(pins).filter(p=>p.grant&&p.state==='idle');
-  const preview=[triage,lead,work,...extra].map(x=>[x.name,x.route,x.model,x.effort,x.grant?.scope].join(' ')).join('\n');
-  check(confirm&&await confirm(text('仅本次只读文本 · 最多调用 Kimi 一次、Lead 两次、Work 一次。允许转交原文、计划和结果，结束释放岗位，不代替产物验收。\n'+preview+'\n'+line))===true,
-    'local user confirmation required');
-  const tickets=[];
+  check(onceConfigured(r.config,pins),'configure triage, local AGY lead and DS work');
+  check(!snapshot.paused,'paused');
+  const busy=[lead,work].filter(p=>p.state==='busy');
+  const reason=p=>p.name+(p.number?' 忙 #'+p.number:' 暂不可用');
+  if(foreground&&!busy.some(p=>p.number===foreground))
+    return hold('请先处理前台原单 #'+foreground);
+  const background=!!foreground;
+  if(snapshot.active>=2)return hold('已有两项在途，请先核对原单。');
+  const ready=(p,s=snapshot)=>p.state==='idle'&&s.pins[p.name]?.state==='idle'&&
+    s.pins[p.name].route===p.route&&s.routes.find(x=>x.id===p.route&&x.state==='idle');
+  const available=(p,s=snapshot)=>{
+    const route=ready(p,s),desk=ready(triage,s);
+    // A known shared call budget must cover both Kimi and the handoff.
+    return route&&desk&&(route.pool!==desk.pool||!desk.quota.fresh||desk.quota.available>=2);
+  };
+  if(!ready(triage))return hold(reason(triage));
+  const candidates=[lead,work].filter(p=>available(p));
+  const omitted=[lead,work].filter(p=>!candidates.includes(p));
+  if(!candidates.length)return hold(omitted.map(reason).join(' · '));
+  const extra=omitted.length?[]:Object.values(pins).filter(p=>p.grant&&available(p));
+  const preview=[triage,...candidates,...extra].map(x=>[x.name,x.route,x.model,x.effort,x.grant?.scope].join(' '));
+  if(omitted.length)preview.push('本次不授权 '+omitted.map(reason).join(' · ')+'，需要时暂停本单，不改派。');
+  if(background)preview.push('保留前台原单 #'+foreground+'，本次独立后台处理。');
+  const cap=omitted.length?(candidates.includes(lead)?'Lead 一次':'Work 一次'):'Lead 两次、Work 一次';
+  const expires=Date.now()+60000;
+  check(confirm&&await confirm(text('仅本次只读文本 · 最多调用 Kimi 一次、'+cap+'。允许转交本次原文、计划和结果，仅释放本单岗位，产物另行验收。\n'+preview.join('\n')+'\n'+line))===true&&Date.now()<expires,
+    'local user confirmation required or expired');
+  const current=c.onceScope();
+  check(current.lastNumber===snapshot.lastNumber,'stale once confirmation');
+  check(current.generation===generation,'once binding changed');
+  if(![...candidates,...extra].every(p=>available(p,current)))return hold('预览中的路线已不可用，请核对原单和额度。');
   async function turn(position,prompt,options){
-    const t=await r.submit({position,expectRoute:pins[position].route,expectGrant:pins[position].grant?.id,turn:true,prompt:checkedPrompt(prompt),...options});
+    const pin=pins[position],number=snapshot.lastNumber+tickets.length+1;
+    const t=await r.submit({position,expectRoute:pin.route,expectGrant:pin.grant?.id,turn:true,
+      expectGeneration:generation,expectNumber:number,background,prompt:checkedPrompt(prompt),...options});
     tickets.push(t.number);
     const j=await waitReceipt(c,t,position==='triage'?300:2650);
-    check(j.state==='returned'&&!j.stopRequested,'inspect original ticket '+t.number+' '+j.state);
+    check(j.state==='returned'&&!j.stopRequested&&j.dispatched&&j.id===t.id&&j.number===number&&t.number===number&&
+      j.position===position&&j.route===pin.route&&j.grantId===pin.grant?.id&&j.material===hash(prompt),
+      'inspect original ticket '+number+' '+j.state);
     return j;
   }
   const tri=await turn('triage',triagePrompt(line),{phase:'plan'});
@@ -283,10 +325,12 @@ async function once(r,line,confirm){
   if(!['lead','chat','dispatch'].includes(action))return json({tickets,action,stopped:true});
   const intake=tri.id;
   if(action==='dispatch'){
+    if(!candidates.includes(work))return hold(reason(work));
     const w=await turn('work',line,{intake});
     c.closePosition(w.id,w.id);
     return json({tickets,action,result:w.output});
   }
+  if(!candidates.includes(lead))return hold(reason(lead));
   const instruction=wish.leadPolicy()+'\n仅处理下列 JSON 数据。只读，不调用工具、不修改文件、不实际提交。';
   const ask=instruction+(action==='chat'?'只讨论，不实施，直接给判断。':
     '你是主 Lead。简单问题可直接回答。需要执行时只给验收标准与一条 Work 只读指令，不提前解题。只输出一个 JSON 对象 {"criteria":"...","work":"..."} 或 {"answer":"..."} 或 {"hold":"..."}。')+
@@ -307,6 +351,7 @@ async function once(r,line,confirm){
   const worker=plan?.worker??'work';
   check(fields(plan,['criteria','work'])||fields(plan,['criteria','work','worker'])&&
     (worker==='work'||extra.some(p=>p.name===worker)),'invalid lead plan');
+  if(!candidates.includes(work))return hold(reason(work));
   const child={parent:root.id,task:root.task,background:true};
   const input={user:line,...plan};
   const w=await turn(worker,'你是唯一执行者，仅完成 work，遵守原话约束，直接回结果和证据。只读，不调用工具。\n'+JSON.stringify(input),
@@ -690,4 +735,4 @@ async function command(r,args,confirm){
     default:throw Error('unknown command · /summon help');
   }
 }
-module.exports={intake,deskSummary,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};
+module.exports={balanceLabel,intake,deskSummary,onceConfigured,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};

@@ -66,8 +66,13 @@ function setup(t,mode='live',protocol='codex-proxy'){
 
 test('same-turn receipt before completion, clean idle continuation, revoked controls never fall back',async t=>{
   const a=setup(t);
+  const seat=()=>a.last('state').members.find(m=>m.key==='lead');
+  assert.equal(seat().controlled,false);
+  assert.equal(seat().mentionable,false);
   const state=await a.bind();
   assert.equal(state.items[0].tag,'已绑定',state.info);
+  assert.equal(seat().controlled,true);
+  assert.equal(seat().mentionable,true);
   assert.deepEqual(a.calls(),[]);
   const q=await a.send('@Lead 优先检查松木');
   assert.match(q.message,/实时插话/);
@@ -91,6 +96,8 @@ test('same-turn receipt before completion, clean idle continuation, revoked cont
   const menu=await a.sess('open');
   await a.sess('revoke',menu.items[0].key);
   await a.send('/summon close 2');await a.answer();
+  assert.equal(seat().controlled,false);
+  assert.equal(seat().mentionable,false);
   assert.equal(await a.send('@Lead 解绑后不要另开'),undefined);
   assert.equal(a.calls().length,2);
 });

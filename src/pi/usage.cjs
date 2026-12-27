@@ -95,7 +95,21 @@ function write(get,put,event) {
   put(marker(e.project),digest(e));
   return {state:e.local || e.native ? 'recorded' : 'pending'};
 }
-const record = event=>tx((get,put)=>write(get,put,event));
+// Competing CLI imports can exhaust SQLite's busy wait before a writer
+// starts. Allow one more lock acquisition for this local observation only.
+// Once the callback starts, even a BUSY at COMMIT must reach the caller.
+function record(event) {
+  let started=false;
+  const persist=(get,put)=>{
+    started=true;
+    return write(get,put,event);
+  };
+  try{return tx(persist)}
+  catch(error){
+    if(started||error?.code!=='ERR_SQLITE_ERROR'||error.errcode!==5)throw error;
+    return tx(persist);
+  }
+}
 
 // Local starts can precede native IDs. Link them transitively at read time
 // so that restarts and out-of-order observations cannot split one call.

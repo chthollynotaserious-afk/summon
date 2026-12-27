@@ -23,6 +23,9 @@ export struct Row {
     route: string,
     enabled: bool,
     busy: bool,
+    quotable: bool,
+    mentionable: bool,
+    controlled: bool,
 }
 
 export component Label inherits Text {
@@ -162,6 +165,7 @@ export component Avatar inherits Rectangle {
 export component Member inherits Hit {
     in property <Row> info;
     hint: info.title + " " + info.subtitle + " " + info.tag;
+    opacity: root.active ? 1 : 0.58;
     height: 68px;
     background: root.hover ? Ink.hover : transparent;
     HorizontalLayout {
@@ -197,13 +201,52 @@ export component Ticket inherits Hit {
     }
 }
 
-export component Message inherits Hit {
+export component Message inherits Rectangle {
     in property <Row> info;
+    in property <bool> active;
+    callback clicked();
+    accessible-label: "查看任务 #" + info.key;
+    accessible-role: button;
+    accessible-enabled: root.active;
+    accessible-action-default => { if root.active { root.clicked(); } }
+    border-radius: 8px;
+    border-color: Ink.mute;
+    border-width: keys.has-focus ? 1px : 0px;
+    pointer := TouchArea {
+        enabled: root.active;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { if root.active { root.clicked(); } }
+        pointer-event(e) => {
+            if root.active && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.context(self.mouse-x,self.mouse-y);
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: root.active;
+        width: 0px;
+        key-pressed(e) => {
+            if e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift) {
+                root.context(root.width / 2,root.height * 0.7);
+                return accept;
+            }
+            if e.text == Key.Return || e.text == Key.Space { root.clicked(); return accept; }
+            return reject;
+        }
+    }
     private property <length> head: info.origin == "" ? 0px : 46px;
-    hint: "查看任务 #" + info.key;
     height: content.preferred-height + 30px + head;
-    background: root.hover ? Ink.panel : transparent;
-    if root.head > 0px: Rectangle {
+    background: root.active && pointer.has-hover ? Ink.panel : transparent;
+    callback selected(string, string, length, length);
+    function context(pos-x:length, pos-y:length) {
+        if pos-y >= root.head && root.info.body != "" {
+            root.selected("body",root.info.body,root.absolute-position.x + pos-x,root.absolute-position.y + pos-y);
+        } else if root.head > 0px && pos-x >= prompt.x && pos-x < prompt.x + prompt.width && pos-y >= prompt.y && pos-y < prompt.y + prompt.height {
+            root.selected("origin",root.info.origin,root.absolute-position.x + pos-x,root.absolute-position.y + pos-y);
+        }
+    }
+    prompt := Rectangle {
+        visible: root.head > 0px;
         x: parent.width - self.width - 10px;
         y: 4px;
         height: 36px;

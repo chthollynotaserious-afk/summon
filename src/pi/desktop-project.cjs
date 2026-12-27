@@ -56,7 +56,7 @@ function initialize(config,scope){
     external(file+'.trusted','approval');
     const grant=parseStrictJson(regular(file+'.trusted',65536).raw);
     const env=grant.desktop===project&&grant.subscription==='no-overage'?{...process.env,SUMMON_PI_SUBSCRIPTION:'no-overage'}:process.env;
-    const catalog=snapshot(project,env);
+    const catalog=snapshot(project,env,scope);
     if(catalog.error||catalog.routes.length&&(env===process.env||!catalog.routes.every(r=>r.online)))
       throw Error('清单未经本项目确认');
     if(catalog.routes.length)process.env.SUMMON_PI_SUBSCRIPTION=env.SUMMON_PI_SUBSCRIPTION;

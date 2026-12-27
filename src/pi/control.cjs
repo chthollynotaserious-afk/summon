@@ -287,7 +287,7 @@ function controller(config){
   function belowFloor(get,target){
     if(demo)return false;
     const line=view(get).weeklyFloor??10;
-    return quota.weeklyRemaining(get,project,target)*100<line;
+    return quota.belowWeeklyFloor(quota.weeklyRemaining(get,project,target),line);
   }
   // Execute the same reducer up to reservation. Throwing closes the SQLite
   // transaction without committing a ticket, seat grant or budget charge.
@@ -330,6 +330,9 @@ function controller(config){
     return !g.revoked&&(!g.until||Date.now()<g.until)&&(!g.task||g.task===task);
   }
   function permittedWork(get,j){
+    // A once handoff cannot race another reservation or an intervening
+    // membership change between reservation, claim and actual dispatch.
+    if(j.turnGeneration!==undefined&&(j.turnGeneration!==get(generation)||j.number!==view(get).lastNumber))return false;
     if(!j.grantId)return true;
     const g=get(members)?.[j.position]?.grant;
     return g?.id===j.grantId&&validGrant(g,j.task);
@@ -375,16 +378,33 @@ function controller(config){
           put(members,pins);invalidate(put);
         }
       }
-      return Object.entries(pins).map(([name,pin])=>{
-        const j=occupied(get,all,name);
-        let r;
-        try{r=resolvePosition(get,name,pin)}catch{}
-        const grant=pin.grant&&{...pin.grant,state:grantState(pin.grant)};
-        const state=!r?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
-        return {name,route:pin.route,target:r?.target,model:r?.model,effort:r?.effort,
-          ...(grant?{grant}:{}),state,number:j?.number};
-      });
+      return describePositions(get,all,pins);
     });
+  }
+  function describePositions(get,all,pins){
+    return Object.entries(pins).map(([name,pin])=>{
+      const j=occupied(get,all,name);
+      let r;
+      try{r=resolvePosition(get,name,pin)}catch{}
+      const grant=pin.grant&&{...pin.grant,state:grantState(pin.grant)};
+      const state=!r?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
+      return {name,route:pin.route,target:r?.target,model:r?.model,effort:r?.effort,
+        ...(grant?{grant}:{}),state,number:j?.number};
+    });
+  }
+  // One consistent, metadata-only view for a single-turn authorization.
+  // Do not join a previously checked route with a newly bound seat.
+  function onceScope(){
+    const scope=(get,put,del,db)=>{
+      const all=db?rows(db):[],{paused,lastNumber=0}=view(get);
+      const pins=describePositions(get,all,get(members)||{});
+      const pending=all.filter(j=>j.project===project&&j.demo===demo&&active(j));
+      return {generation:get(generation),lastNumber,paused,active:pending.length,
+        foreground:pending.find(j=>!j.background)?.number,
+        pins:Object.fromEntries(pins.map(p=>[p.name,p])),
+        routes:describe(effective(get,true),loadUsage(get,all,routes))};
+    };
+    return readExisting(scope,false)??scope(()=>null);
   }
   function closePosition(id,decision){
     return tx((get,put,del,db)=>{
@@ -512,12 +532,18 @@ function controller(config){
           check(p.lastNumber===source.number&&source.position==='triage'&&source.state==='returned'&&
             !source.stopRequested&&current(get,source),'stale triage confirmation');
         }
+        if(q.turn){
+          check(q.expectGeneration===get(generation),'once binding changed');
+          check(q.expectNumber===(p.lastNumber||0)+1,'stale once confirmation');
+        }
         check(!q.lead&&!q.acceptance&&!q.retry&&!q.target&&!q.materials&&!q.evidence,'position fixes dispatch');
         const busy=occupied(get,slots,q.position);
         if(busy&&!((prior||q.decisionFor)&&busy.task===task))throw Error(q.position+' busy ticket '+busy.number+' '+busy.state);
-        if(q.parent){
+        if(q.parent||q.turn&&background){
           check(slots.filter(x=>x.project===project&&x.demo===demo&&x.position&&x.background&&active(x)).length<2,
             'two child assignments already active');
+        }
+        if(q.parent){
           const parent=job(get,q.parent);
           check(parent.task===task&&!parent.discussion&&parent.step==='main'&&parent.position?.split('.')[0]==='lead'&&!parent.closed&&
             ['running','waiting','returned'].includes(parent.state)&&parent.version===t.version,'inactive lead');
@@ -633,6 +659,7 @@ function controller(config){
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
         acceptance:request.acceptance,previewDigest:request.acceptance?q.previewDigest:undefined,requestHash:fp,budget:t.budget,bytes:Buffer.byteLength(text),flagship:route.flagship};
+      if(role&&q.turn)j.turnGeneration=q.expectGeneration;
       t.used++;t.attempts.push(id);
       put(root(task),t);
       if(!background){
@@ -903,9 +930,16 @@ function controller(config){
         }
         return r;
       });
+      function observed(target){
+        const v=quota.current(get,project,Date.now(),target);
+        // A short-window refresh cannot lift an earlier weekly stop or
+        // supply the absent weekly percentage, timestamp or reset.
+        if(v&&!v.windows.some(w=>w.id.endsWith('weekly'))&&belowFloor(get,target))v.retainedWeeklyStop=true;
+        return v;
+      }
       const prefs=view(get),latest=projectJobs.find(s=>s.task===prefs.task);
-      return {...prefs,latest:latest&&flag(short(latest),ids),project,leases,unread,countDisputes:ids?.count??'UNKNOWN',codexQuota:quota.current(get,project,Date.now(),'codex'),
-        agyQuota:quota.current(get,project),claudeQuota:quota.current(get,project,Date.now(),'claude'),goQuota:quota.current(get,project,Date.now(),'go'),routes:states,usageRevision:require('./usage.cjs').revision(get,project),
+      return {...prefs,latest:latest&&flag(short(latest),ids),project,leases,unread,countDisputes:ids?.count??'UNKNOWN',codexQuota:observed('codex'),
+        agyQuota:observed('agy'),claudeQuota:observed('claude'),goQuota:observed('go'),routes:states,usageRevision:require('./usage.cjs').revision(get,project),
         conflict:memory.conflicted(get,project),pending:projectJobs.filter(active).map(short),recent:projectJobs.slice(0,30).map(display)};
     }
     // A genuinely absent ledger has no records. Still use the normal
@@ -1122,7 +1156,7 @@ function controller(config){
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,supplement,sessionAck,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {board,onceScope,supplement,sessionAck,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
 module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

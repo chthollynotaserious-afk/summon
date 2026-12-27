@@ -50,6 +50,12 @@ Windows 可执行文件没有 Authenticode 签名。下载后先用 `Get-FileHas
 
 ## 接入自己的 CLI
 
+**源码候选版 1.1.0-rc.6** 可以直接操作原生界面。上面的 rc.2 下载使用下方清单方式。候选版先选「设置」，输入项目目录并确认打开独立窗口。点「发现程序」或「添加 CLI」，核对程序、固定参数、profile、费用和只读声明。保存后还须点击空闲岗位完成绑定。检查只读取配置，外部清单变化后要明确点「刷新清单」。[候选包操作说明](desktop/TRIAL.md) · [云端验收与本机复验](docs/desktop/cloud-final-02.md)
+
+用 `@` 或 `/` 选择成员和命令。右键点一条可引用的消息，选「引用回复」，再点名一个岗位，核对片段和收件人后确认。只需复制时选「复制文字」。各池分别显示余量、可得的重置时间和周停派线。未知额度不会画成满格。候选版从「更多 → 窗口与退出」停止后台。
+
+### 清单接入与终端
+
 建议先按[离线桥接练习](docs/absorb/cli-hotplug.md)跑一遍。示例 `lab-green` 只统计输入字节数。换成自己的程序后，它可以用你的本机权限运行，也可能把内容发给服务商。
 
 1. **在仓库外准备配置。** 在私人目录创建 `pi.json`，例如 `{"project":"local-trial","routes":[]}`。把 [CLI 模板](config/pi.clients.example.json) 复制为 `clients.json`，两处 `project` 要一致，删掉不用的条目。设置当前终端的 `SUMMON_PI_CONFIG` 和 `SUMMON_PI_CLIENTS`，分别指向这两个文件的绝对路径。建议用 `SUMMON_ROOM_HOME` 指定独立的账本目录。Unix 下私人目录和 profile 目录权限用 `700`，清单用 `600`。
@@ -91,6 +97,8 @@ node scripts/pi-clients.cjs trust "$env:SUMMON_PI_CLIENTS" "REPLACE_WITH_REVIEWE
 - 按[内置路线模板](config/pi.example.json)在项目配置中添加本机 OpenCode Go 的 `opencode-go/kimi-k3.2-flash` 路线。Windows 用 `SUMMON_PI_OPENCODE` 指定原生可执行文件的绝对路径。设定有效的 `expiresAt`（UTC 毫秒）、`pool: "go"`、`pinnedOnly: true`，核实只读及订阅权限。确认余额支付及自动充值均关闭后才设 `SUMMON_PI_GO=balance-off`。用 `SUMMON_PI_ENABLE` 列出获准的内置路线 ID，以逗号隔开。
 - 启动前设 `SUMMON_PI_TRIAGE` 为 **项目 ID 的精确值**，在 `SUMMON_PI_LEVELS` 中按模型列出已核实的从低到高档位。重启宿主，在 Pi 用 `/summon slot set triage kimi-final` 绑定实际路线 ID。问诊锁定第二档，Work 用第一档，不能填 `default`。按需绑定 Lead 和 Work。关闭时清除 `SUMMON_PI_TRIAGE` 并重启宿主。
 - 普通问诊的第一次确认会把原话发给 Kimi，**消耗一次真实调用**。需要转给 Lead 或 Work 时再次确认，含糊、超时或格式错误会停止转交。问诊不授予写入权限。另行预授权的 `/summon once` 有不同的调用上限，详见[岗位与问诊](docs/pi-slots.md)。
+
+候选版的 [`/summon once` 按需调度](docs/absorb/dispatch-on-demand.md) 仍需事先配置 Kimi、本地 AGY Lead 和 DS Work。若无关岗位正忙，确认框只列出可授权路径。问诊或计划确需忙岗时会停下并保留原单。没有 Kimi 时请明确点名可用岗位。
 
 ## 读取原生记忆
 

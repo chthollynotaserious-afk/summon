@@ -176,6 +176,7 @@ function panel(runtime,emit,group){
     if(choice&&choice.stamp!==generation){dismiss();frame('clear')}
   }
   return {act,reset,sync,handles:position=>!!routeAt(position),
+    controlled:position=>!!pins.get(position)?.valid(),
     send:(runtime,position,...args)=>send(runtime,pins.get(position),...args),
     detail(position){const e=pins.get(position);return e?e.valid()?'原会话 · '+e.id.slice(-8):'原会话已断开':''}};
 }

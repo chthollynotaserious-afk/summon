@@ -6,7 +6,9 @@ const path=require('node:path');
 const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
 const {active,routeKey}=require('./control.cjs');
-const {text,labels}=require('./commands.cjs');
+const {belowWeeklyFloor,ttl}=require('./quota.cjs');
+const {text,labels,balanceLabel,onceConfigured}=require('./commands.cjs');
+const {sessionProtocols}=require('./clients.cjs');
 
 // Windows named pipes accept multiple servers. Lock an empty sibling file
 // before publishing the pipe. This deliberately never locks room.sqlite,
@@ -29,11 +31,13 @@ function instance(config){
 }
 
 const id=x=>String(x);
-const clip=(s,n)=>s.length<=n?s:s.slice(0,n).toWellFormed()+'…';
+// Count the ellipsis within the limit used to validate a selected excerpt.
+// A cut after a high surrogate must not turn half an emoji into visible text.
+const clip=(s,n)=>s.length<=n?s:s.slice(0,n-1).replace(/[\uD800-\uDBFF]$/,'').toWellFormed()+'…';
 const role=x=>x==='triage'?'Kimi':x[0].toUpperCase()+x.slice(1);
 const time=t=>Number.isSafeInteger(t)?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
 function friendly(reason=''){
-  const low=/weekly quota below stop line: (\w+)/.exec(reason);
+  const low=/weekly quota below stop line: ([\w-]+)/.exec(reason);
   if(low)return low[1].toUpperCase()+' 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。';
   const messages=new Map([
     ['original revision unavailable','这条记录不支持原单重做。需要修改时，请另发一条新消息。'],
@@ -66,7 +70,59 @@ const tag=j=>j.accepted?'已验收':j.closed?'已结束':j.stopRequested&&j.stat
   j.verification==='passed'?'已验证':j.verification==='checking'?'验证中':
     j.state==='returned'?'待验收':j.state==='unknown'?'待核实':labels[j.state]||j.state;
 const inFlight=j=>['reserved','running','waiting'].includes(j.state);
-function projection(r,s,group,dark,inputs=new Map()){
+// Host data stays numeric up to the renderer. The text is only for display:
+// a missing fraction or reset is never inferred from a label or plan name.
+function resetTime(stamp){
+  if(!Number.isSafeInteger(stamp)||stamp<=0||stamp>8.64e15)return '重置未知';
+  const t=new Date(stamp),two=n=>String(n).padStart(2,'0');
+  return '重置 '+two(t.getMonth()+1)+'-'+two(t.getDate())+' '+two(t.getHours())+':'+two(t.getMinutes());
+}
+function windowName(id){
+  if(id==='opus-weekly')return 'Opus 周余量';
+  if(id.endsWith('weekly'))return '周余量';
+  if(id==='monthly')return '月余量';
+  if(id==='5h'||id==='gemini-5h')return '5 小时';
+  if(/^\d+min$/.test(id))return id.slice(0,-3)+' 分钟';
+  return '余量';
+}
+function balances(r,s,profiles){
+  const quotas=[],deadlines=[];
+  for(const [target,v] of Object.entries(s.quota)){
+    if(!v)continue;
+    const name={agy:'AGY',codex:'Codex',go:'Go',claude:'Claude'}[target]||target;
+    if(v.retainedWeeklyStop)quotas.push({title:name+' · 周余量',weekly:true,held:true,fresh:false,
+      tag:'未知 · 停派',subtitle:'上次低于停派线 · 重置未知'});
+    for(const w of v.windows){
+      const weekly=w.id.endsWith('weekly'),title=name+' · '+windowName(w.id);
+      const known=Number.isFinite(w.remaining)&&w.remaining>=0&&w.remaining<=1;
+      const held=Boolean(v.held||known&&(w.remaining===0||weekly&&belowWeeklyFloor(w.remaining,s.floor)));
+      const value=known?(v.fresh?'':'上次 ')+balanceLabel(w,s.floor):'未知';
+      quotas.push({title,weekly,held,fresh:known&&v.fresh===true,
+        ...(known?{remaining:w.remaining}:{}),tag:value+(held?' 停派':''),
+        subtitle:'采于 '+time(v.at)+' · '+resetTime(w.resetAt)});
+      if(v.fresh)deadlines.push(v.at+ttl(target),w.resetAt);
+    }
+  }
+  quotas.sort((a,b)=>Number(b.weekly)-Number(a.weekly));
+  const pools=new Set();
+  for(const {pool,quota:q,id:route,target} of s.routes){
+    if(pools.has(pool)||s.quota[pool]?.windows.length)continue;
+    pools.add(pool);
+    const cli=profiles.get(route);
+    const fresh=q.fresh===true&&Number.isSafeInteger(q.limit)&&q.limit>0&&
+      Number.isSafeInteger(q.available)&&q.available>=0&&q.available<=q.limit;
+    const held=!!s.blockedTargets?.includes(target)||fresh&&q.available===0;
+    quotas.push({title:cli?cli.label+' / '+cli.profile:pool,weekly:false,fresh,held,
+      ...(fresh?{remaining:q.available/q.limit}:{}),tag:(fresh?q.available+' / '+q.limit:'未知')+(held?' · 停派':''),
+      subtitle:fresh?'池 '+pool+' · '+resetTime(q.resetAt):'未读取可核实额度 · 重置未知'});
+    if(fresh){
+      const samples=r.config.routes.filter(x=>x.quota?.observedAt===q.observedAt);
+      deadlines.push(q.resetAt,...samples.map(x=>q.observedAt+(x.quota.maxAgeMs??300000)+1));
+    }
+  }
+  return {quotas,deadlines};
+}
+function projection(r,s,group,dark,inputs=new Map(),sessions){
   const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
   const description=route=>{
     const cli=profiles.get(route.id);
@@ -80,8 +136,12 @@ function projection(r,s,group,dark,inputs=new Map()){
   if(s.desk||choices.triage?.length)names.add('triage');
   const members=[...names].map(name=>{
     const p=s.team.find(x=>x.name===name),t=s.routes.find(x=>x.id===p?.route);
-    const status=s.blockedTargets?.includes(t?.target)?'额度停派':!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
-    return {key:name,provider:t?.target||'',title:role(name),tag:status,busy:!!p?.number,enabled:!!p,
+    const blocked=s.blockedTargets?.includes(t?.target),session=sessionProtocols.includes(profiles.get(p?.route)?.protocol);
+    const ready=!!p&&!s.paused&&!s.halted&&!blocked&&(name!=='triage'||s.desk);
+    const controlled=!!(ready&&session&&!s.clients?.error&&sessions?.controlled(name));
+    const mentionable=!!(ready&&p.state==='idle'&&t?.state==='idle'&&(!session||controlled));
+    const status=blocked?'额度停派':!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
+    return {key:name,provider:t?.target||'',title:role(name),tag:status,busy:!!p?.number,enabled:!!p,mentionable,controlled,
       subtitle:p?.state==='unavailable'?p.route:t?name==='triage'?'':description(t).title:p?.route||'选择 CLI 和档位',
       body:p?.state==='unavailable'?'原绑定失效，请核对账号':t?description(t).subtitle:'',
       origin:p?.grant?'临时授权仅能由终端管理':'',route:p?.route||''};
@@ -90,6 +150,7 @@ function projection(r,s,group,dark,inputs=new Map()){
     tag:String(s.jobs.filter(j=>j.group===g.id&&!j.closed&&!j.accepted&&(active(j)||j.state==='returned')).length)}));
   const own=s.jobs.filter(j=>j.group===group).sort((a,b)=>b.number-a.number);
   const page=r.c.jobDetails(own.slice(0,24).map(j=>j.number),group);
+  const displayTag=j=>!r.config.suite&&tag(j)==='待验收'?'已回复':tag(j);
   const jobs=own.map((j,i)=>{
     const info=page[i]||{};
     // Never relabel an old receipt with the name of a replacement profile.
@@ -99,36 +160,13 @@ function projection(r,s,group,dark,inputs=new Map()){
       j.stopRequested?'已请求中断，等待原单状态更新。':friendly(j.reason);
     return {key:id(j.number),provider:j.target||'',title:j.position?role(j.position):j.target,subtitle,
       origin:inputs.get(j.number)||'',
+      quotable:j.state==='returned'&&!!info.output&&!info.privateContext&&!info.sessionControl,
       pending:!j.closed&&!j.accepted&&(active(j)||j.state==='returned'),
-      tag:!r.config.suite&&tag(j)==='待验收'?'已回复':tag(j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
+      tag:displayTag(j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
       body:clip(bubble(text(info.output&&j.position==='triage'?require('./commands.cjs').deskSummary(info.output):
         info.output?chatReply(info):pending||'')),260)};
   });
-  const quotas=[],deadlines=[];
-  for(const [target,v] of Object.entries(s.quota)){
-    if(!v)continue;
-    for(const w of v.windows){
-      const weekly=w.id.endsWith('weekly'),name={agy:'AGY',codex:'Codex',go:'Go',claude:'Claude'}[target];
-      const held=weekly&&w.remaining*100<s.floor||!w.remaining||weekly&&v.held;
-      const title=name+' · '+(w.id==='opus-weekly'?'Opus 周余量':weekly?'周余量':w.id==='monthly'?'月余量':'5 小时');
-      quotas.push({title,tag:(v.fresh?'':'上次 ')+(100*w.remaining).toFixed(1)+'%'+(held?' 停派':''),
-        subtitle:'采于 '+time(v.at)+(w.resetAt?' · 重置 '+time(w.resetAt):'')});
-      if(v.fresh)deadlines.push(v.at+require('./quota.cjs').ttl(target),w.resetAt);
-    }
-  }
-  quotas.sort((a,b)=>Number(b.title.endsWith('周余量'))-Number(a.title.endsWith('周余量')));
-  const pools=new Set();
-  for(const {pool,quota:q,id:route} of s.routes){
-    if(pools.has(pool)||s.quota[pool])continue;
-    pools.add(pool);
-    const cli=profiles.get(route);
-    quotas.push({title:cli?cli.label+' / '+cli.profile:pool,tag:q.fresh?q.available+' / '+q.limit:'未知',
-      subtitle:q.fresh?'池 '+pool+' · 重置 '+time(q.resetAt):'未读取可核实额度'});
-    if(q.fresh){
-      const samples=r.config.routes.filter(x=>x.quota?.observedAt===q.observedAt);
-      deadlines.push(q.resetAt,...samples.map(x=>q.observedAt+(x.quota.maxAgeMs??300000)+1));
-    }
-  }
+  const {quotas,deadlines}=balances(r,s,profiles);
   // The header covers the whole project. Other groups supply only the
   // destination and status. Bodies are resolved after an explicit switch.
   const activity=[];
@@ -137,10 +175,11 @@ function projection(r,s,group,dark,inputs=new Map()){
     if(!live&&(j.closed||j.accepted||!['unknown','stale','returned'].includes(j.state)))continue;
     const g=groups.find(x=>x.key===j.group);
     if(g)activity.push({key:id(j.number),title:(j.position?role(j.position):j.target)+'   ·   '+g.title,
-      tag:tag(j),origin:j.group,enabled:j.group===group,busy:live,route:live?'active':'review'});
+      tag:displayTag(j),origin:j.group,enabled:j.group===group,busy:live,route:live?'active':'review'});
   }
   return {kind:'state',project:s.project,projectName:r.config.projectRoot?path.basename(r.config.projectRoot):s.project,
     libraryOnly:!!r.config.libraryOnly,activity,group,groups,members,choices,jobs,quotas,
+    canOnce:onceConfigured(r.config,Object.fromEntries(s.team.map(p=>[p.name,p]))),
     paused:!!s.paused,halted:!!s.halted,floor:s.floor,demo:s.demo,dark,desk:s.desk,
     cliError:!!s.clients?.error,running:s.jobs.filter(inFlight).length,unresolved:s.jobs.filter(j=>j.state==='unknown').length,
     nextDeadline:Math.min(...deadlines.filter(t=>t>Date.now()))};
@@ -188,6 +227,17 @@ function attach(runtime,write,shutdown,updates,launchProject){
   const catalog=require('./desktop-clients.cjs').catalog(runtime,emit,launchProject);
   const sessions=require('./desktop-sessions.cjs').panel(runtime,emit,()=>s.group);
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
+  // Resolve only the displayed fragment of a current, non-private receipt.
+  // The renderer cannot select hidden output, a path, or a different group.
+  function quoted(quote){
+    const invalid='引用已变化或不可用，请从当前群重新选择消息。';
+    check(quote&&Number.isSafeInteger(quote.number)&&['body','origin'].includes(quote.part)&&
+      typeof quote.shown==='string'&&quote.shown.trim()&&quote.shown.length<=260,invalid);
+    const row=projection(runtime,state(runtime),s.group,dark,inputs).jobs.slice(0,24)
+      .find(j=>j.key===String(quote.number));
+    check(row?.quotable&&row[quote.part]===quote.shown,invalid);
+    return JSON.stringify({ticket:'#'+row.key,part:quote.part==='body'?'回执':'提问',text:row[quote.part]});
+  }
   function cancel(){
     thread=[];
     chat.cancel(s);
@@ -206,7 +256,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     if(generation!==snapshot.generation)thread=[];
     generation=snapshot.generation;
     sessions.sync(generation,snapshot.jobs);
-    const view=projection(runtime,snapshot,s.group,dark,inputs);
+    const view=projection(runtime,snapshot,s.group,dark,inputs,sessions);
     for(const member of view.members){
       const suffix=sessions.detail(member.key);
       if(suffix)member.body+='  ·  '+suffix;
@@ -310,7 +360,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
         return files[action](action==='drop'?data.path:data.id);
       }
       if(stop){memory.reset();sessions.reset();catalog.close()}
-      if(stop||action==='send'&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
+      if(stop||action==='send'&&data.quote===undefined&&data.citation===undefined&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
       if(action==='answer'){
         check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
         emit({kind:'cancel'});
@@ -320,11 +370,16 @@ function attach(runtime,write,shutdown,updates,launchProject){
       }
       turn=operation;
       const options={access,interject:data.interject===true,authorize:grant||control||setting,sessions};
+      if(!stop&&action==='send'&&data.quote!==undefined){
+        check(data.citation===undefined&&!data.interject,'消息引用请单独发送。');
+        options.messageQuote=true;
+        options.material=()=>quoted(data.quote);
+      }
       if(!stop&&action==='send'&&data.citation!==undefined){
         options.privateContext=typeof data.citation==='string'&&data.citation.startsWith('memory-');
         options.material=(options.privateContext?memory:files).take(data.citation);
       }
-      if(!options.authorize&&action==='send'&&!stop&&!data.interject&&!data.citation&&!line.trimStart().startsWith('/')){
+      if(!options.authorize&&action==='send'&&!stop&&!data.interject&&!options.material&&!line.trimStart().startsWith('/')){
         const current=thread;
         options.dialog={recent:()=>current.slice(),record(user,kimi){
           if(thread===current&&!closed&&turn===operation){current.push({user,kimi});if(current.length>4)current.shift()}
@@ -351,8 +406,14 @@ function attach(runtime,write,shutdown,updates,launchProject){
         else if(/^\/summon (pause|resume)\b/.test(turn.line))note('控制状态已更新','不会重新发送原任务。');
         else if(reply.result?.startsWith?.('未转交 · '))note('未转交',reply.result);
         else if(turn.tickets.length===1&&c.board().jobs.some(j=>'#'+j.number===turn.tickets[0]&&j.position==='triage'))note('Kimi',reply.result);
-        else if(turn.tickets.length)note('工单已登记 '+turn.tickets.join('、'),'请查看各收件人的实际状态。\n'+reply.result);
-        else note('处理结果',reply.result||'请查看任务列表。');
+        else {
+          // A per-recipient refusal after approval is a settled result.
+          // Keep every recipient, including any already registered tickets.
+          const summary=reply.result?.replace?.(/^([\w.-]+ · )(weekly quota below stop line: [\w-]+)$/gm,
+            (_,name,reason)=>name+friendly(reason))||reply.result;
+          if(turn.tickets.length)note('工单已登记 '+turn.tickets.join('、'),'请查看各收件人的实际状态。\n'+summary);
+          else note('处理结果',summary||'请查看任务列表。');
+        }
       }
       refresh();
     }catch(e){

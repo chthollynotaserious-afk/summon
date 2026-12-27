@@ -43,3 +43,55 @@ test('competing writers, duplicate import after restart, hard interruption insid
   assert.deepEqual(JSON.parse(reopened.out),query(opts));
   assert.deepEqual(tx(get=>get('older:untouched'),true),{state:'pending'});
 });
+
+test('one transient writer collision can recover only before usage import, never on commit',t=>{
+  const {DatabaseSync}=require('node:sqlite');
+  const db=new DatabaseSync(path.join(home,'room.sqlite'));
+  const usage=require('../src/pi/usage.cjs');
+  const event={project:'contention',task:'task',target:'codex',model:'sample',phase:'execute',
+    localId:'first',attempt:1,at:2000,tokens:{total_tokens:10}};
+  const scope={...opts,project:event.project};
+  const exec=DatabaseSync.prototype.exec;
+  let locked=true,collisions=0,commits=0,commitFailure=false;
+  db.exec('BEGIN IMMEDIATE');
+  t.after(()=>db.close());
+  let permanent=false,attempts=0;
+  const spy=t.mock.method(DatabaseSync.prototype,'exec',function(sql){
+    if(permanent&&sql.includes('BEGIN IMMEDIATE')){
+      attempts++;
+      throw Object.assign(Error('synthetic persistent contention'),{code:'ERR_SQLITE_ERROR',errcode:5});
+    }
+    // Force an actual SQLITE_BUSY from a different connection quickly.
+    // Release that writer only after the first BEGIN has failed.
+    if(locked&&sql.includes('BEGIN IMMEDIATE')){
+      exec.call(this,'PRAGMA busy_timeout=1');
+      try{return exec.call(this,sql)}
+      catch(e){
+        assert.equal(e.errcode,5);
+        collisions++;
+        exec.call(db,'ROLLBACK');
+        locked=false;
+        throw e;
+      }
+    }
+    if(sql==='COMMIT'){
+      commits++;
+      if(commitFailure)throw Object.assign(Error('synthetic uncertain commit'),{code:'ERR_SQLITE_ERROR',errcode:5});
+    }
+    return exec.call(this,sql);
+  });
+  try{
+    assert.equal(usage.record(event).state,'recorded');
+    assert.equal(collisions,1);
+    assert.equal(commits,1);
+    commitFailure=true;
+    assert.throws(()=>usage.record({...event,localId:'second'}),/uncertain commit/);
+    assert.equal(commits,2,'a failed commit cannot re-enter usage.write');
+    permanent=true;
+    assert.throws(()=>usage.record(event),/persistent contention/);
+    assert.equal(attempts,2,'writer contention has a hard bound');
+  }finally{spy.mock.restore()}
+  assert.equal(usage.record(event).state,'duplicate');
+  assert.equal(query(scope).calls,1);
+  assert.equal(query(scope).metrics.total.full,10);
+});

@@ -82,7 +82,15 @@ function catalog(runtime,emit,launch){
   }
   function act({op,id,folder,form,readOnly,noOverage}){
     if(op==='dismiss'){close();return}
-    if(op==='open'){page();return}
+    // Opening a card may detect drift but must never adopt a replacement
+    // profile. Only the explicit refresh action can switch catalogs.
+    if(op==='open'||op==='check'&&editable){
+      try{
+        if(editable)clients.verify();
+        if(op==='check')show(id);else page();
+      }catch(e){page(clients.list().error?denied:reason(e))}
+      return;
+    }
     if(op==='refresh'){
       if(editable)clients.refresh();
       page(clients.list().error?denied:'已重新核验清单和程序。未启动 CLI。');return;
@@ -112,10 +120,6 @@ function catalog(runtime,emit,launch){
       };
     }
     check(editable,'此窗口不能管理本机 CLI。');
-    if(op==='check'){
-      try{show(id)}catch(e){clients.refresh();page(clients.list().error?denied:reason(e))}
-      return;
-    }
     if(op==='scan'){
       try{
         const list=programs(config,folder);

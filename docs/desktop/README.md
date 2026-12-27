@@ -1,6 +1,6 @@
 # Summon 原生桌面试用验收
 
-当前预发布的包摘要、依赖和空闲读数见 [v1.1.0-rc.1](v1.1.0-rc.1.md)。下文记录早期开发版，旧摘要只对应当时的构建。
+[rc.6 云端候选验收](cloud-final-02.md) · [rc.2 预发布包及校验值](v1.1.0-rc.2.md) · [rc.1 记录](v1.1.0-rc.1.md)。下文记录早期开发版，旧摘要只对应当时的构建。
 
 [第一次试用](../../desktop/TRIAL.md) · [构建和复跑](../../desktop/README.md) · [Slint 与 Qt 实测](probes/README.md) · [包摘要](SHA256SUMS) · [复验日志](results.txt)
 

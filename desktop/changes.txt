@@ -1,2 +1,2 @@
-原生会话须先核对项目和 profile，再授权绑定岗位。Codex 可核验同轮插话，Claude Code 仅空闲续聊，AGY 仅尝试发现。
-Check project and profile before binding a native session. Codex supports verified steering, Claude Code idle resume, and AGY discovery only.
+按项目添加和换绑 CLI。输入 @ 或 / 选成员和命令，右键复制或引用可见消息。周停派线可调整，未知余量仍显示未知。一次只读问诊可绕开无关的忙岗，真正需要该岗位时暂停，不补发。
+Manage CLIs per project, complete names and commands, copy or quote visible messages, and review weekly stop levels by pool. A one-time read-only request can proceed around an unrelated busy role. If that role is needed, the handoff stops.
