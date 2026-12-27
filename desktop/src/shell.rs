@@ -23,10 +23,11 @@ mod banner {
     }
 }
 pub struct Shell {
-    _tray: tray_view::Tray,
+    tray: tray_view::Tray,
     mini: compact::Mini,
     toast: banner::Notice,
     timer: Timer,
+    summary: std::cell::Cell<&'static str>,
 }
 fn command(app: &Weak<App>, mini: &Weak<compact::Mini>, op: &str) {
     let (Some(main), Some(tiny)) = (app.upgrade(), mini.upgrade()) else {
@@ -80,10 +81,11 @@ impl Shell {
             }
         });
         Ok(Self {
-            _tray: tray,
+            tray,
             mini,
             toast,
             timer: Timer::default(),
+            summary: std::cell::Cell::new(""),
         })
     }
     pub fn open_mini(&self, a: &App) {
@@ -94,6 +96,12 @@ impl Shell {
         command(&a.as_weak(), &self.mini.as_weak(), "show");
     }
     pub fn update(&self, app: &App) {
+        let english = app.get_english();
+        self.tray.set_english(english);
+        self.mini.set_english(english);
+        self.toast.set_english(english);
+        self.toast
+            .set_summary(super::labels::label(self.summary.get(), english).into());
         self.mini.set_count(app.get_running());
         self.mini.set_dark(app.get_dark());
         self.toast.set_dark(app.get_dark());
@@ -110,7 +118,8 @@ impl Shell {
         } else {
             "就绪"
         };
-        self.mini.set_status(status.into());
+        self.mini
+            .set_status(super::labels::label(status, english).into());
     }
     pub fn notify(&self, app: &App, event: &str) {
         let summary = match event {
@@ -130,7 +139,9 @@ impl Shell {
         {
             return;
         }
-        self.toast.set_summary(summary.into());
+        self.summary.set(summary);
+        self.toast
+            .set_summary(super::labels::label(summary, app.get_english()).into());
         if self.toast.show().is_err() {
             return;
         }

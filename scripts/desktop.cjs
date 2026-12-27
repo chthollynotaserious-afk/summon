@@ -36,7 +36,7 @@ function program(){
 }
 function guiEnvironment(){
   const env=require('../src/summon.cjs').systemEnv();
-  for(const k of ['DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','XMODIFIERS','XDG_CURRENT_DESKTOP','XDG_RUNTIME_DIR',
+  for(const k of ['LC_MESSAGES','LANGUAGE','DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','XMODIFIERS','XDG_CURRENT_DESKTOP','XDG_RUNTIME_DIR',
     'XDG_DATA_DIRS','XDG_DATA_HOME','DBUS_SESSION_BUS_ADDRESS','SLINT_SCALE_FACTOR','WINIT_X11_SCALE_FACTOR']){
     if(process.env[k])env[k]=process.env[k];
   }

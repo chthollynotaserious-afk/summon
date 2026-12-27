@@ -1,0 +1,337 @@
+//! Render fields according to provenance. Never feed human text, clipboard
+//! selections, account labels, filenames or command arguments to a translator.
+use super::{
+    Item, Meter, Row,
+    labels::{self, en, fill},
+    row, wire,
+};
+use slint::{ModelRc, VecModel};
+
+#[derive(Clone, Copy)]
+pub enum List {
+    Activity,
+    Group,
+    Member,
+    Ticket,
+    Route,
+    Catalog,
+    Session(bool),
+    Memory(bool),
+    Raw,
+}
+
+fn member_body(raw: &str) -> String {
+    let session = |value: &str| {
+        if let Some(id) = value.strip_prefix("原会话 · ") {
+            fill("原会话 · {0}", &[id])
+        } else {
+            en(value).to_owned()
+        }
+    };
+    if let Some((binding, suffix)) = raw.rsplit_once("  ·  ")
+        && (suffix == "原会话已断开" || suffix.starts_with("原会话 · "))
+    {
+        return format!("{}  ·  {}", labels::tier(binding), session(suffix));
+    }
+    if raw == "原绑定失效，请核对账号" {
+        return en(raw).into();
+    }
+    labels::tier(raw)
+}
+
+fn localized(item: &Item, kind: List, english: bool) -> Row {
+    let mut r = row(item);
+    if !english || matches!(kind, List::Raw | List::Memory(false)) {
+        return r;
+    }
+    r.tag = en(&item.tag).into();
+    match kind {
+        List::Activity => {
+            if item.origin == "default"
+                && let Some((name, group)) = item.title.split_once("   ·   ")
+            {
+                r.title = format!("{name}   ·   {}", labels::group("default", group, true)).into();
+            }
+        }
+        List::Group => r.title = labels::group(&item.key, &item.title, true).into(),
+        List::Member => {
+            // The title is also the verbatim @mention. Never translate it.
+            if !item.enabled && item.subtitle == "选择 CLI 和档位" {
+                r.subtitle = en(&item.subtitle).into();
+            }
+            r.body = member_body(&item.body).into();
+            r.origin = en(&item.origin).into();
+        }
+        List::Ticket => {
+            // A real reply, even if it equals an interface string, must match
+            // the byte-exact fragment independently verified by the host.
+            if item.quotable
+                && item.title.split('.').next() == Some("Lead")
+                && let Some(answer) = item
+                    .body
+                    .strip_prefix("回复待核 · 未验收 · 不能直接用作产物\n")
+            {
+                // Display the host's warning above the original reply. The
+                // selectable quote and its preview both retain the raw bytes.
+                r.display_body =
+                    format!("{}\n{answer}", en("回复待核 · 未验收 · 不能直接用作产物")).into();
+            }
+            if !item.quotable
+                && (item.busy
+                    || matches!(
+                        item.tag.as_str(),
+                        "待核实" | "失败" | "阻塞" | "已取消" | "请求中断"
+                    ))
+            {
+                r.body = labels::error(&item.body, true).into();
+            }
+        }
+        List::Route => r.subtitle = labels::tier(&item.subtitle).into(),
+        List::Catalog => {
+            if let Some((protocol, roles)) = item.body.split_once("    ·    ") {
+                r.body = format!("{}    ·    {roles}", en(protocol)).into();
+            }
+            if let Some((state, quota)) = item.stamp.split_once("  ·  ") {
+                r.stamp = format!("{}  ·  {}", en(state), en(quota)).into();
+            }
+            if item.route == "暂无绑定" {
+                r.route = en(&item.route).into()
+            }
+            // A discovered path has no tier.
+            if item.tag != "未授权" || !item.origin.is_empty() {
+                r.subtitle = labels::tier(&item.subtitle).into();
+            }
+        }
+        List::Session(select) => {
+            if select {
+                r.title = labels::session_title(&item.title).into();
+            } else if item.enabled {
+                r.subtitle = labels::origin(&item.subtitle).into();
+            }
+            r.body = en(&item.body).into();
+        }
+        List::Memory(true) => {
+            r.title = labels::memory_source(&item.title).into();
+            r.body = en(&item.body).into();
+        }
+        _ => {}
+    }
+    r
+}
+
+pub fn rows<'a>(
+    items: impl IntoIterator<Item = &'a Item>,
+    kind: List,
+    english: bool,
+) -> ModelRc<Row> {
+    ModelRc::new(VecModel::from(
+        items
+            .into_iter()
+            .map(|item| localized(item, kind, english))
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn reset(value: &str) -> String {
+    if let Some(time) = value.strip_prefix("重置 ") {
+        return fill("重置 {0}", &[time]);
+    }
+    en(value).into()
+}
+pub fn meter(q: &wire::Quota, english: bool) -> Meter {
+    let mut result = super::meter(q);
+    if !english {
+        return result;
+    }
+    // Built-in time windows use a sampled date. A user-supplied pool title
+    // (label and profile) is opaque even if it looks like a time window.
+    if (q.weekly || q.subtitle.starts_with("采于 "))
+        && let Some((pool, window)) = q.title.rsplit_once(" · ")
+    {
+        let name = if let Some(min) = window.strip_suffix(" 分钟") {
+            fill("{0} 分钟", &[min])
+        } else {
+            en(window).to_owned()
+        };
+        result.title = format!("{pool} · {name}").into();
+    }
+    let (base, suffix) = if let Some(t) = q
+        .tag
+        .strip_suffix(" · 停派")
+        .or_else(|| q.tag.strip_suffix(" 停派"))
+    {
+        (t, format!(" · {}", en("停派")))
+    } else {
+        (q.tag.as_str(), String::new())
+    };
+    let value = if let Some(pct) = base.strip_prefix("上次 ") {
+        fill("上次 {0}", &[pct])
+    } else {
+        en(base).to_owned()
+    };
+    result.tag = format!("{value}{suffix}").into();
+    result.detail = if let Some((source, when)) = q.subtitle.rsplit_once(" · ") {
+        if let Some(at) = source.strip_prefix("采于 ") {
+            format!("{} · {}", fill("采于 {0}", &[at]), reset(when))
+        } else if let Some(pool) = source.strip_prefix("池 ") {
+            format!("{} · {}", fill("池 {0}", &[pool]), reset(when))
+        } else {
+            en(&q.subtitle).to_owned()
+        }
+    } else {
+        reset(&q.subtitle)
+    }
+    .into();
+    result
+}
+
+// Only the catalog is also the language settings panel. Cache its displayed
+// values until dismissed. Redrawing must not reconstruct the form, change its
+// stage or clear any checked declarations.
+#[derive(Default)]
+pub struct Catalog {
+    pub info: String,
+    pub items: Vec<Item>,
+    pub body: String,
+}
+impl Catalog {
+    pub fn paint(&self, app: &super::App) {
+        let english = app.get_english();
+        app.set_client_info(labels::error(&self.info, english).into());
+        app.set_client_items(rows(&self.items, List::Catalog, english));
+        app.set_client_body(if english {
+            inventory(&self.body).into()
+        } else {
+            self.body.as_str().into()
+        });
+    }
+}
+
+pub fn inventory(value: &str) -> String {
+    value
+        .split('\n')
+        .enumerate()
+        .map(|(i, line)| {
+            if i == 0 {
+                return line.to_owned();
+            } // CLI label, profile, protocol
+            if let Some((title, rest)) = line.split_once("  ") {
+                match title {
+                    "程序"
+                    | "固定脚本"
+                    | "会话目录"
+                    | "稳定 ID"
+                    | "固定参数"
+                    | "程序和配置指纹" => return format!("{}  {rest}", en(title)),
+                    "账号目录" => {
+                        let dir = if rest == "当前用户默认目录，使用原 CLI 登录" {
+                            en(rest)
+                        } else {
+                            rest
+                        };
+                        return format!("{}  {dir}", en(title));
+                    }
+                    "岗位" => {
+                        if let Some((roles, seconds)) = rest
+                            .strip_suffix(" 秒")
+                            .and_then(|s| s.rsplit_once("     ·     超时 "))
+                        {
+                            return format!(
+                                "{}  {roles}     ·     {}",
+                                en(title),
+                                fill("超时 {0} 秒", &[seconds])
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if line.ends_with(" 档") {
+                return labels::tier(line);
+            }
+            en(line).to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn statuses_use_stable_identifiers_and_never_translate_originals() {
+        for (tag, state) in [
+            ("已回复", "replied"),
+            ("待验收", "pending"),
+            ("已验证", "verified"),
+        ] {
+            let raw = Item {
+                key: "7".into(),
+                tag: tag.into(),
+                title: "Lead".into(),
+                body: "选择 CLI 和档位".into(),
+                origin: "已回复".into(),
+                quotable: true,
+                ..Default::default()
+            };
+            let zh = localized(&raw, List::Ticket, false);
+            let english = localized(&raw, List::Ticket, true);
+            assert_ne!(zh.tag, english.tag);
+            assert_eq!(english.state, state);
+            assert_eq!(zh.state, english.state);
+            assert_eq!(english.origin, "已回复");
+            assert_eq!(english.body, zh.body);
+            assert_eq!(localized(&raw, List::Memory(false), true).body, zh.body);
+        }
+        let user = Item {
+            key: "123".into(),
+            title: "默认群 · 终端与旧单".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            localized(&user, List::Group, true).title,
+            user.title.as_str()
+        );
+    }
+
+    #[test]
+    fn presentation_does_not_change_quota_policy_or_fake_dates() {
+        let q = wire::Quota {
+            title: "Codex · 周余量".into(),
+            tag: "上次 9.9% 停派".into(),
+            subtitle: "采于 08:00 · 重置未知".into(),
+            remaining: Some(0.099),
+            weekly: true,
+            held: true,
+            ..Default::default()
+        };
+        let value = meter(&q, true);
+        assert_eq!(value.title, "Codex · Weekly");
+        assert_eq!(value.tag, "Last 9.9% · On hold");
+        assert_eq!(value.detail, "As of 08:00 · Reset unknown");
+        assert!(value.held && !value.fresh && value.known && value.weekly);
+        assert_eq!(value.fraction, meter(&q, false).fraction);
+        let unknown = meter(
+            &wire::Quota {
+                title: "My CLI / 默认".into(),
+                tag: "未知".into(),
+                subtitle: "未读取可核实额度 · 重置未知".into(),
+                ..Default::default()
+            },
+            true,
+        );
+        assert!(!unknown.known);
+        assert_eq!(unknown.title, "My CLI / 默认");
+        assert_eq!(unknown.detail, "Unverified · Reset unknown");
+    }
+
+    #[test]
+    fn reviewed_cli_inventory_preserves_all_user_values() {
+        let v = "固定参数  x / profile     ·     text\n程序  C:\\工具 登录\\程序.exe\n固定参数  [\"已授权\", \"{0}\",\"$&\"]\n稳定 ID  a.b";
+        assert_eq!(
+            inventory(v),
+            "固定参数  x / profile     ·     text\nProgram  C:\\工具 登录\\程序.exe\nFixed arguments  [\"已授权\", \"{0}\",\"$&\"]\nStable ID  a.b"
+        );
+    }
+}
