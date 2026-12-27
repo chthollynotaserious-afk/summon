@@ -9,8 +9,10 @@
   function error(message,english){
     if(typeof message!=='string')return message;
     const low=/^weekly quota below stop line: ([\w-]+)$/.exec(message);
-    if(low)return english?t('{0} 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。',low[1]):
-      low[1]+' 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。';
+    if(low){
+      const key='{0} 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。';
+      return (english?en:zh).get(key).replace('{0}',()=>low[1]);
+    }
     if(english)return t(message);
     return zh.get(message)??message;
   }

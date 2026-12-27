@@ -52,7 +52,7 @@ try:
     url='http://127.0.0.1:'+tty.match[1]+'/#'+tty.match[2]
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=shutil.which("chromium"))
-        page=browser.new_page(viewport={'width':1280,'height':900})
+        page=browser.new_page(locale='zh-CN',viewport={'width':1280,'height':900})
         page.set_default_timeout(8500)
         errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)))
@@ -91,15 +91,15 @@ try:
         send('@'+a+' 核对报告 __hold__')
         expect(page.locator('#confirm > pre')).to_contain_text('profile blue')
         agree()
-        expect(page.locator('#seats button',has_text='换绑')).to_be_disabled()
-        expect(page.locator('#tickets')).to_contain_text('已返回')
+        expect(page.locator('#seats button',has_text='更换绑定')).to_be_disabled()
+        expect(page.locator('#tickets')).to_contain_text('等你检查')
         assert exchange('counts')==[1,0,0]
-        expect(page.locator('#seats button',has_text='换绑')).to_be_disabled()
+        expect(page.locator('#seats button',has_text='更换绑定')).to_be_disabled()
         page.click('#tickets button:has-text("详情")')
         expect(page.locator('#chat')).to_contain_text('plain blue')
         page.click('#tickets button:has-text("结束任务")')
         agree()
-        expect(page.locator('#seats button',has_text='换绑')).to_be_enabled()
+        expect(page.locator('#seats button',has_text='更换绑定')).to_be_enabled()
         print('PASS Pi started empty, installed 3 profiles on 2 programs, UI preview/deny/dispatch/receipt/close',flush=True)
         stage='terminal rebind'
         agree_tty('/summon slot set lead '+b+'.plus')
@@ -107,14 +107,14 @@ try:
         stage='terminal dispatch'
         agree_tty('@'+b+' confirm the envelope')
         expect(page.locator('#tickets .task')).to_have_count(2)
-        expect(page.locator('#tickets .task').first).to_contain_text('已返回')
+        expect(page.locator('#tickets .task').first).to_contain_text('等你检查')
         page.locator('#tickets .task').first.get_by_text('详情').click()
         expect(page.locator('#chat')).to_contain_text('json green stone-v2')
         assert exchange('counts')==[1,1,0]
         stage='settle and remove'
         agree_tty('/summon close 2')
-        expect(page.locator('#seats button',has_text='换绑')).to_be_enabled()
-        page.click('#seats button:has-text("换绑")')
+        expect(page.locator('#seats button',has_text='更换绑定')).to_be_enabled()
+        page.click('#seats button:has-text("更换绑定")')
         if '--capture' in sys.argv:
             page.screenshot(path='docs/absorb/cli-profile.png')
         page.locator('#set .row').filter(has_text='lead').first.get_by_text('移除').click()

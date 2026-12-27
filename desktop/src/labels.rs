@@ -70,7 +70,10 @@ pub(crate) fn local_text(raw: &str, en: bool) -> String {
 }
 
 pub fn fill(key: &str, args: &[&str]) -> String {
-    let mut rest = en(key);
+    fill_local(key, args, true)
+}
+fn fill_local(key: &str, args: &[&str], english: bool) -> String {
+    let mut rest = label(key, english);
     let mut out = String::with_capacity(rest.len());
     while let Some((before, tail)) = rest.split_once('{') {
         let Some((slot, after)) = tail.split_once('}') else {
@@ -96,16 +99,17 @@ pub fn group(id: &str, name: &str, english: bool) -> String {
 }
 
 pub fn error(raw: &str, english: bool) -> String {
-    if !english {
-        return label(raw, false).to_owned();
-    }
     if let Some(target) =
         raw.strip_suffix(" 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。")
     {
-        return fill(
+        return fill_local(
             "{0} 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。",
             &[target],
+            english,
         );
+    }
+    if !english {
+        return label(raw, false).to_owned();
     }
     if let Some(rest) = raw.strip_prefix("请先处理 @")
         && let Some(rest) = rest.strip_suffix("，再更改 CLI。")

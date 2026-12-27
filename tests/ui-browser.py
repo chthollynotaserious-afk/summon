@@ -138,7 +138,7 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
                 agree()
                 task=page.locator('#tickets .task').first
                 expect(task).to_contain_text(f'#{i} ·',timeout=14000)
-                expect(task).to_contain_text('Returned' if en else '已返回',timeout=14000)
+                expect(task).to_contain_text('Ready for review' if en else '等你检查',timeout=14000)
                 task.get_by_role('button',name='Details' if en else '详情').click()
                 expect(page.locator('#chat')).to_contain_text('[DEMO '+role+'] '+reply)
                 assert len(jobs())==i
@@ -187,14 +187,14 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
             assert not profile()['jobs'] and profile()['calls']==[0,0]
             send(payload)
             agree()
-            expect(page.locator('#tickets')).to_contain_text('Returned',timeout=14000)
+            expect(page.locator('#tickets')).to_contain_text('Ready for review',timeout=14000)
             page.click('#open')
             expect(select).to_be_disabled()
             page.keyboard.press('Escape')
             assert profile()['calls']==[1,0]
             page.locator('#tickets').get_by_role('button',name='Close task').click()
             agree()
-            expect(page.locator('#tickets')).to_contain_text('Closed without acceptance')
+            expect(page.locator('#tickets')).to_contain_text('Closed without approval')
             for allow in [False,True]:
                 send('/summon slot set lead '+second)
                 expect(preview).to_contain_text('profile green')
@@ -212,7 +212,7 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
             expect(preview).to_contain_text('profile green')
             agree()
             task=page.locator('#tickets .task').first
-            expect(task).to_contain_text('Returned',timeout=14000)
+            expect(task).to_contain_text('Ready for review',timeout=14000)
             task.get_by_role('button',name='Details').click()
             raw='/summon clients refresh\n@Lead 和 @Claude 各自检查'
             expect(page.locator('#chat')).to_contain_text(raw)
@@ -298,14 +298,14 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
             send(line)
             expect(page.locator('#confirm > pre')).to_have_text(pre)
             agree()
-            expect(page.locator('#tickets')).to_contain_text('Returned' if initial=='en' else '已返回')
+            expect(page.locator('#tickets')).to_contain_text('Ready for review' if initial=='en' else '等你检查')
             assert len(jobs())==1 and calls==['CALL 1 A 1']
             check_ui(initial)
             capture('receipt')
             task=page.locator('#tickets .task')
             task.get_by_role('button',name='Run tests' if initial=='en' else '跑测试').click()
             agree()
-            task.get_by_role('button',name='Accept' if initial=='en' else '人工通过').click()
+            task.get_by_role('button',name='Approve result' if initial=='en' else '确认通过').click()
             agree()
             expect(task).to_contain_text('Accepted' if initial=='en' else '已通过')
             capture('accepted')
@@ -322,7 +322,7 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
             expect(page.locator('#chat .m:not(.me) .bub')).to_have_count(1)
             assert len(jobs())==1 and len(calls)==1
             page.click('#stop')
-            expect(page.locator('header')).to_contain_text('Dispatch paused' if initial=='en' else '已暂停')
+            expect(page.locator('header')).to_contain_text('New tasks paused' if initial=='en' else '已暂停')
             assert len(jobs())==1 and len(calls)==1 and not errors,(jobs(),calls,errors)
             print('PASS language',locale,initial,width,scale,'approval, draft, IME, decline, restart, verify, accept, STOP',calls)
             return
@@ -360,7 +360,7 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
             expect(preview).to_contain_text('B · claude')
             assert not jobs() and not calls
             agree()
-            expect(page.locator('#tickets')).to_contain_text('已返回')
+            expect(page.locator('#tickets')).to_contain_text('等你检查')
             assert len(jobs())==2 and calls==['CALL 1 A 1','CALL 2 B 1'],calls
             send('STOP')
             expect(page.locator('header')).to_contain_text('已暂停')
@@ -387,7 +387,7 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
                 row(role).get_by_text(text('进度','Progress')).click()
                 expect(page.locator('.source-view')).to_contain_text(
                     text('已完成','Completed') if name=='Antigravity' else text('回合结束','Turn ended'))
-                row(role).get_by_text(text('撤权','Revoke')).click()
+                row(role).get_by_text(text('取消授权','Revoke access')).click()
                 expect(page.locator('#chat')).to_contain_text(text('已撤销','Revoked'))
             library()
             memory='Claude Code · '+text('记忆','Memory')
@@ -409,7 +409,7 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
             expect(preview).to_contain_text(text('仅向以下收件人发送本条引用','Share this quote only with the recipient below'))
             assert not jobs() and not calls
             agree()
-            expect(page.locator('#tickets')).to_contain_text(text('已返回','Returned'))
+            expect(page.locator('#tickets')).to_contain_text(text('等你检查','Ready for review'))
             assert len(jobs())==1 and calls==['CALL 1 A 1']
             assert not errors,errors
             print('PASS local sources',locale,width,'three progress reads, revoke, search, single quotation')
@@ -457,10 +457,10 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
         assert sum('result' in x for x in out)==1,out
         page.evaluate('clear();refresh()')
         other.close()
-        page.click('#tickets button:has-text("查回执")')
+        page.click('#tickets button:has-text("查看回复")')
         page.click('#tickets button:has-text("跑测试")')
         agree()
-        page.click('#tickets button:has-text("人工通过")')
+        page.click('#tickets button:has-text("确认通过")')
         agree()
         expect(page.locator('#tickets')).to_contain_text('已通过')
         assert jobs()[0]['accepted'] and calls==['CALL 1 A 1']
@@ -490,7 +490,7 @@ def live(browser,width,desk=False,context=False,mentions=False,locale='zh-CN',sc
         assert not page.locator('#chat img').count()
         page.locator('#tickets button:has-text("结束任务")').first.click()
         agree()
-        expect(page.locator('#tickets')).to_contain_text('结束未通过')
+        expect(page.locator('#tickets')).to_contain_text('已结束，未通过')
         send('@Lead 失联')
         agree()
         expect(page.locator('#tickets')).to_contain_text('结果不明')
