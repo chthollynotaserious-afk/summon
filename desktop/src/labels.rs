@@ -55,6 +55,10 @@ pub fn en(key: &str) -> &str {
     label(key, true)
 }
 
+pub(crate) fn local_text(raw: &str, en: bool) -> String {
+    label(raw, en).to_owned()
+}
+
 pub fn fill(key: &str, args: &[&str]) -> String {
     let mut rest = en(key);
     let mut out = String::with_capacity(rest.len());

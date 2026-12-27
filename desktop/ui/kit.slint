@@ -41,6 +41,9 @@ export struct Row {
     quotable: bool,
     mentionable: bool,
     controlled: bool,
+    hidden-chat: bool,
+    thinking: bool,
+    local: bool,
 }
 
 export component Label inherits Text {
@@ -219,11 +222,15 @@ export component Ticket inherits Hit {
 export component Message inherits Rectangle {
     in property <Row> info;
     in property <bool> active;
+    in property <bool> thinking;
+    in property <int> phase;
     callback clicked();
-    accessible-label: L.t("查看任务 #", "Open ticket #") + info.key;
-    accessible-role: button;
-    accessible-enabled: root.active;
-    accessible-action-default => { if root.active { root.clicked(); } }
+    if !root.info.local: Rectangle {
+        accessible-label: L.t("查看任务 #", "Open ticket #") + root.info.key;
+        accessible-role: button;
+        accessible-enabled: root.active;
+        accessible-action-default => { if root.active { root.clicked(); } }
+    }
     border-radius: 8px;
     border-color: Ink.mute;
     border-width: keys.has-focus ? 1px : 0px;
@@ -250,11 +257,11 @@ export component Message inherits Rectangle {
         }
     }
     private property <length> head: info.origin == "" ? 0px : 46px;
-    height: content.preferred-height + 30px + head;
+    height: head + (root.info.hidden-chat ? 0px : content.preferred-height + 30px);
     background: root.active && pointer.has-hover ? Ink.panel : transparent;
     callback selected(string, string, length, length);
     function context(pos-x:length, pos-y:length) {
-        if pos-y >= root.head && root.info.body != "" {
+        if pos-y >= root.head && !root.info.hidden-chat && root.info.body != "" {
             root.selected("body",root.info.body,root.absolute-position.x + pos-x,root.absolute-position.y + pos-y);
         } else if root.head > 0px && pos-x >= prompt.x && pos-x < prompt.x + prompt.width && pos-y >= prompt.y && pos-y < prompt.y + prompt.height {
             root.selected("origin",root.info.origin,root.absolute-position.x + pos-x,root.absolute-position.y + pos-y);
@@ -275,6 +282,7 @@ export component Message inherits Rectangle {
         }
     }
     HorizontalLayout {
+        visible: !root.info.hidden-chat;
         y: root.head;
         height: parent.height - root.head;
         padding: 10px;
@@ -294,8 +302,22 @@ export component Message inherits Rectangle {
                 Small { text: root.info.subtitle; horizontal-stretch: 1; }
                 Small { text: root.info.stamp; }
             }
-            Text {
-                text: root.info.body == "" ? (root.info.busy ? L.t("已记录原单，等待回执。", "Ticket created. Waiting for a reply.") : root.info.tag) :
+            if root.thinking: HorizontalLayout {
+                height: 22px;
+                spacing: 6px;
+                Small { text: L.t("正在思考", "Thinking"); }
+                for i in 3: Rectangle {
+                    width: 6px; height: 22px;
+                    Rectangle {
+                        y: 8px; height: 6px;
+                        border-radius: 3px;
+                        background: root.phase == i || root.phase < 0 ? Ink.text : Ink.rule;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if !root.thinking: Text {
+                text: root.info.body == "" ? root.info.tag :
                     (root.info.display-body == "" ? root.info.body : root.info.display-body);
                 wrap: word-wrap;
                 color: Ink.text;
@@ -303,7 +325,7 @@ export component Message inherits Rectangle {
                 max-height: 114px;
                 overflow: elide;
             }
-            HorizontalLayout {
+            if !root.info.local: HorizontalLayout {
                 spacing: 10px;
                 Badge { label: "#" + root.info.key + "  ·  " + root.info.tag; strong: root.info.busy; }
                 Small { text: L.t("详情  ›", "Details  ›"); horizontal-stretch: 1; }

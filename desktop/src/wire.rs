@@ -24,6 +24,22 @@ pub struct Item {
     pub quotable: bool,
     pub mentionable: bool,
     pub controlled: bool,
+    #[serde(rename = "hiddenChat")]
+    pub hidden_chat: bool,
+    pub thinking: bool,
+    pub local: bool,
+}
+
+impl Item {
+    // Only an explicit, still-busy request can animate. Keep unexpected
+    // diagnostics visible rather than covering them with an activity hint.
+    pub fn thinking(&self) -> bool {
+        self.thinking && self.busy && !self.local && !self.hidden_chat && self.body.is_empty()
+    }
+
+    pub fn visible_message(&self) -> bool {
+        !self.hidden_chat || !self.origin.is_empty()
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -192,5 +208,33 @@ impl Pipe {
     pub fn capture() -> (Self, mpsc::Receiver<Value>) {
         let (tx, rx) = mpsc::channel();
         (Self(tx), rx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_flags_follow_the_explicit_request_not_a_busy_slot() {
+        let mut row = serde_json::from_value::<Item>(json!({"busy":true})).unwrap();
+        assert!(row.visible_message() && !row.thinking());
+        row.thinking = true;
+        assert!(row.thinking());
+        row.body = "blocked".into();
+        assert!(!row.thinking());
+        row.body.clear();
+        row.busy = false;
+        assert!(!row.thinking());
+        row.busy = true;
+        row.local = true;
+        assert!(!row.thinking());
+        let mut hidden = serde_json::from_value::<Item>(json!({
+            "hiddenChat":true,"busy":true,"thinking":true
+        }))
+        .unwrap();
+        assert!(!hidden.visible_message() && !hidden.thinking());
+        hidden.origin = "my prompt".into();
+        assert!(hidden.visible_message() && !hidden.thinking());
     }
 }

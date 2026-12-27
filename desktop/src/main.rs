@@ -65,10 +65,14 @@ fn row(item: &Item) -> Row {
         quotable: item.quotable,
         mentionable: item.mentionable,
         controlled: item.controlled,
+        hidden_chat: item.hidden_chat,
+        thinking: item.thinking(),
+        local: item.local,
     }
 }
 fn restore(app: &App) {
     let _ = app.show();
+    app.set_obscured(false);
     app.window().with_winit_window(|w| {
         w.set_minimized(false);
         w.focus_window()
@@ -97,16 +101,37 @@ fn fit_display(app: &App) {
 fn quit() {
     let _ = slint::quit_event_loop();
 }
+
+fn reduced_motion() -> bool {
+    if std::env::var("SUMMON_REDUCED_MOTION").as_deref() == Ok("1") {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+        };
+        let mut enabled = 0i32;
+        // SAFETY: the read-only action writes one BOOL to this stack slot.
+        let ok = unsafe {
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0)
+        };
+        ok == 0 || enabled == 0
+    }
+    #[cfg(not(windows))]
+    false
+}
 // This guards stale selections locally. The host rechecks the exact fragment
 // at authorization and dispatch, never routing on the fragment's contents.
 fn current(item: &Fragment, view: &View) -> bool {
     item.group == view.group.as_str()
         && !item.shown.is_empty()
         && view.jobs.iter().take(24).any(|row| {
-            row.key == item.key.as_str()
+            !row.local
+                && row.key == item.key.as_str()
                 && item.quotable == row.quotable
                 && match item.part.as_str() {
-                    "body" => row.body == item.shown.as_str(),
+                    "body" => !row.hidden_chat && row.body == item.shown.as_str(),
                     "origin" => row.origin == item.shown.as_str(),
                     _ => false,
                 }
@@ -161,23 +186,26 @@ fn present(app: &App, s: &View) {
     app.set_project(s.project_name.as_str().into());
     app.set_library_only(s.library_only);
     app.set_active_jobs(rows(
-        s.activity.iter().filter(|j| j.busy),
+        s.activity.iter().filter(|j| !j.local && j.busy),
         List::Activity,
         english,
     ));
     app.set_pending_jobs(rows(
-        s.activity.iter().filter(|j| !j.busy),
+        s.activity.iter().filter(|j| !j.local && !j.busy),
         List::Activity,
         english,
     ));
     app.set_members(rows(&s.members, List::Member, english));
     app.set_quick_seats(rows(s.members.iter().take(3), List::Member, english));
     app.set_groups(rows(&s.groups, List::Group, english));
-    app.set_jobs(rows(&s.jobs, List::Ticket, english));
-    let pending = s.jobs.iter().filter(|j| j.pending);
+    let tickets = s.jobs.iter().filter(|j| !j.local);
+    app.set_jobs(rows(tickets.clone(), List::Ticket, english));
+    let pending = tickets.filter(|j| j.pending);
     app.set_pending_count(pending.clone().count() as i32);
     app.set_recent(rows(pending.take(4), List::Ticket, english));
-    app.set_messages(rows(s.jobs.iter().take(24).rev(), List::Ticket, english));
+    let messages = s.jobs.iter().take(24).rev().filter(|j| j.visible_message());
+    app.set_has_thinking(messages.clone().any(Item::thinking));
+    app.set_messages(rows(messages, List::Ticket, english));
     app.set_quotas(ModelRc::new(VecModel::from(
         s.quotas
             .iter()
@@ -565,6 +593,7 @@ impl Display {
             "exit" => quit(),
             "mini" => app.invoke_signal("mini".into()),
             "hide" => {
+                app.set_obscured(true);
                 let _ = app.hide();
             }
             "update" => pipe.send(json!({"action":"update","op":arg,"group":group,
@@ -623,6 +652,7 @@ impl Display {
             "send" | "interject" | "compose" => {
                 let stop = stopping(arg);
                 if stop {
+                    app.set_has_thinking(false);
                     app.set_modal("".into());
                     app.set_interject(false);
                     app.set_quote(Default::default());
@@ -721,6 +751,8 @@ fn shortcuts(app: &App) {
             return EventResult::Propagate;
         };
         match event {
+            WindowEvent::Occluded(obscured) => a.set_obscured(*obscured),
+            WindowEvent::CloseRequested => a.set_obscured(true),
             WindowEvent::RedrawRequested if first_frame => {
                 first_frame = false;
                 fit_display(&a);
@@ -871,6 +903,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mode = language::current();
     app.set_english(language::english(&mode));
     app.set_language(mode.into());
+    app.set_reduced_motion(reduced_motion());
     composer::bind(&app);
     app.set_version(env!("CARGO_PKG_VERSION").into());
     if guide::first() {
