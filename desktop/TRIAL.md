@@ -1,4 +1,4 @@
-# Summon 桌面预发布版 v1.1.0-rc.1
+# Summon 桌面预发布版 v1.1.0-rc.2
 
 [English](README.en.md) · Windows 包经 Wine 兼容层试跑，Windows 真机仍待验证。
 
@@ -63,3 +63,7 @@ $cli.subscription = 'no-overage'
 MANIFEST.sha256 列出包内各文件的摘要。整体下载摘要应与提供者在独立渠道给出的值一致。许可证见 LICENSE、licenses 和便携包中的 runtime/LICENSE.txt。试用包未签名。请勿将密钥或私人账本随包分发。
 
 要卸载，先确认没有在途任务或需要保存的回执，从「窗口」停止核心，再移除解压目录。账本与用户配置不在应用目录，保留它们即可重装后继续查看历史。手工试用建立的目录请单独处理，勿误删正式账本。
+
+## 桌面更新
+
+「更新」在启动和每 12 小时异步检查本仓库的 GitHub Releases，核对签名、主线检查和包摘要后自动暂存同包型的小版本。可关闭自动检查或手动检查。完全离线启动可预设 SUMMON_DESKTOP_OFFLINE=1。请先结束工单、关闭其他项目、保存草稿。确认重启后才会交换应用目录。保留应用目录外的本地数据。详见[更新与回滚](https://github.com/chthollynotaserious-afk/summon/blob/v1.1.0-rc.2/docs/desktop/updates.md)。

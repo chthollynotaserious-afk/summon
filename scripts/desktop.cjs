@@ -7,7 +7,7 @@ const {spawn}=require('node:child_process');
 const base=path.resolve(__dirname,'..'),win=process.platform==='win32';
 const args=process.argv.slice(2),demo=args.includes('--demo');
 if(demo){
-  for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&name!=='SUMMON_DESKTOP_BIN')delete process.env[name];
+  for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&!['SUMMON_DESKTOP_BIN','SUMMON_DESKTOP_OFFLINE'].includes(name))delete process.env[name];
   process.env.SUMMON_ROOM_HOME=path.join(os.homedir(),'.summon','desktop-demo');
   process.env.SUMMON_PI_CONFIG=path.join(base,'config','pi.demo.example.json');
 }
@@ -47,7 +47,7 @@ function service(config,reply){
   const {runtime}=require('../src/pi/runtime.cjs');
   const file=program(),{address:addr,release}=instance(config);
   if(!release)return activate(addr,reply);
-  let r,gui,shutting=false,attached=false;
+  let r,gui,updates,shutting=false,attached=false;
   const waiting=new Set();
   function done(status){
     for(const fn of waiting)fn(status);
@@ -74,7 +74,7 @@ function service(config,reply){
     const write=event=>{
       if(!child.stdin.destroyed&&!child.stdin.writableEnded)child.stdin.write(JSON.stringify(event)+'\n');
     };
-    const session=attach(r,write,shutdown);
+    const session=attach(r,write,shutdown,updates);
     const connection=gui={child,write,session,ready:false};
     const timeout=setTimeout(()=>{if(!connection.ready)child.kill()},20000);
     function disconnect(){
@@ -126,10 +126,13 @@ function service(config,reply){
     open(msg=>{if(!socket.destroyed)socket.end(msg+'\n')});
   });
   server.maxConnections=16;
-  server.once('close',release);
+  server.once('close',()=>{updates?.close();release()});
   server.on('error',()=>reply('无法建立本地激活通道'));
   server.listen(addr,()=>{
     try{
+      updates=require('../src/pi/desktop-update.cjs').manager({
+        root:base,args:args.slice(1),offline:process.env.SUMMON_DESKTOP_OFFLINE==='1'
+      });
       r=runtime(config);
       if(demo&&!r.c.positions().length){
         r.c.positions('lead','demo-codex');
@@ -140,6 +143,16 @@ function service(config,reply){
   });
 }
 async function main(){
+  if(args[0]==='--health'&&args.length===2){
+    const {installedAt}=require('../src/pi/desktop-update.cjs');
+    check(installedAt(base).version===args[1]);
+    require('../src/pi/desktop.cjs');
+    require('../src/pi/runtime.cjs');
+    const probe=require('node:child_process').spawnSync(program(),['--health',args[1]],
+      {cwd:base,windowsHide:true,stdio:'ignore',env:guiEnvironment(),timeout:20000,shell:false});
+    check(!probe.error&&probe.status===0,'桌面组件启动检查失败');
+    return;
+  }
   check(args.every(x=>['--demo','--serve'].includes(x)),'node scripts/desktop.cjs [--demo]');
   check(!args.includes('--serve')||process.send,'请通过启动器打开桌面');
   const config=readConfig();

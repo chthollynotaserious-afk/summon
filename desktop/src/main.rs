@@ -200,6 +200,30 @@ impl Display {
                     app.set_modal("detail".into());
                 }
             }
+            Frame::Update {
+                enabled,
+                available,
+                label,
+                next,
+                notes,
+                token,
+                stage,
+                progress,
+            } => {
+                app.set_up_auto(enabled);
+                app.set_up_supported(available);
+                app.set_up_caption(label.into());
+                app.set_up_version(next.into());
+                app.set_up_notes(notes.into());
+                app.set_up_stage(stage.into());
+                app.set_up_progress(progress);
+                if !token.is_empty() && app.get_modal() == "update" {
+                    app.set_modal("upgrade".into());
+                } else if token.is_empty() && app.get_modal() == "upgrade" {
+                    app.set_modal("update".into());
+                }
+                app.set_up_token(token.into());
+            }
             Frame::Show => app.invoke_signal("show".into()),
             Frame::Notify { event } => app.invoke_signal(event.into()),
             Frame::Quit => quit(),
@@ -214,6 +238,8 @@ impl Display {
             "hide" => {
                 let _ = app.hide();
             }
+            "update" => pipe.send(json!({"action":"update","op":arg,"group":group,
+                "token":app.get_up_token().as_str()})),
             "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
             "approve" | "reject" => {
                 if let Some(id) = self.confirmation.take() {
@@ -335,6 +361,9 @@ fn shortcuts(app: &App) {
                     if matches!(a.get_modal().as_str(), "reading" | "file" | "browse") {
                         a.invoke_act("clear".into(), "".into());
                     }
+                    if a.get_modal() == "upgrade" {
+                        a.invoke_act("update".into(), "cancel".into());
+                    }
                     if a.get_modal() == "confirm" {
                         a.invoke_act("reject".into(), "".into());
                     }
@@ -351,9 +380,11 @@ fn shortcuts(app: &App) {
     });
 }
 fn main() -> Result<(), slint::PlatformError> {
-    if !std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--attached")
+    let health = std::env::args_os().nth(1).is_some_and(|v| v == "--health");
+    if !health
+        && !std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--attached")
     {
         return launcher::run();
     }
@@ -373,6 +404,12 @@ fn main() -> Result<(), slint::PlatformError> {
         })
         .select()?;
     let app = App::new()?;
+    if health {
+        if std::env::args().nth(2).as_deref() != Some(env!("CARGO_PKG_VERSION")) {
+            std::process::exit(2);
+        }
+        return Ok(());
+    }
     app.set_version(env!("CARGO_PKG_VERSION").into());
     let shell = shell::Shell::new(&app)?;
     let owner = app.as_weak();

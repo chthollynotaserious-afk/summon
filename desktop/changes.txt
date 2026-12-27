@@ -1,0 +1,2 @@
+桌面新增 GitHub 更新检查和自动暂存。打开「更新」可手动检查或关闭自动检查。只在空闲并确认重启后安装，保留旧目录以便回滚。
+Desktop can check GitHub Releases and stage verified downloads. Open 更新 to check manually or disable automatic checks. Installation needs an idle core and your confirmation. A backup is retained for recovery.

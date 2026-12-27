@@ -70,6 +70,7 @@ ledger = (ledger_home/'room.sqlite').as_uri()+'?mode=ro'
 env = {k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
 env.update(data['env'], HOME=data['root'], USERPROFILE=data['root'])
 env['SLINT_SCALE_FACTOR'] = '1'
+env['SUMMON_DESKTOP_OFFLINE'] = '1'
 suite=local(data['root'])/'reviewed suite.cjs'
 suite.write_text("""const test=require('node:test'),assert=require('node:assert/strict');
 test('run',t=>{
