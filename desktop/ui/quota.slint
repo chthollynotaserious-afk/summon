@@ -21,14 +21,14 @@ export component QuotaRow inherits VerticalLayout {
     padding-right: 8px;
     padding-top: 3px;
     padding-bottom: 4px;
-    spacing: 3px;
+    spacing: 5px;
     HorizontalLayout {
-        height: 20px;
+        height: 22px;
         spacing: 6px;
-        Label { text: root.info.title; horizontal-stretch: 1; font-size: 13px; font-weight: 580; }
+        Label { text: root.info.title; horizontal-stretch: 1; font-weight: 600; }
         Small {
             text: root.info.tag;
-            font-size: 13px;
+            font-size: 14px;
             color: root.info.held ? Ink.alert : root.info.fresh ? Ink.text : Ink.mute;
         }
     }
@@ -58,7 +58,8 @@ export component QuotaRow inherits VerticalLayout {
         text: root.info.detail;
         wrap: word-wrap;
         color: Ink.mute;
-        font-size: 12px;
+        font-size: 13px;
+        line-height-factor: 1.12;
     }
 }
 

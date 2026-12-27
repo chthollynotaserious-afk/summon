@@ -1,7 +1,7 @@
 import { Header, MoreMenu, CaptionButtons } from "header.slint";
 import { Guide } from "guide.slint";
 import { ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
-import { L, Ink, Row, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticket, Message } from "kit.slint";
+import { L, Ink, Row, TextPart, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticket, Message } from "kit.slint";
 
 import { SessionPanel } from "sessions.slint";
 import { LibraryPanel } from "library.slint";
@@ -9,7 +9,7 @@ import { Clients, ClientDraft } from "clients.slint";
 import { Meter, QuotaRow, FloorDialog } from "quota.slint";
 import { Fragment, MessageMenu } from "quote.slint";
 import { Composer, ComposeMode, Choice } from "composer.slint";
-export { Row, Meter, Fragment, ClientDraft, ComposeMode, Choice }
+export { Row, Meter, Fragment, ClientDraft, ComposeMode, Choice, TextPart }
 
 component PermissionOption inherits Hit {
     in property <string> title;
@@ -64,6 +64,11 @@ export component App inherits Window {
     in property <string> language;
     in property <bool> windows-frame;
     no-frame: root.windows-frame;
+    in property <string> latin-font;
+    in property <string> chinese-font <=> Ink.cjk;
+    in property <string> mono-font <=> Ink.mono;
+    pure callback has-cjk(string) -> bool;
+    default-font-family: root.windows-frame && !root.english ? root.chinese-font : root.latin-font;
     out property <length> drag-end: header.drag-end;
     title: "Summon";
     icon: @image-url("mark.svg");
@@ -112,6 +117,9 @@ export component App inherits Window {
     in-out property <string> dest-title;
     in-out property <bool> setting-confirm;
     private property <bool> compact-en: root.english && root.width <= 1070px;
+    // The group title, two sides of the conversation and editor share
+    // the same 800 logical pixel measure, independent of the sidebar.
+    private property <length> gutter: max(24px, (root.width - sidebar.width - 801px) / 2);
     private property <bool> top-stop: root.width >= (root.windows-frame ? 1180px : 980px) || root.height >= 750px;
     private property <length> frame-gap: root.windows-frame && root.width < 1000px ? 30px : 0px;
     function top(action: string) {
@@ -266,8 +274,8 @@ export component App inherits Window {
                     height: 65px;
                     padding-top: 18px;
                     padding-bottom: 18px;
-                    padding-left: 24px;
-                    padding-right: 22px;
+                    padding-left: root.gutter;
+                    padding-right: root.gutter - 2px;
                     spacing: 10px;
                     Label { text: root.group-name; font-size: 18px; font-weight: 650; }
                     if root.paused || root.halted || root.unresolved > 0: Badge {
@@ -311,12 +319,16 @@ export component App inherits Window {
                     content-y: min(0px, self.visible-height - self.content-height);
                     VerticalLayout {
                         width: chat.visible-width;
-                        padding: 16px;
-                        spacing: 1px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        padding-left: root.gutter - 10px;
+                        padding-right: root.gutter - 10px;
+                        spacing: 5px;
                         alignment: start;
                         for msg in root.messages: Message {
                             info: msg;
                             active: root.free && !msg.local;
+                            cjk: root.has-cjk(msg.origin) || root.has-cjk(msg.body);
                             thinking: root.has-thinking && msg.thinking && root.modal != "confirm";
                             phase: root.reduced-motion ? -1 : root.phase;
                             clicked => { root.inspect(msg.key, msg.enabled, msg.state); }
@@ -331,8 +343,8 @@ export component App inherits Window {
                     }
                 }
                 VerticalLayout {
-                    padding-left: 24px;
-                    padding-right: 24px;
+                    padding-left: root.gutter;
+                    padding-right: root.gutter;
                     padding-bottom: 19px;
                     spacing: 10px;
                     HorizontalLayout {
@@ -374,6 +386,7 @@ export component App inherits Window {
                         height: root.height < 700px ? 72px : 96px;
                         compact: root.height < 610px;
                         enabled: root.free;
+                        cjk: root.has-cjk(root.draft);
                         text <=> root.draft;
                         mode: root.mode;
                         members: root.members;
@@ -475,7 +488,7 @@ export component App inherits Window {
     }
     if root.guide-step > 0 && root.free && !root.editing: Guide {
         width: min(484px, root.width - sidebar.width - 44px);
-        x: (self.step == 1 || self.step == 5) ? 24px : root.width - sidebar.width - self.width - 18px;
+        x: (self.step == 1 || self.step == 5) ? root.gutter : root.width - sidebar.width - self.width - root.gutter + 6px;
         y: min(root.height - self.height - (root.height < 700px ? 165px : 199px),
             self.step == 2 ? 117px : self.step == 4 ? 306px : self.step == 6 ? 306px : root.height);
         step: root.guide-step; demo: root.demo; desk: root.desk;

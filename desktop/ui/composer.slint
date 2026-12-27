@@ -11,6 +11,7 @@ export component Composer inherits Rectangle {
     in-out property <string> text;
     in property <bool> enabled;
     in property <bool> compact;
+    in property <bool> cjk;
     in property <string> placeholder;
     in property <[Row]> members;
     in property <ComposeMode> mode;
@@ -83,6 +84,8 @@ export component Composer inherits Rectangle {
                 selection-background-color: Ink.text;
                 selection-foreground-color: Ink.paper;
                 font-size: 18px;
+                font-family: root.cjk ? Ink.cjk : "";
+                line-height-factor: 1.12;
                 edited => { root.dismissed = false; root.index = 0; }
                 cursor-position-changed(p) => {
                     if p.y + scroll.content-y < 0px {

@@ -9,6 +9,7 @@ mod presentation;
 mod preview;
 mod reports;
 mod shell;
+mod typography;
 #[cfg(windows)]
 mod win_idle;
 #[cfg(any(windows, test))]
@@ -24,7 +25,7 @@ use wire::{Frame, Item, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode } from "ui/app.slint";
+    export { App, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode, TextPart } from "ui/app.slint";
 }
 
 fn meter(q: &wire::Quota) -> Meter {
@@ -59,6 +60,7 @@ fn row(item: &Item) -> Row {
         origin: item.origin.as_str().into(),
         body: item.body.as_str().into(),
         display_body: Default::default(),
+        parts: Default::default(),
         stamp: item.stamp.as_str().into(),
         tag: item.tag.as_str().into(),
         route: item.route.as_str().into(),
@@ -207,7 +209,7 @@ fn present(app: &App, s: &View) {
     app.set_recent(rows(pending.take(4), List::Ticket, english));
     let messages = s.jobs.iter().take(24).rev().filter(|j| j.visible_message());
     app.set_has_thinking(messages.clone().any(Item::thinking));
-    app.set_messages(rows(messages, List::Ticket, english));
+    app.set_messages(rows(messages, List::Chat, english));
     app.set_quotas(ModelRc::new(VecModel::from(
         s.quotas
             .iter()
@@ -901,6 +903,15 @@ fn main() -> Result<(), slint::PlatformError> {
         .select()?;
     let app = App::new()?;
     app.set_windows_frame(cfg!(windows));
+    #[cfg(windows)]
+    launcher::set_ui_fonts(&app);
+    #[cfg(not(windows))]
+    if std::env::var_os("SLINT_DEFAULT_FONT").is_none()
+        && std::env::var_os("SLINT_FONT_PATH").is_none()
+    {
+        app.set_chinese_font("Noto Sans CJK SC".into());
+    }
+    app.on_has_cjk(|text| typography::cjk(&text));
     if health {
         if std::env::args().nth(2).as_deref() != Some(env!("CARGO_PKG_VERSION")) {
             std::process::exit(2);
