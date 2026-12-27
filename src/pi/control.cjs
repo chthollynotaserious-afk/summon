@@ -873,6 +873,22 @@ function controller(config){
     }
     return j;
   }
+  // A visible page of receipts shares one read snapshot and one accounting
+  // lookup. Looking at the timeline never acknowledges a background message.
+  function jobDetails(ids,group){
+    check(Array.isArray(ids)&&ids.length<=24,'invalid job page');
+    if(!ids.length)return [];
+    return tx((get,put,del,db)=>{
+      let counts;
+      return ids.map(id=>{
+        const j=job(get,id);
+        if(group!==undefined)check((j.group||'default')===group,'wrong group');
+        if(active(j))return j;
+        if(counts===undefined)counts=disputes(get,db);
+        return flag(detail(get,j),counts);
+      });
+    },true);
+  }
   function open(id){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
@@ -1041,9 +1057,6 @@ function controller(config){
     });
   }
   return {board,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
-    job:id=>tx((get,put,del,db)=>{
-      const j=job(get,id);
-      return active(j)?j:flag(detail(get,j),disputes(get,db));
-    },true)};
+    jobDetails,job:id=>jobDetails([id])[0]};
 }
 module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

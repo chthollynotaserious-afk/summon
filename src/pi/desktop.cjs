@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
-const {active}=require('./control.cjs');
+const {active,routeKey}=require('./control.cjs');
 const {text,labels}=require('./commands.cjs');
 
 // Windows named pipes accept multiple servers. Lock an empty sibling file
@@ -35,7 +35,8 @@ const time=t=>Number.isSafeInteger(t)?new Date(t).toLocaleTimeString('zh-CN',{ho
 const tag=j=>j.accepted?'已验收':j.closed?'已结束':j.stopRequested&&j.state==='running'?'请求中断':
   j.verification==='passed'?'已验证':j.verification==='checking'?'验证中':
     j.state==='returned'?'待验收':j.state==='unknown'?'待核实':labels[j.state]||j.state;
-function projection(r,s,group,dark){
+const inFlight=j=>['reserved','running','waiting'].includes(j.state);
+function projection(r,s,group,dark,inputs=new Map()){
   const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
   const description=route=>{
     const cli=profiles.get(route.id);
@@ -57,13 +58,18 @@ function projection(r,s,group,dark){
   const groups=s.groups.map(g=>({key:g.id,title:g.name,
     tag:String(s.jobs.filter(j=>j.group===g.id&&!j.closed&&!j.accepted&&(active(j)||j.state==='returned')).length)}));
   const own=s.jobs.filter(j=>j.group===group).sort((a,b)=>b.number-a.number);
+  const page=r.c.jobDetails(own.slice(0,24).map(j=>j.number),group);
   const jobs=own.map((j,i)=>{
-    // No other room's text and no copy of the prompt. Full details are an
-    // explicit /summon show action, which also marks the original ticket read.
-    const info=i<24?r.c.job(j.number):{};
-    return {key:id(j.number),title:j.position?role(j.position):j.target,subtitle:j.route,
+    const info=page[i]||{};
+    // Never relabel an old receipt with the name of a replacement profile.
+    const original=r.config.routes.find(t=>t.id===j.route&&routeKey(t)===info.routeHash);
+    const subtitle=[original?description(original).title:j.route,info.model,info.effort].filter(Boolean).join('  ·  ');
+    const pending=j.state==='unknown'?'结果待核实，请核对原单，勿重复派发。':
+      j.stopRequested?'已请求中断，等待原单状态更新。':j.reason;
+    return {key:id(j.number),title:j.position?role(j.position):j.target,subtitle,
+      origin:inputs.get(j.number)||'',
       tag:tag(j),busy:active(j),enabled:!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
-      body:clip(text(info.output?require('../wish.cjs').render(info):j.reason||''),260)};
+      body:clip(text(info.output?require('../wish.cjs').render(info):pending||''),260)};
   });
   const quotas=[],deadlines=[];
   for(const [target,v] of Object.entries(s.quota)){
@@ -88,12 +94,26 @@ function projection(r,s,group,dark){
   }
   return {kind:'state',project:s.project,group,groups,members,choices,jobs,quotas,
     paused:!!s.paused,halted:!!s.halted,floor:s.floor,demo:s.demo,dark,desk:s.desk,
-    cliError:!!s.clients?.error,running:s.jobs.filter(active).length,waiting:own.length,
+    cliError:!!s.clients?.error,running:s.jobs.filter(inFlight).length,unresolved:s.jobs.filter(j=>j.state==='unknown').length,
     nextDeadline:Math.min(...deadlines.filter(t=>t>Date.now()))};
 }
 
 function attach(runtime,write,shutdown){
-  const {c,config}=runtime,chat=conversations(runtime);
+  const {c,config}=runtime,inputs=new Map();
+  const chat=conversations({...runtime,async submit(...args){
+    const turn=operation;
+    const result=await runtime.submit(...args);
+    if(!closed&&turn&&operation===turn&&Number.isSafeInteger(result.number)){
+      turn.tickets.push('#'+result.number);
+      // Only the user's typed line, never injected memory, instructions,
+      // command parameters or file data. Lives in this window and group only.
+      if(!turn.line.trimStart().startsWith('/')){
+        inputs.set(result.number,clip(text(turn.line.trim()).replace(/\s+/g,' '),160));
+        if(inputs.size>24)inputs.delete(inputs.keys().next().value);
+      }
+    }
+    return result;
+  }});
   const key='pi:desktop:'+hash(JSON.stringify([config.project,!!config.demo]));
   const settings=tx(get=>get(key))||{};
   let dark=settings.dark===true;
@@ -122,10 +142,10 @@ function attach(runtime,write,shutdown){
       note('确认已失效','岗位或控制状态已变化，请重新提交。');
     }
     generation=snapshot.generation;
-    const view=projection(runtime,snapshot,s.group,dark);
+    const view=projection(runtime,snapshot,s.group,dark,inputs);
     const settled=new Map(snapshot.jobs.map(j=>[j.number,j.state]));
     const balance=JSON.stringify([view.halted,view.quotas.filter(q=>q.tag!=='未知').map(q=>q.tag)]);
-    if(observed&&snapshot.jobs.some(j=>!['reserved','running','waiting'].includes(j.state)&&
+    if(observed&&snapshot.jobs.some(j=>!inFlight(j)&&
         observed.get(j.number)!==j.state))emit({kind:'notify',event:'receipt'});
     if(limits!==undefined&&balance!==limits)emit({kind:'notify',event:'quota'});
     observed=settled;limits=balance;
@@ -153,6 +173,7 @@ function attach(runtime,write,shutdown){
   }catch{note('文件事件不可用','请手动刷新。')}
 
   async function receive(data){
+    let turn;
     try{
       check(!closed&&Number.isSafeInteger(data.seq)&&data.seq>seen,'忽略重复请求');
       seen=data.seq;
@@ -162,14 +183,14 @@ function attach(runtime,write,shutdown){
       if(action==='theme'){dark=!dark;save();return refresh()}
       if(action==='shutdown'){
         check(data.confirmed===true,'请确认停止核心');
-        check(!operation&&!s.pending&&!c.board().jobs.some(j=>['reserved','running','waiting'].includes(j.state)||
+        check(!operation&&!s.pending&&!c.board().jobs.some(j=>inFlight(j)||
           j.verification==='checking'),'有在途或待确认的操作，请先处理或仅退出窗口');
         return shutdown();
       }
       if(action==='switch'||action==='create'){
         const next=action==='create'?c.createGroup(data.name).id:group;
         check(c.board().groups.some(x=>x.id===next),'未知群组');
-        cancel();s.group=next;save();
+        cancel();if(next!==s.group)inputs.clear();s.group=next;save();
         return refresh(true);
       }
       check(stop||group===s.group,'当前群已变化，请重新选择');
@@ -184,9 +205,9 @@ function attach(runtime,write,shutdown){
         emit({kind:'cancel'});
       }else{
         check(action==='send'&&!operation&&!s.pending,'请先处理当前请求');
-        operation={line};
+        operation={line,tickets:[]};
       }
-      const turn=operation;
+      turn=operation;
       const options={interject:data.interject===true};
       if(!stop&&action==='send'&&data.citation!==undefined)options.material=files.take(data.citation);
       const reply=await chat.run(s,data,options);
@@ -195,24 +216,25 @@ function attach(runtime,write,shutdown){
         emit({kind:'question',...reply});
       }else{
         operation=null;
-        if(reply.error)note('未执行',reply.error);
+        if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
+        else if(reply.error)note('未执行',reply.error);
         else if(stop)note('已暂停新派发 · 已请求中断','远端和未决任务仍须核对原单。');
-        else if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
         else if(/^\/summon (show|check|clients|usage|status|verify|review|context|quota)\b/.test(turn.line))
           note(turn.line,reply.result,true);
         else if(/^\/summon slot /.test(turn.line))note('岗位已更新','仅更改岗位，未派发任务。');
         else if(/^\/summon close /.test(turn.line))note('已结束并释放岗位','未标记为验收通过。');
         else if(/^\/summon (pause|resume)\b/.test(turn.line))note('控制状态已更新','不会重新发送原任务。');
+        else if(turn.tickets.length)note('工单已登记 '+turn.tickets.join('、'),'请查看各收件人的实际状态。\n'+reply.result);
         else note('处理结果',reply.result||'请查看任务列表。');
       }
       refresh();
     }catch(e){
-      if(!s.pending)operation=null;
+      if(turn&&turn===operation&&!s.pending)operation=null;
       note('未执行',e.message);
     }
   }
   return {receive,refresh,close(){
-    closed=true;chat.close();files.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;chat.close();files.clear();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance};

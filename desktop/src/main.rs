@@ -20,6 +20,7 @@ fn row(item: &Item) -> Row {
         title: item.title.as_str().into(),
         initial: item.title.chars().next().unwrap_or('?').to_string().into(),
         subtitle: item.subtitle.as_str().into(),
+        origin: item.origin.as_str().into(),
         body: item.body.as_str().into(),
         stamp: item.stamp.as_str().into(),
         tag: item.tag.as_str().into(),
@@ -39,6 +40,26 @@ fn restore(app: &App) {
         w.set_minimized(false);
         w.focus_window()
     });
+}
+fn fit_display(app: &App) {
+    let window = app.window();
+    let Some(Some(screen)) =
+        window.with_winit_window(|w| w.current_monitor().or_else(|| w.primary_monitor()))
+    else {
+        return;
+    };
+    // Keep space for the taskbar and decorations on laptop displays. Do
+    // this once on launch, never undo a user's subsequent manual resize.
+    let scale = window.scale_factor();
+    let extent = screen.size();
+    let width = (extent.width as f32 / scale - 48.).clamp(820., 1136.);
+    let height = (extent.height as f32 / scale - 96.).clamp(432., 780.);
+    if width < 1136. || height < 780. {
+        window.set_size(slint::PhysicalSize::new(
+            (width * scale).round() as u32,
+            (height * scale).round() as u32,
+        ));
+    }
 }
 fn quit() {
     let _ = slint::quit_event_loop();
@@ -62,8 +83,10 @@ fn present(app: &App, s: &View) {
     app.set_group_name(title.into());
     app.set_project(s.project.as_str().into());
     app.set_members(rows(&s.members));
+    app.set_quick_seats(rows(s.members.iter().take(3)));
     app.set_groups(rows(&s.groups));
     app.set_jobs(rows(&s.jobs));
+    app.set_recent(rows(s.jobs.iter().take(4)));
     app.set_messages(rows(s.jobs.iter().take(24).rev()));
     app.set_quotas(rows(&s.quotas));
     app.set_paused(s.paused);
@@ -74,6 +97,7 @@ fn present(app: &App, s: &View) {
     app.set_cli_error(s.cli_error);
     app.set_floor(s.floor.to_string().into());
     app.set_running(s.running);
+    app.set_unresolved(s.unresolved);
     if app.get_modal() == "member" {
         member(app, s, &app.get_seat());
     }
@@ -246,11 +270,16 @@ fn shortcuts(app: &App) {
     use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
     let weak = app.as_weak();
     let mut mods = ModifiersState::empty();
+    let mut first_frame = true;
     app.window().on_winit_window_event(move |_, event| {
         let Some(a) = weak.upgrade() else {
             return EventResult::Propagate;
         };
         match event {
+            WindowEvent::RedrawRequested if first_frame => {
+                first_frame = false;
+                fit_display(&a);
+            }
             WindowEvent::DroppedFile(path)
                 if a.get_modal().is_empty() && a.get_citation().is_empty() =>
             {

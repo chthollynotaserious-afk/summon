@@ -47,7 +47,7 @@ function service(config,reply){
   const {runtime}=require('../src/pi/runtime.cjs');
   const file=program(),{address:addr,release}=instance(config);
   if(!release)return activate(addr,reply);
-  let r,gui,shutting=false;
+  let r,gui,shutting=false,attached=false;
   const waiting=new Set();
   function done(status){
     for(const fn of waiting)fn(status);
@@ -63,7 +63,7 @@ function service(config,reply){
   }
   function open(ready){
     if(shutting)return ready('closed');
-    if(gui?.ready&&gui.child.exitCode===null&&!gui.child.stdin.destroyed){
+    if(gui?.ready&&!gui.disconnected&&gui.child.exitCode===null&&!gui.child.stdin.destroyed){
       gui.write({kind:'show'});
       return ready('restored');
     }
@@ -77,20 +77,25 @@ function service(config,reply){
     const session=attach(r,write,shutdown);
     const connection=gui={child,write,session,ready:false};
     const timeout=setTimeout(()=>{if(!connection.ready)child.kill()},20000);
+    function disconnect(){
+      if(connection.disconnected)return;
+      connection.disconnected=true;
+      session.close();
+    }
     function detach(){
       clearTimeout(timeout);
-      session.close();
+      disconnect();
       if(gui!==connection)return;
       gui=null;
       if(!connection.ready){
         done('GUI 启动失败，请检查桌面会话、字体和运行库');
-        shutdown();
+        if(!attached)shutdown();
       }else if(waiting.size&&!shutting)open(()=>{});
     }
     child.once('error',detach);
     child.once('close',detach);
-    child.stdin.once('error',()=>session.close());
-    child.stdout.once('end',()=>session.close());
+    child.stdin.once('error',disconnect);
+    child.stdout.once('end',disconnect);
     child.stdout.setEncoding('utf8');
     let buffer='';
     child.stdout.on('data',chunk=>{
@@ -106,6 +111,7 @@ function service(config,reply){
             check(request.action==='ready');
             session.refresh(true);
             connection.ready=true;
+            attached=true;
             clearTimeout(timeout);
             done('opened');
           }else session.receive(request);

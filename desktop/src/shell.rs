@@ -105,6 +105,8 @@ impl Shell {
             "待确认"
         } else if app.get_running() > 0 {
             "等待回执"
+        } else if app.get_unresolved() > 0 {
+            "待核实"
         } else {
             "就绪"
         };

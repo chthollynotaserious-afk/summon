@@ -15,6 +15,7 @@ export struct Row {
     title: string,
     initial: string,
     subtitle: string,
+    origin: string,
     body: string,
     tag: string,
     stamp: string,
@@ -182,10 +183,26 @@ export component Ticket inherits Hit {
 
 export component Message inherits Hit {
     in property <Row> info;
+    private property <length> head: info.origin == "" ? 0px : 46px;
     hint: "查看任务 #" + info.key;
-    height: content.preferred-height + 30px;
+    height: content.preferred-height + 30px + head;
     background: root.hover ? Ink.panel : transparent;
+    if root.head > 0px: Rectangle {
+        x: parent.width - self.width - 10px;
+        y: 4px;
+        height: 36px;
+        width: min(parent.width - 60px, caption.preferred-width + 26px);
+        background: Ink.dim;
+        border-radius: 10px;
+        caption := Label {
+            x: 13px;
+            width: parent.width - 26px;
+            text: "我   ·   " + root.info.origin;
+        }
+    }
     HorizontalLayout {
+        y: root.head;
+        height: parent.height - root.head;
         padding: 10px;
         padding-top: 14px;
         spacing: 12px;

@@ -151,17 +151,13 @@ def alive(p):
     return p and p.is_running() and p.status() != psutil.STATUS_ZOMBIE
 
 
-def launch():
+def launch(copies=1):
     global wid,gui,core
     cmd=[APP/'Summon','--live'] if APP!=ROOT else ['node','scripts/desktop.cjs']
     if WIN:
         cmd=[loader,APP/'Summon.exe','--live']
-    if WIN:
-        # The detached host owns private Win32 pipes. Only the outer Wine
-        # launcher inherits the test runner's Unix file descriptors.
-        sp.run(cmd,cwd=APP,env=env,timeout=30,stdout=sp.DEVNULL,check=True)
-    else:
-        run(*cmd,cwd=APP,env=env)
+    launchers=[sp.Popen(cmd,cwd=APP,env=env,stdout=sp.DEVNULL) for _ in range(copies)]
+    assert all(p.wait(timeout=30)==0 for p in launchers)
     handles=x('search','--sync','--onlyvisible','--name','^Summon$').splitlines()
     assert len(handles)==1,'multiple desktop instances'
     wid=handles[0]
@@ -183,8 +179,11 @@ def launch():
     time.sleep(.32)
 
 
-def end_gui():
-    key('ctrl+q')
+def end_gui(abrupt=False):
+    if abrupt:
+        gui.kill()
+    else:
+        key('ctrl+q')
     until(lambda:not alive(gui))
     assert alive(core)
 
@@ -196,22 +195,65 @@ def close_job():
     until(lambda:jobs()[-1].get('closed'))
 
 
-def shutdown():
+def shutdown(busy=False):
     click(935,32)
     click(541,462)
     click(762,488)
-    until(lambda:not alive(core) and not alive(gui))
+    if busy:
+        assert alive(core) and alive(gui) and jobs()[-1]['state']=='running'
+    else:
+        until(lambda:not alive(core) and not alive(gui))
+
+
+def weekly(used):
+    # Synthetic quota metadata in the same temporary project. Never use the
+    # platform's quota reader, an installed provider or a real user's home.
+    js="""const q=require('./src/pi/quota.cjs'),config=require('./src/pi/config.cjs').readConfig();
+    q.updateCodex(config.project,async()=>({primary:{windowDurationMins:10080,
+    usedPercent:Number(process.argv[1]),resetsAt:Math.floor(Date.now()/1000)+900}}));"""
+    exe=[loader,WIN] if WIN else ['node']
+    sp.run([*exe,'-e',js,str(used)],cwd=APP,env=env,check=True,timeout=15,stdout=sp.DEVNULL)
+    time.sleep(.55)
 
 
 def metric(p):
     return [p.memory_info().rss,sum(p.cpu_times()[:2])]
 
 
+def measure(label,**processes):
+    time.sleep(2)
+    start=time.monotonic()
+    before={name:metric(p) for name,p in processes.items()}
+    time.sleep(12)
+    duration=time.monotonic()-start
+    for name,p in processes.items():
+        rss,cpu=before[name]
+        end,used=metric(p)
+        print('IDLE',label,name,'rss_bytes',rss,end,'cpu_seconds',
+              round(used-cpu,4),'wall_seconds',round(duration,2),flush=True)
+
+
+def baseline():
+    # The ordinary CLI exits when finished. For a like-for-like in-memory
+    # comparison, keep just the same Pi runtime after one local status query.
+    code="""const r=require('./src/pi/runtime.cjs').runtime(require('./src/pi/config.cjs').readConfig());
+    r.c.status();
+    process.stdin.resume();
+    process.stdout.write('ready\\n');"""
+    p=sp.Popen(['node','-e',code],env=env,cwd=APP,stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+    try:
+        assert p.stdout.readline().strip()=='ready'
+        measure('runtime-only',node=psutil.Process(p.pid))
+    finally:
+        p.communicate(timeout=5)
+
+
 try:
-    launch()
+    launch(3)
     initial=gui.pid
     launch()
     assert gui.pid==initial
+    print('PASS three simultaneous launches and a subsequent activation share one GUI and controller',flush=True)
     assert exchange('add')
     click(1098,104,.8)
     assert 'Paper Crane' in read_text(350,260)
@@ -221,6 +263,21 @@ try:
     click(477,316,.6)
     assert 'profile blue' in read_text(356,270)
     approve()
+    if '--quota' in sys.argv:
+        enter('@Lead 额度不足时禁止派发')
+        assert '额度不足' in read_text(354,273)
+        weekly(90.1)
+        main=wid
+        wid=x('search','--sync','--onlyvisible','--name','^Summon Notice$').splitlines()[-1]
+        assert int(x('getwindowpid',wid))==gui.pid
+        shot('01-private-quota')
+        wid=main
+        x('windowfocus',wid)
+        approve()
+        assert not jobs() and exchange('counts')==[0,0,0]
+        shot('01-low-weekly')
+        weekly(40)
+        print('PASS 9.9% weekly synthetic balance stopped previewed dispatch',flush=True)
     enter('@Lead 只核对下面这组离线样本 __reopen__')
     shot('02-approval')
     content=read_text(354,273)
@@ -254,7 +311,8 @@ try:
     click(739,659)
     assert len(jobs())==1 and exchange('counts')==[1,0,0]
     enter('@Lead 第二次核实')
-    end_gui()
+    assert '第二次核实' in read_text(354,273)
+    end_gui(abrupt=True)
     launch()
     click(853,651)
     assert len(jobs())==1 and exchange('counts')==[1,0,0]
@@ -314,6 +372,8 @@ try:
     enter('@Lead 进行急停测试 __timeout__')
     approve()
     until(lambda:exchange('counts')==[2,1,0])
+    shutdown(busy=True)
+    shot('06-busy')
     key('ctrl+m')
     main=wid
     wid=x('search','--sync','--onlyvisible','--name','^Summon Mini$').splitlines()[-1]
@@ -332,21 +392,18 @@ try:
     assert len(jobs())==3 and exchange('counts')==[2,1,0]
     print('PASS STOP interrupted a running CLI, resume did not resubmit',flush=True)
     if '--measure' in sys.argv:
-        time.sleep(2)
-        start=time.monotonic()
-        before=[metric(p) for p in [gui,core]]
-        time.sleep(12)
-        duration=time.monotonic()-start
-        for p,(rss,cpu) in zip([gui,core],before):
-            end,used=metric(p)
-            print('IDLE', 'GUI' if p==gui else 'core','rss_bytes',rss,end,'cpu_seconds',
-                  round(used-cpu,4),'wall_seconds',round(duration,2))
+        measure('foreground',gui=gui,core=core)
+        click(935,32)
+        click(530,367)
+        measure('hidden',gui=gui,core=core)
+        launch()
         end_gui()
-        time.sleep(2)
-        print('CORE alone rss_bytes',metric(core)[0])
+        measure('detached',core=core)
         launch()
     shutdown()
     print('PASS explicit core exit; real CLI calls 2/1/0; no live accounts',flush=True)
+    if '--measure' in sys.argv and not WIN:
+        baseline()
 except Exception:
     if alive(gui):
         shot('failure')

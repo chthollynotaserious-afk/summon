@@ -8,8 +8,8 @@ export component App inherits Window {
     icon: @image-url("mark.svg");
     preferred-width: 1136px;
     preferred-height: 780px;
-    min-width: 870px;
-    min-height: 612px;
+    min-width: 820px;
+    min-height: 432px;
     background: Ink.paper;
     default-font-size: 14px;
     in property <bool> dark;
@@ -23,9 +23,12 @@ export component App inherits Window {
     in property <string> group-name;
     in property <string> floor;
     in property <int> running;
+    in property <int> unresolved;
     in property <[Row]> groups;
     in property <[Row]> members;
+    in property <[Row]> quick-seats;
     in property <[Row]> jobs;
+    in property <[Row]> recent;
     in property <[Row]> messages;
     in property <[Row]> quotas;
     in property <[Row]> routes;
@@ -107,7 +110,8 @@ export component App inherits Window {
                     padding-right: 22px;
                     spacing: 10px;
                     Label { text: root.group-name; font-size: 18px; font-weight: 650; }
-                    Badge { label: root.paused ? "已暂停" : root.halted ? "低于停工线" : root.running > 0 ? "在途 " + root.running : "就绪"; }
+                    Badge { label: root.paused ? "已暂停" : root.halted ? "低于停工线" :
+                        root.running > 0 ? "在途 " + root.running : root.unresolved > 0 ? "待核实 " + root.unresolved : "就绪"; }
                     Rectangle { horizontal-stretch: 1; }
                     Action { label: "群聊  " + root.groups.length + "  ▾"; small: true; line: true; active: root.free;
                         clicked => { root.modal = "groups"; } }
@@ -116,13 +120,13 @@ export component App inherits Window {
                 if root.jobs.length == 0: VerticalLayout {
                     alignment: center;
                     spacing: 12px;
-                    Label { text: "在这里和团队对话"; font-size: 24px; font-weight: 660; horizontal-alignment: center; }
+                    if root.height > 540px: Label { text: "在这里和团队对话"; font-size: 24px; font-weight: 660; horizontal-alignment: center; }
                     Label { text: "点名一个岗位，核对收件人和原文后再发送。"; color: Ink.mute; horizontal-alignment: center; }
                     HorizontalLayout {
                         padding-top: 9px;
                         spacing: 10px;
                         alignment: center;
-                        for m in root.members: Action {
+                        for m in root.quick-seats: Action {
                             label: "@" + m.title;
                             line: true;
                             active: root.free;
@@ -235,9 +239,7 @@ export component App inherits Window {
                             Action { label: "全部"; small: true; active: root.free; clicked => { root.modal = "jobs"; } }
                         }
                         if root.jobs.length == 0: Small { text: "  此群暂无任务"; height: 35px; }
-                        for item[index] in root.jobs: VerticalLayout {
-                            if index < 4: Ticket { info: item; active: root.free; clicked => { root.inspect(item.key); } }
-                        }
+                        for item in root.recent: Ticket { info: item; active: root.free; clicked => { root.inspect(item.key); } }
                         Rectangle { height: 8px; }
                         Rule {}
                         HorizontalLayout {
@@ -267,8 +269,8 @@ export component App inherits Window {
         background: #00000055;
         TouchArea {}
         Rectangle {
-            width: min(parent.width - 120px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" ? 736px : 550px);
-            height: min(parent.height - 82px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" ? 614px :
+            width: min(parent.width - 42px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" ? 736px : 550px);
+            height: min(parent.height - 26px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" ? 614px :
                 root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -277,8 +279,8 @@ export component App inherits Window {
             border-color: Ink.rule;
             border-radius: 18px;
             VerticalLayout {
-                padding: 24px;
-                spacing: 13px;
+                padding: root.height < 520px && root.modal == "confirm" ? 16px : 24px;
+                spacing: root.height < 520px && root.modal == "confirm" ? 7px : 13px;
                 HorizontalLayout {
                     height: 36px;
                     spacing: 10px;
@@ -335,13 +337,14 @@ export component App inherits Window {
                     AboutSlint {}
                 }
                 if root.modal == "confirm": VerticalLayout {
-                    spacing: 12px;
+                    spacing: root.height < 520px ? 6px : 12px;
                     Small { text: "确认仅本次有效  ·  60 秒内操作  ·  断开窗口即失效"; }
                     summary := TextEdit {
                         text: root.question;
                         wrap: word-wrap;
                         read-only: true;
                         font-size: 15px;
+                        min-height: 99px;
                         preferred-height: 140px;
                         vertical-stretch: 1;
                     }

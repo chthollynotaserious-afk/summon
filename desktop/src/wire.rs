@@ -12,6 +12,7 @@ pub struct Item {
     pub key: String,
     pub title: String,
     pub subtitle: String,
+    pub origin: String,
     pub body: String,
     pub stamp: String,
     pub tag: String,
@@ -38,6 +39,7 @@ pub struct View {
     pub desk: bool,
     pub cli_error: bool,
     pub running: i32,
+    pub unresolved: i32,
 }
 
 #[derive(Deserialize)]

@@ -2,6 +2,7 @@
 import asyncio
 import os
 import subprocess as sp
+import sys
 import tempfile
 from pathlib import Path
 
@@ -65,6 +66,22 @@ async def main():
             assert x('search','--onlyvisible','--name','^Summon$')==wid
             assert int(x('getwindowpid',wid))==gui.pid
             print('PASS real native tray published its icon and restored the original window via a test SNI watcher')
+            if '--wm-close' in sys.argv:
+                from Xlib import display, protocol, X
+                desktop=display.Display()
+                win=desktop.create_resource_object('window',int(wid))
+                event=protocol.event.ClientMessage(window=win,client_type=desktop.intern_atom('WM_PROTOCOLS'),
+                    data=(32,[desktop.intern_atom('WM_DELETE_WINDOW'),X.CurrentTime,0,0,0]))
+                win.send_event(event)
+                desktop.sync()
+                desktop.close()
+                await asyncio.sleep(.45)
+                assert sp.run(['xdotool','search','--onlyvisible','--name','^Summon$'],stdout=sp.DEVNULL).returncode==1
+                assert gui.is_running() and host.is_running()
+                await tray.call_activate(0,0)
+                await asyncio.sleep(.45)
+                assert x('search','--onlyvisible','--name','^Summon$')==wid
+                print('PASS window-manager close request hides the window, tray restores it with the same PID')
             await click(936,32)
             await click(532,461)
             await click(758,488)

@@ -81,6 +81,9 @@ test('native disconnect never replays a question, validated receipt belongs to t
   await w.act('shutdown',{confirmed:true});
   assert.equal(w.stopped(),0);
   assert.equal(f.c.job(1).state,'running');
+  assert.equal(w.view().jobs[0].origin,'@Lead 检查原始材料 __hold__');
+  assert.equal(w.view().running,1);
+  assert.equal(w.view().unresolved,0);
   w.close();
   const j=await settle(f.c,1);
   assert.equal(j.state,'returned');
@@ -88,6 +91,11 @@ test('native disconnect never replays a question, validated receipt belongs to t
   assert.equal(v.view().group,group);
   assert.equal(v.view().jobs.length,1);
   assert.match(v.view().jobs[0].body,/plain blue/);
+  assert.match(v.view().jobs[0].subtitle,/Paper Crane \/ blue.*leaf.*low/);
+  assert.equal(v.view().jobs[0].origin,'');
+  assert.deepEqual(f.c.jobDetails([1],group),[f.c.job(1)]);
+  assert.throws(()=>f.c.jobDetails([1],'default'),/wrong group/);
+  assert.throws(()=>f.c.jobDetails(Array(25).fill(1),group),/invalid job page/);
   assert.equal(v.view().members[0].busy,true);
   await v.answer(p);
   await v.act('switch',{group:'default'});
@@ -101,6 +109,11 @@ test('native disconnect never replays a question, validated receipt belongs to t
   await v.agree('@Lead 核实第二项');
   assert.equal((await settle(f.c,2)).state,'returned');
   await until(()=>v.view().jobs.some(j=>/json green/.test(j.body)));
+  assert.equal(v.view().jobs[0].origin,'@Lead 核实第二项');
+  assert.match(v.view().jobs[1].subtitle,/Paper Crane \/ blue/);
+  await v.act('switch',{group:'default'});
+  await v.act('switch',{group});
+  assert.equal(v.view().jobs[0].origin,'');
   assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[1,1,0]);
   await v.act('shutdown');
   assert.equal(v.stopped(),0);
@@ -165,6 +178,9 @@ test('interjection explicitly asks for one new independent ticket and STOP bypas
   await w.agree('/summon resume');
   assert.ok(!f.c.status().paused);
   assert.equal(f.c.board().jobs.length,2);
+  assert.equal(w.view().running,0);
+  assert.equal(w.view().unresolved,1);
+  assert.match(w.view().jobs[1].body,/待核实/);
 });
 
 test('native quota notice contains no body or identifier, low weekly balance blocks an already previewed turn',async t=>{
@@ -213,6 +229,7 @@ test('native directory picker only reads the chosen file, never follows links or
   const receipt=await settle(f.c,1);
   assert.equal(receipt.position,'lead');
   assert.match(receipt.output,/SINGLE_FILE_MARKER/);
+  assert.equal(w.view().jobs[0].origin,'@Lead 请检查示例');
   assert.equal(f.calls(f.b).length,0);
   assert.equal(f.c.status().paused,false);
   await w.agree('/summon close 1');
