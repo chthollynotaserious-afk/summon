@@ -6,7 +6,7 @@ export global L {
         return self.english ? en : zh;
     }
     pure public function author(part: string, role: string) -> string {
-        return part == "origin" ? self.t("我的提问", "My message") : role + self.t(" 回复", " reply");
+        return part == "origin" ? self.t("我的消息", "My message") : role + self.t(" 回复", " reply");
     }
 }
 
@@ -198,7 +198,7 @@ export component Member inherits Hit {
                 Label { text: root.info.title; font-weight: 650; }
                 Small { text: root.info.subtitle; horizontal-stretch: 1; wrap: word-wrap; }
             }
-            Small { text: root.info.body == "" ? L.t("点击设置", "Click to set up") : root.info.body;
+            Small { text: root.info.body == "" ? L.t("点击设置", "Set up") : root.info.body;
                 wrap: word-wrap; line-height-factor: 1.1; }
         }
         Badge { label: root.info.tag; strong: root.info.busy; }
@@ -227,7 +227,7 @@ export component Message inherits Rectangle {
     in property <int> phase;
     callback clicked();
     if !root.info.local: Rectangle {
-        accessible-label: L.t("查看任务 #", "Open ticket #") + root.info.key;
+        accessible-label: L.t("查看任务 #", "Open task #") + root.info.key;
         accessible-role: button;
         accessible-enabled: root.active;
         accessible-action-default => { if root.active { root.clicked(); } }

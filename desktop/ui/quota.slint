@@ -68,22 +68,22 @@ export component FloorDialog inherits VerticalLayout {
     callback apply(string);
     callback cancel();
     spacing: 12px;
-    Text { text: L.t("每个订阅池按各自的周余量停派。低于这条线时，该池暂停新任务，不影响其他池。", "Each pool has its own weekly quota. When the remaining percentage falls below this floor, only that pool pauses new tasks."); color: Ink.text; wrap: word-wrap; }
+    Text { text: L.t("周额度剩余低于设定值时，暂停新任务。正好等于这个值时不暂停。共用额度的成员一起暂停，其他成员不受影响。", "If you have less than this much weekly quota left, new tasks pause for everyone who shares it. You can still start tasks at the exact limit."); color: Ink.text; wrap: word-wrap; }
     HorizontalLayout {
         height: 39px;
         spacing: 10px;
-        Label { text: L.t("周剩余低于", "Pause below"); }
+        Label { text: L.t("周额度剩余低于", "Pause below"); }
         value := LineEdit { text: root.current; horizontal-stretch: 1; }
-        Label { text: L.t("%  停派", "% remaining"); }
+        Label { text: L.t("%  暂停", "% remaining"); }
     }
-    Small { text: L.t("可填 0 至 100，现为 ", "Enter 0 to 100. Current floor is ") + root.current + L.t("%。确认后生效。", "%. Changes need confirmation."); }
+    Small { text: L.t("可填 0 到 100。当前设为 ", "Enter 0 to 100. Currently ") + root.current + L.t("%。确认后生效。", "%. Confirm to apply."); }
     Rectangle { vertical-stretch: 1; }
     HorizontalLayout {
         spacing: 10px;
         alignment: end;
         Action { label: L.t("取消", "Cancel"); line: true; clicked => { root.cancel(); } }
         Action {
-            label: L.t("核对修改", "Review change"); primary: true;
+            label: L.t("查看更改", "Review change"); primary: true;
             active: value.text != root.current && value.text.is-float() && value.text.to-float() >= 0 && value.text.to-float() <= 100;
             clicked => { root.apply(value.text); }
         }

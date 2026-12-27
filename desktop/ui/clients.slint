@@ -57,10 +57,10 @@ export component Clients inherits VerticalLayout {
     if root.stage == "project": VerticalLayout {
         spacing: 12px;
         Label { text: L.t("打开本机项目", "Open a local project"); font-size: 19px; font-weight: 650; }
-        Text { text: L.t("输入或拖入项目文件夹。确认后另开一个窗口。岗位、CLI 授权和工单按项目保存在用户目录，不改项目内容。", "Enter or drop a project folder. Confirm to open it in another window. Roles, CLI permissions and tickets are stored per project in your home folder. The project stays unchanged."); color: Ink.mute; wrap: word-wrap; }
+        Text { text: L.t("输入或拖入项目文件夹。确认后会另开窗口。成员设置、CLI 授权和任务记录按项目保存在用户目录，不会改动项目内容。", "Enter or drop a project folder. Review it to open a new window. Summon saves each project’s team, CLI permissions and tasks in your home folder. Your project files stay untouched."); color: Ink.mute; wrap: word-wrap; }
         LineEdit {
             height: 40px;
-            placeholder-text: L.t("项目目录的绝对路径", "Absolute path to project folder");
+            placeholder-text: L.t("项目文件夹的完整路径", "Full path to the project folder");
             text: root.draft.folder;
             edited(t) => { root.draft.folder = t; }
         }
@@ -71,16 +71,16 @@ export component Clients inherits VerticalLayout {
                 padding: 16px;
                 spacing: 12px;
                 alignment: center;
-                Label { text: L.t("1     在原 CLI 中登录，核对账号与费用", "1     Sign in to the CLI and check the account and billing."); }
-                Label { text: L.t("2     进入新窗口的「设置」，添加并核验程序", "2     In the new window, open Settings to add and verify the CLI."); }
-                Label { text: L.t("3     点空闲成员，选择 profile、模型和档位", "3     Choose an idle role, then select a profile, model and effort."); }
+                Label { text: L.t("1     在 CLI 里登录，核对账号和费用", "1     Sign in to your CLI. Check the account and costs."); }
+                Label { text: L.t("2     在新窗口打开「设置」，添加并检查 CLI", "2     Open Settings in the new window to add and check the CLI."); }
+                Label { text: L.t("3     点空闲成员，选 profile、模型和档位", "3     Select an idle member, then a profile, model and effort."); }
             }
         }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 10px;
             if root.editable: Action { label: L.t("返回", "Back"); line: true; clicked => { root.request("open",""); } }
-            Small { text: L.t("不会自动授权程序或派单", "No automatic authorization or dispatch"); horizontal-stretch: 1; }
+            Small { text: L.t("不会自动授权或发送任务", "No automatic access or tasks"); horizontal-stretch: 1; }
             Action { label: L.t("核对并打开", "Review and open"); primary: true; active: root.draft.folder != "";
                 clicked => { root.request("project",root.draft.folder); } }
         }
@@ -102,8 +102,8 @@ export component Clients inherits VerticalLayout {
                     height: 128px; background: Ink.panel; border-radius: 10px;
                     VerticalLayout {
                         alignment: center; spacing: 9px;
-                        Label { text: L.t("尚未接入本机 CLI", "No local CLIs connected"); horizontal-alignment: center; font-size: 18px; font-weight: 600; }
-                        Small { text: L.t("先在原程序登录。可按目录发现，或手动填写程序路径。", "Sign in to your CLI first. Scan a folder or enter the executable path."); horizontal-alignment: center; }
+                        Label { text: L.t("还没有接入本机 CLI", "No local CLIs yet"); horizontal-alignment: center; font-size: 18px; font-weight: 600; }
+                        Small { text: L.t("先在 CLI（命令行工具）里登录。再查找程序，或手动输入路径。", "Sign in to your command-line tool first. Find it in a folder or enter its path."); horizontal-alignment: center; }
                     }
                 }
                 for item in root.entries: Hit {
@@ -126,7 +126,7 @@ export component Clients inherits VerticalLayout {
                         }
                         HorizontalLayout {
                             Small { text: item.route; horizontal-stretch: 1; }
-                            Label { text: L.t("检查与详情  ›", "Check and inspect  ›"); font-size: 12px; font-weight: 600; }
+                            Label { text: L.t("检查并查看详情  ›", "Check and view details  ›"); font-size: 12px; font-weight: 600; }
                         }
                     }
                 }
@@ -134,20 +134,20 @@ export component Clients inherits VerticalLayout {
         }
         HorizontalLayout {
             spacing: 8px;
-            Action { label: L.t("刷新清单", "Refresh list"); line: true; clicked => { root.request("refresh",""); } }
+            Action { label: L.t("刷新列表", "Refresh list"); line: true; clicked => { root.request("refresh",""); } }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: L.t("发现程序", "Find CLIs"); line: true; clicked => { root.go("scan"); } }
+            Action { label: L.t("查找 CLI", "Find CLIs"); line: true; clicked => { root.go("scan"); } }
             Action { label: L.t("添加 CLI", "Add CLI"); primary: true; clicked => { root.go("form"); } }
         }
     }
     if root.stage == "scan": VerticalLayout {
         spacing: 12px;
-        Small { text: root.info != "" ? root.info : L.t("只看所选目录第一层的可执行文件，最多显示 32 个。不会运行程序。", "Only this folder is scanned. Up to 32 executables are listed. Nothing runs."); }
+        Small { text: root.info != "" ? root.info : L.t("只看当前文件夹，最多列出 32 个可执行文件。不会运行它们。", "Lists up to 32 programs in this folder without running them."); }
         HorizontalLayout {
             height: 36px; spacing: 10px;
-            LineEdit { placeholder-text: L.t("输入或拖入程序所在目录", "Enter or drop the folder containing the executable"); text: root.draft.scan-dir;
+            LineEdit { placeholder-text: L.t("输入或拖入程序所在的文件夹", "Enter or drop the folder containing the program"); text: root.draft.scan-dir;
                 edited(t) => { root.entries = []; root.info = ""; root.draft.scan-dir = t; } }
-            Action { label: L.t("查找", "Scan"); primary: true; active: root.draft.scan-dir != "";
+            Action { label: L.t("查找", "Find"); primary: true; active: root.draft.scan-dir != "";
                 clicked => { root.request("scan",root.draft.scan-dir); } }
         }
         found := ScrollView {
@@ -167,7 +167,7 @@ export component Clients inherits VerticalLayout {
                             Small { text: item.subtitle; }
                         }
                         Badge { label: item.tag; }
-                        Label { text: L.t("填入路径  ›", "Use path  ›"); }
+                        Label { text: L.t("用这个路径  ›", "Use path  ›"); }
                     }
                 }
             }
@@ -176,7 +176,7 @@ export component Clients inherits VerticalLayout {
             spacing: 8px;
             Action { label: L.t("返回", "Back"); line: true; clicked => { root.request("open",""); } }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: L.t("手动填写", "Enter manually"); line: true; clicked => { root.go("form"); } }
+            Action { label: L.t("手动添加", "Enter manually"); line: true; clicked => { root.go("form"); } }
         }
     }
     if root.stage == "form": VerticalLayout {
@@ -190,14 +190,14 @@ export component Clients inherits VerticalLayout {
                     spacing: 16px;
                     Field { label: L.t("显示名称", "Name"); hint: L.t("例如 Paper Crane", "e.g. Paper Crane"); value: root.draft.label;
                         changed-value(t) => { root.draft.label = t; } }
-                    Field { label: "Profile"; hint: L.t("default 或独立名称", "default or profile name"); value: root.draft.profile;
+                    Field { label: "Profile"; hint: L.t("default 或其他 profile 名称", "default or profile name"); value: root.draft.profile;
                         changed-value(t) => { root.draft.profile = t; } }
                 }
-                Field { label: L.t("程序", "Program"); hint: L.t("输入或拖入项目外的可执行文件", "Enter or drop an executable outside the project"); value: root.draft.executable;
+                Field { label: L.t("程序", "Program"); hint: L.t("输入或拖入可执行文件，须放在项目外", "Enter or drop a program stored outside the project"); value: root.draft.executable;
                     changed-value(t) => { root.draft.executable = t; } }
-                Field { label: L.t("固定脚本", "Script"); hint: L.t("仅 Node 或 Python 桥接需要，填写脚本绝对路径", "Absolute script path for Node or Python bridges only"); value: root.draft.script;
+                Field { label: L.t("脚本", "Script"); hint: L.t("仅 Node 或 Python 桥接需要。填脚本完整路径", "Full script path for Node or Python bridges only"); value: root.draft.script;
                     changed-value(t) => { root.draft.script = t; } }
-                Field { label: L.t("主目录", "Home"); hint: L.t("独立账号的已有私有目录。default 留空使用原登录", "Private profile folder. Leave blank for default to keep the current login."); value: root.draft.home;
+                Field { label: L.t("主目录", "Home"); hint: L.t("独立账号填已有私有目录。default 留空，沿用当前登录", "Private profile folder. Leave blank for default to keep your login."); value: root.draft.home;
                     changed-value(t) => { root.draft.home = t; } }
                 HorizontalLayout {
                     height: 36px; spacing: 8px;
@@ -210,9 +210,9 @@ export component Clients inherits VerticalLayout {
                     Field { label: L.t("超时 / 秒", "Timeout (s)"); hint: "1–600"; value: root.draft.timeout;
                         changed-value(t) => { root.draft.timeout = t; } }
                 }
-                if !root.native: Field { label: L.t("固定参数", "Arguments"); hint: L.t("空格分隔的简单参数，可留空。禁止口令、密钥和命令", "Optional space-separated arguments. No passwords, keys or commands."); value: root.draft.args;
+                if !root.native: Field { label: L.t("固定参数", "Arguments"); hint: L.t("可留空。用空格分隔，不能填密码、密钥或命令", "Optional. Separate with spaces. No passwords, keys or commands."); value: root.draft.args;
                     changed-value(t) => { root.draft.args = t; } }
-                if root.native: Field { label: L.t("会话目录", "Sessions"); hint: L.t("原生客户端的私有配置根目录", "Private configuration folder for the native client"); value: root.draft.session-root;
+                if root.native: Field { label: L.t("会话目录", "Sessions"); hint: L.t("原客户端的私有配置文件夹", "Private settings folder for the original app"); value: root.draft.session-root;
                     changed-value(t) => { root.draft.session-root = t; } }
                 HorizontalLayout {
                     spacing: 12px;
@@ -225,7 +225,7 @@ export component Clients inherits VerticalLayout {
                 }
                 HorizontalLayout {
                     height: 32px; spacing: 14px;
-                    Label { text: L.t("允许岗位", "Roles"); width: 63px; font-size: 13px; }
+                    Label { text: L.t("可用成员", "Roles"); width: 63px; font-size: 13px; }
                     CheckBox { text: "Lead"; checked: root.draft.lead; toggled => { root.draft.lead = self.checked; } }
                     CheckBox { text: "Work"; checked: root.draft.work; toggled => { root.draft.work = self.checked; } }
                     CheckBox { text: "Review"; checked: root.draft.review; toggled => { root.draft.review = self.checked; } }
@@ -233,28 +233,28 @@ export component Clients inherits VerticalLayout {
                     Rectangle { horizontal-stretch: 1; }
                 }
                 Text { color: Ink.mute; font-size: 12px; wrap: word-wrap;
-                    text: root.native ? L.t("会话协议使用固定命令。还需单独授权发现和控制，具体能力以原客户端为准。", "Session protocols use fixed commands. Discovery and control need separate approval. Features depend on the native client.") :
-                    root.draft.protocol == "text" ? L.t("text 只收发标准输入输出。模型、档位和只读限制需由固定参数或程序自身保证。", "text uses stdin and stdout. Fixed arguments or the program must enforce model, effort and read-only access.") :
-                    L.t("JSON v1 传递工单 ID、任务、profile、模型和档位。程序必须按相同协议返回回执。", "JSON v1 passes the ticket ID, task, profile, model and effort. The CLI must reply using the same protocol."); }
+                    text: root.native ? L.t("连接会话用固定命令。查找和控制会话要分别授权，能做什么取决于原客户端。", "Session commands are fixed. Finding and controlling a session need separate approvals. Available actions depend on the original app.") :
+                    root.draft.protocol == "text" ? L.t("text 只用标准输入和输出。请用固定参数或程序本身限制模型、档位和只读权限。", "text uses stdin and stdout only. Set the model, effort and read-only limits in the program or its fixed arguments.") :
+                    L.t("JSON v1 会传递任务 ID、内容、profile、模型和档位。程序也要用 JSON v1 返回结果。", "JSON v1 sends the task ID, request, profile, model and effort. The CLI must reply in JSON v1."); }
             }
         }
         HorizontalLayout {
             spacing: 8px;
             Action { label: L.t("返回", "Back"); line: true; clicked => { root.request("open",""); } }
-            Small { text: L.t("检查不会运行程序", "This check won’t launch the CLI."); horizontal-stretch: 1; }
-            Action { label: L.t("检查配置", "Check settings"); primary: true; clicked => { root.request("prepare",""); } }
+            Small { text: L.t("只检查设置，不会运行程序", "This check won’t run the CLI."); horizontal-stretch: 1; }
+            Action { label: L.t("检查设置", "Check settings"); primary: true; clicked => { root.request("prepare",""); } }
         }
     }
     if root.stage == "detail" || root.stage == "review": VerticalLayout {
         spacing: 9px;
         TextEdit { read-only: true; wrap: word-wrap; font-size: 14px; text: root.body; }
         if root.stage == "review": CheckBox {
-            text: L.t("已核对程序、参数及账号，确认仅授予只读任务能力", "I checked the program, arguments and account. I allow read-only tasks only.");
+            text: L.t("我已核对程序、参数和账号，只允许执行只读任务", "I checked the program, arguments and account. I allow read-only tasks only.");
             checked: root.draft.read-only;
             toggled => { root.draft.read-only = self.checked; }
         }
         if root.stage == "review": CheckBox {
-            text: L.t("已核实订阅不会额外计费，或程序仅在本机离线运行", "I verified there are no extra charges or this program runs offline only.");
+            text: L.t("我已确认订阅不会额外收费，或程序只在本机离线运行", "I confirmed there’s no extra charge or the program runs entirely offline.");
             checked: root.draft.subscription;
             toggled => { root.draft.subscription = self.checked; }
         }
@@ -265,7 +265,7 @@ export component Clients inherits VerticalLayout {
             } }
             Rectangle { horizontal-stretch: 1; }
             if root.stage == "review": Action {
-                label: L.t("授权此配置", "Authorize CLI"); primary: true;
+                label: L.t("授权这套设置", "Allow this setup"); primary: true;
                 active: root.draft.read-only && root.draft.subscription;
                 clicked => { root.request("approve",root.id); }
             }

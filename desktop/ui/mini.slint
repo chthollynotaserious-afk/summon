@@ -19,7 +19,7 @@ export component Mini inherits Window {
         HorizontalLayout {
             spacing: 12px;
             Label { text: "Summon"; font-weight: 700; font-size: 18px; }
-            Small { text: L.t("在途 ", "Active ") + root.count; horizontal-stretch: 1; }
+            Small { text: L.t("运行中 ", "Running ") + root.count; horizontal-stretch: 1; }
             Badge { label: root.status; strong: true; }
         }
         HorizontalLayout {

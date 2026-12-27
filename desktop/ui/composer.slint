@@ -76,7 +76,7 @@ export component Composer inherits Rectangle {
                 height: scroll.content-height;
                 page-height: scroll.visible-height;
                 enabled: root.enabled;
-                accessible-label: L.t("群聊输入", "Group message");
+                accessible-label: L.t("群聊消息", "Group message");
                 single-line: false;
                 wrap: word-wrap;
                 text <=> root.text;
@@ -164,7 +164,7 @@ export component Composer inherits Rectangle {
                 height: 28px;
                 padding-left: 10px;
                 padding-right: 10px;
-                Small { text: L.t("↑ ↓ 选择    Tab 或回车补全    Esc 收起", "↑ ↓ Select    Tab or Enter to fill    Esc to dismiss"); font-size: 12px; horizontal-stretch: 1; }
+                Small { text: L.t("↑ ↓ 选择    Tab 或回车填入    Esc 收起", "↑ ↓ Select    Tab or Enter to insert    Esc to close"); font-size: 12px; horizontal-stretch: 1; }
                 Small { text: (root.selected + 1) + " / " + root.options.length; font-size: 12px; }
             }
         }

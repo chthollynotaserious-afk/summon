@@ -32,15 +32,15 @@ export component SessionPanel inherits VerticalLayout {
                         spacing: 8px;
                         Small { text: row.body; wrap: word-wrap; horizontal-stretch: 1; }
                         if row.route == "interrupt": Action {
-                            label: L.t("中断原轮", "Interrupt turn"); line: true; small: true;
+                            label: L.t("中断本轮", "Interrupt turn"); line: true; small: true;
                             clicked => { root.request("interrupt",row.key); }
                         }
                         if row.enabled: Action {
-                            label: L.t("解绑", "Unbind"); line: true; small: true;
+                            label: L.t("断开连接", "Disconnect"); line: true; small: true;
                             clicked => { root.request("revoke",row.key); }
                         }
                         if !row.enabled && !row.busy: Action {
-                            label: root.stage == "select" ? L.t("绑定会话", "Bind session") : L.t("发现会话", "Find sessions");
+                            label: root.stage == "select" ? L.t("连接会话", "Connect") : L.t("查找会话", "Find sessions");
                             primary: true;
                             clicked => { root.request(root.stage == "select" ? "bind" : "discover",row.key); }
                         }
@@ -51,7 +51,7 @@ export component SessionPanel inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        Small { text: L.t("断线后请核对原客户端。不会自动重发或改为下一轮。", "Disconnected? Check the native app. No automatic retry or queuing."); horizontal-stretch: 1; }
-        Action { label: root.stage == "select" ? L.t("返回岗位", "Back to roles") : L.t("刷新岗位", "Refresh roles"); line: true; clicked => { root.request("open",""); } }
+        Small { text: L.t("断线后请先查看原客户端。不会自动重发或排到下一轮。", "Disconnected? Check the original app. No automatic retry or queuing."); horizontal-stretch: 1; }
+        Action { label: root.stage == "select" ? L.t("返回成员", "Back to team") : L.t("刷新成员", "Refresh team"); line: true; clicked => { root.request("open",""); } }
     }
 }

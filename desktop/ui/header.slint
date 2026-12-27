@@ -62,7 +62,7 @@ export component Header inherits Rectangle {
         }
         running-button := StatusButton {
             tight: root.tight;
-            label: root.compact ? L.t("在途", "Active") : L.t("运行中", "Running"); count: root.running; active: root.interactive;
+            label: L.t("运行中", "Running"); count: root.running; active: root.interactive;
             clicked => { root.show("active"); }
         }
         StatusButton {
@@ -128,7 +128,7 @@ export component CaptionButtons inherits HorizontalLayout {
     Hit {
         width: 42px; border-radius: 0px;
         background: self.hover ? #c23934 : transparent;
-        hint: L.t("关闭窗口，保留后台", "Close window and keep core running");
+        hint: L.t("隐藏窗口，后台继续运行", "Hide window and keep tasks running");
         clicked => { root.dismiss(); }
         Path {
             x: 15px; y: 14px; width: 12px; height: 12px;
@@ -155,7 +155,7 @@ export component MoreMenu inherits Rectangle {
     VerticalLayout {
         padding: 11px;
         spacing: 5px;
-        Action { label: root.dark ? L.t("切换到浅色", "Switch to light") : L.t("切换到深色", "Switch to dark"); clicked => { root.show("theme"); } }
+        Action { label: root.dark ? L.t("切到浅色", "Switch to light") : L.t("切到深色", "Switch to dark"); clicked => { root.show("theme"); } }
         Action { label: L.t("刷新状态", "Refresh"); clicked => { root.show("refresh"); } }
         Action { label: root.update-ready ? L.t("更新已就绪", "Update ready") : L.t("桌面更新", "Desktop updates"); primary: root.update-ready;
             clicked => { root.show("update"); } }
