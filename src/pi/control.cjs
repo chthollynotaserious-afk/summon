@@ -330,6 +330,9 @@ function controller(config){
     return !g.revoked&&(!g.until||Date.now()<g.until)&&(!g.task||g.task===task);
   }
   function permittedWork(get,j){
+    // A once handoff cannot race another reservation or an intervening
+    // membership change between reservation, claim and actual dispatch.
+    if(j.turnGeneration&&(j.turnGeneration!==get(generation)||j.number!==view(get).lastNumber))return false;
     if(!j.grantId)return true;
     const g=get(members)?.[j.position]?.grant;
     return g?.id===j.grantId&&validGrant(g,j.task);
@@ -512,12 +515,18 @@ function controller(config){
           check(p.lastNumber===source.number&&source.position==='triage'&&source.state==='returned'&&
             !source.stopRequested&&current(get,source),'stale triage confirmation');
         }
+        if(q.turn){
+          check(q.expectGeneration===get(generation),'once binding changed');
+          check(q.expectNumber===(p.lastNumber||0)+1,'stale once confirmation');
+        }
         check(!q.lead&&!q.acceptance&&!q.retry&&!q.target&&!q.materials&&!q.evidence,'position fixes dispatch');
         const busy=occupied(get,slots,q.position);
         if(busy&&!((prior||q.decisionFor)&&busy.task===task))throw Error(q.position+' busy ticket '+busy.number+' '+busy.state);
-        if(q.parent){
+        if(q.parent||q.turn&&background){
           check(slots.filter(x=>x.project===project&&x.demo===demo&&x.position&&x.background&&active(x)).length<2,
             'two child assignments already active');
+        }
+        if(q.parent){
           const parent=job(get,q.parent);
           check(parent.task===task&&!parent.discussion&&parent.step==='main'&&parent.position?.split('.')[0]==='lead'&&!parent.closed&&
             ['running','waiting','returned'].includes(parent.state)&&parent.version===t.version,'inactive lead');
@@ -628,7 +637,7 @@ function controller(config){
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={...privacy,group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+      const j={...privacy,...(q.turn?{turnGeneration:q.expectGeneration}:{}),group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
