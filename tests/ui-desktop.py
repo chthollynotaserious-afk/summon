@@ -4,9 +4,11 @@ No driver APIs in the product. Only the isolated test ledger is observed.
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import subprocess as sp
 import sys
+import tempfile
 import time
 from pathlib import Path, PureWindowsPath
 import psutil
@@ -17,10 +19,17 @@ OUT = Path(os.environ['SUMMON_SHOTS']).resolve() if os.environ.get('SUMMON_SHOTS
 if OUT:
     OUT.mkdir(parents=True, exist_ok=True)
 WIN = os.environ.get('SUMMON_WINE_NODE')
+DEMO = '--demo' in sys.argv
 loader = os.environ.get('WINELOADER')
 operator_cmd = ['node','tests/fixtures/cli-catalog.cjs']
+trial = None
 if WIN:
     assert APP!=ROOT and loader and '--drag' not in sys.argv
+    if DEMO:
+        # Wine replaces USERPROFILE on launch. Give it a new Windows profile
+        # and a fresh Unix home, never the caller's existing Wine user.
+        trial=tempfile.TemporaryDirectory(prefix='summon-wine-demo-')
+        os.environ.update(HOME=trial.name,WINEPREFIX=str(Path(trial.name)/'wine'))
     operator_cmd = [loader,WIN,r'tests\fixtures\cli-catalog.cjs']
 operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
@@ -40,7 +49,9 @@ def exchange(cmd=''):
 
 
 data = exchange()
-ledger = (local(data['env']['SUMMON_ROOM_HOME']) / 'room.sqlite').as_uri()+'?mode=ro'
+live_home = local(data['env']['SUMMON_ROOM_HOME'])
+ledger_home = local(data['root'])/'.summon/desktop-demo' if DEMO else live_home
+ledger = (ledger_home/'room.sqlite').as_uri()+'?mode=ro'
 env = {k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
 env.update(data['env'], HOME=data['root'], USERPROFILE=data['root'])
 env['SLINT_SCALE_FACTOR'] = '1'
@@ -166,16 +177,32 @@ def status(n, value):
 
 
 def alive(p):
-    return p and p.is_running() and p.status() != psutil.STATUS_ZOMBIE
+    try:
+        return p and p.is_running() and p.status()!=psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
 
 
 def launch(copies=1):
     global wid,gui,core
-    cmd=[APP/'Summon','--live'] if APP!=ROOT else ['node','scripts/desktop.cjs']
+    cmd=[APP/'Summon'] if APP!=ROOT else ['node','scripts/desktop.cjs']
     if WIN:
-        cmd=[loader,APP/'Summon.exe','--live']
-    launchers=[sp.Popen(cmd,cwd=APP,env=env,stdout=sp.DEVNULL) for _ in range(copies)]
-    assert all(p.wait(timeout=30)==0 for p in launchers)
+        cmd=[loader,APP/'Summon.exe']
+    if APP!=ROOT and not DEMO:
+        cmd.append('--live')
+    if APP==ROOT and DEMO:
+        cmd.append('--demo')
+    launchers=[]
+    try:
+        for _ in range(copies):
+            launchers.append(sp.Popen(cmd,cwd=APP,env=env,stdout=sp.DEVNULL))
+        assert all(p.wait(timeout=30)==0 for p in launchers)
+    finally:
+        # A missing runtime can leave an error dialog in each launcher.
+        for p in launchers:
+            if p.poll() is None:
+                p.terminate()
+                p.wait(timeout=5)
     handles=x('search','--sync','--onlyvisible','--name','^Summon$').splitlines()
     assert len(handles)==1,'multiple desktop instances'
     wid=handles[0]
@@ -185,8 +212,16 @@ def launch(copies=1):
         # Wine's children are reparented to init. Match only this extracted
         # package's controller, and require exactly one, even after a reopen.
         expected='Z:'+str(APP/'scripts/desktop.cjs').replace('/','\\')
-        owners=[p for p in psutil.process_iter() if p.name()=='node.exe' and alive(p)
-                and list(filter(bool,p.cmdline()[1:]))==[expected,'--serve']]
+        owners=[]
+        for p in psutil.process_iter(['name']):
+            if p.info['name']!='node.exe' or not alive(p):
+                continue
+            try:
+                suffix=['--demo'] if DEMO else []
+                if list(filter(bool,p.cmdline()[1:]))==[expected,'--serve',*suffix]:
+                    owners.append(p)
+            except psutil.NoSuchProcess:
+                continue  # an exiting Wine bootstrapper is not a live owner
         assert len(owners)==1 and (core is None or core.pid==owners[0].pid)
         core=owners[0]
     else:
@@ -359,11 +394,59 @@ def rooms():
 
 
 try:
+    if DEMO:
+        # Never start a demo in the operator's home. Verify Node's actual
+        # resolution of the temporary Windows/Linux home before launching.
+        exe=[loader,WIN] if WIN else ['node']
+        # Wine's inherited stdout is a synchronous pipe, as in cli-catalog.
+        actual_home=run(*exe,'-e','require("node:fs").writeSync(1,require("node:os").homedir())',env=env)
+        home=local(actual_home)
+        if trial:
+            if home.parent!=Path(trial.name)/'wine/drive_c/users':
+                raise RuntimeError('Refusing a demo outside the temporary Wine prefix')
+            ledger_home=home/'.summon/desktop-demo'
+            ledger=(ledger_home/'room.sqlite').as_uri()+'?mode=ro'
+            # A relocated Debian Wine install may omit its zlib dependency
+            # from newly created prefixes. Only touch our own temporary one.
+            dll=Path(trial.name)/'wine/drive_c/windows/system32/zlib1.dll'
+            if not dll.exists() and os.environ.get('SUMMON_TEST_WINE_ZLIB'):
+                shutil.copyfile(os.environ['SUMMON_TEST_WINE_ZLIB'],dll)
+            # Minimal Wine images have neither Arial nor Segoe UI. Exercise
+            # ordinary launch with an installed CJK font and no Slint override.
+            if 'SUMMON_TEST_WINE_NOTO' in os.environ:
+                fonts=Path(trial.name)/'wine/drive_c/windows/Fonts'
+                fonts.mkdir(exist_ok=True)
+                shutil.copyfile(os.environ['SUMMON_TEST_WINE_NOTO'],fonts/'NotoSansCJK-Regular.ttc')
+                env.pop('SLINT_DEFAULT_FONT',None)
+                env.pop('SLINT_FONT_PATH',None)
+                print('SETUP disposable Windows user, installed Noto CJK, no Slint font override',flush=True)
+        elif home!=local(data['root']):
+            raise RuntimeError('Refusing a demo outside the temporary user directory')
+        if ledger_home.parent.exists():
+            raise RuntimeError('Refusing a demo launch outside the fresh test home')
     launch(3)
     initial=gui.pid
     launch()
     assert gui.pid==initial
     print('PASS three simultaneous launches and a subsequent activation share one GUI and controller',flush=True)
+    if DEMO:
+        shot('00-welcome')
+        request='@Lead 核对交付清单'
+        enter(request)
+        preview=read_text(354,273)
+        assert 'demo-codex' in preview and request in preview,preview
+        approve()
+        status(1,'returned')
+        click(932,421)
+        receipt=read_text(356,253)
+        assert '[DEMO codex]' in receipt and request in receipt,receipt
+        key('Escape')
+        shot('00-demo')
+        close_job()
+        shutdown()
+        assert not (live_home/'room.sqlite').exists() and exchange('counts')==[0,0,0]
+        print('PASS default offline demo opens, previews and closes one local echo without touching live settings')
+        sys.exit(0)
     assert exchange('add')
     click(1098,104,.8)
     assert 'Paper Crane' in read_text(350,260)
@@ -536,3 +619,6 @@ finally:
             p.terminate()
             psutil.wait_procs([p],timeout=2)
     operator.communicate('quit\n',timeout=15)
+    if trial:
+        sp.run([env.get('WINESERVER','wineserver'),'-w'],env=env,check=True,timeout=30)
+        trial.cleanup()

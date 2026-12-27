@@ -159,7 +159,9 @@ test('interjection explicitly asks for one new independent ticket and STOP bypas
   const f=setup(t),w=f.connect(),interject={interject:true};
   await w.bind('lead',f.a);
   await w.bind('review',f.b);
-  await w.agree('@Lead __hold__ first-only');
+  // A 1.6 s sleep can finish before the second process starts under Wine.
+  // Use the existing stalled worker and positively check the STOP precondition.
+  await w.agree('@Lead __timeout__ first-only');
   await until(()=>f.calls(f.a).length);
   const count=w.questions();
   await w.send('@Lead 和 @Review 各自检查',interject);
@@ -171,6 +173,7 @@ test('interjection explicitly asks for one new independent ticket and STOP bypas
   await w.answer(q);
   assert.equal((await settle(f.c,2)).state,'returned');
   assert.equal(f.calls(f.b).length,1);
+  assert.equal(f.c.job(1).state,'running');
   await w.send('急停',interject);
   assert.ok(f.c.status().paused);
   assert.ok(f.c.job(1).stopRequested);

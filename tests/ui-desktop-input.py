@@ -22,8 +22,12 @@ def x(*args):
 
 
 def key(*keys):
-    x('key','--clearmodifiers','--delay',55,*keys)
-    time.sleep(.22)
+    # Send independent gestures. Consecutive Ctrl chords in one xdotool
+    # invocation can lose the second modifier under XIM on a busy display.
+    for chord in keys:
+        x('key','--clearmodifiers','--delay',85,chord)
+        time.sleep(.10)
+    time.sleep(.15)
 
 
 def click(left,top):
