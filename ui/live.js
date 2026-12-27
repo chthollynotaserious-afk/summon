@@ -233,6 +233,8 @@ function render(){
     },p.name==='triage');
     info.append(mention,el('b',' · '+p.route),el('small',(p.model||t('unknownValue'))+' · '+t('requested',p.effort||t('unknownValue'))));
     const client=s.clients?.items.find(x=>x.route===p.route);
+    const win=s.routes.find(x=>x.id===p.route&&x.forPosition===p.name);
+    if(win)info.append(el('small',[win.target,win.profile,win.model,win.effort,t('quotaUnknown')].join(' · ')));
     if(client)info.append(el('small',client.label+' · '+client.profile+' · '+t('quotaUnknown')));
     info.append(button(t('rebind'),()=>settings(p.name),!!p.number||!!p.grant));
     box.append(avatar(p.target),info,el('small',phase(p.state)+(p.number?' #'+p.number:''),p.state==='idle'?'ok':''));
@@ -281,10 +283,13 @@ function settings(focus){
   const wasFocused=document.activeElement===prefs.querySelector('select');
   const top=dialog.scrollTop;
   dialog.replaceChildren(prefs,el('h3',t('shared')));
-  const names=new Set(['lead','work','triage','review.a','review.b',...state.team.map(p=>p.name)]);
+  const names=new Set(['lead','work','triage','review','review.a','review.b',...state.team.map(p=>p.name)]);
   for(const name of names){
     const pin=state.team.find(p=>p.name===name),row=el('div','','row');
-    const routes=state.choices[name.split('.')[0]];
+    const routes=state.choices[name.split('.')[0]].filter(id=>{
+      const fixed=state.routes.find(x=>x.id===id)?.forPosition;
+      return !fixed||fixed===name;
+    });
     row.append(el('b',name));
     if(pin?.grant)row.append(button(t('revoke'),()=>apply('slot revoke '+name)));
     else{
@@ -292,7 +297,9 @@ function settings(focus){
       if(!pin||!routes.includes(pin.route))select.add(new Option(pin?t('unavailableRoute',pin.route):t('pickRoute'),'',true,true));
       for(const id of routes){
         const client=state.clients?.items.find(x=>x.route===id);
-        const label=client?[client.label,client.profile,client.model,client.effort,id].join(' · '):id;
+        const win=state.routes.find(x=>x.id===id&&x.forPosition===name);
+        const label=client?[client.label,client.profile,client.model,client.effort,id].join(' · '):
+          win?[win.target,win.profile,win.model,win.effort,id].join(' · '):id;
         select.add(new Option(label,id,false,pin?.route===id));
       }
       select.disabled=!!pin?.number;

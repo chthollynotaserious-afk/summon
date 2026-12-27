@@ -11,7 +11,10 @@ function state(r){
   const board=c.board();
   return {...board,team:c.positions().map(p=>board.blockedTargets.includes(p.target)&&p.state==='idle'?{...p,state:'exhausted'}:p),project:s.project,demo:!!config.demo,leases:s.leases,
     clients:r.clients?.list(),desk:!!config.triage,paused:s.paused,quota:{codex:s.codexQuota,agy:s.agyQuota,claude:s.claudeQuota,go:s.goQuota},
-    routes:s.routes.map(({id,target,pool,state,quota},i)=>({id,target,pool,state,quota,model:config.routes[i].model,effort:config.routes[i].effort}))};
+    routes:s.routes.map(({id,target,pool,state,quota},i)=>({id,target,pool,state,quota,model:config.routes[i].model,effort:config.routes[i].effort,
+      ...(require('./clients.cjs').windowsRoute(config.routes[i])?{
+        profile:config.routes[i].cli.profile,forPosition:config.routes[i].cli.position
+      }:{})}))};
 }
 
 async function execute(runtime,group,line,question,live,options={}){

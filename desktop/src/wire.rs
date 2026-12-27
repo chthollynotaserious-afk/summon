@@ -29,6 +29,8 @@ pub struct Item {
     pub thinking: bool,
     pub local: bool,
     pub generated: bool,
+    #[serde(rename = "forPosition")]
+    pub for_position: String,
 }
 
 impl Item {

@@ -100,10 +100,12 @@ function balances(r,s,profiles){
 }
 function projection(r,s,group,dark,inputs=new Map(),sessions){
   const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
+  for(const route of r.config.routes)if(require('./clients.cjs').windowsRoute(route))profiles.set(route.id,route.cli);
   const description=route=>{
     const cli=profiles.get(route.id);
     return {key:route.id,title:cli?cli.label+' / '+cli.profile:route.target,
-      subtitle:[route.model,route.effort,cli&&'第 '+cli.tier+' 档'].filter(Boolean).join('  ·  '),
+      ...(cli?.protocol==='windows-text'?{forPosition:cli.position}:{}),
+      subtitle:[route.model,route.effort,cli?.tier&&'第 '+cli.tier+' 档'].filter(Boolean).join('  ·  '),
       body:route.id+(cli?'  ·  '+cli.protocol:''),tag:cli?'用户声明':'内置'};
   };
   const choices=Object.fromEntries(Object.entries(s.choices).map(([name,ids])=>

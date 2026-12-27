@@ -297,7 +297,7 @@ fn member(app: &App, s: &View, seat: &str) {
         .get(role)
         .into_iter()
         .flatten()
-        .filter(|_| !temporary);
+        .filter(|r| !temporary && (r.for_position.is_empty() || r.for_position == seat));
     let selected = options.clone().find(|r| {
         r.key == pin.route
             && r.subtitle == pin.body

@@ -1,2 +1,2 @@
-按项目添加和换绑 CLI。输入 @ 或 / 选成员和命令，右键复制或引用可见消息。周停派线可调整，未知余量仍显示未知。一次只读问诊可绕开无关的忙岗，真正需要该岗位时暂停，不补发。
-Manage CLIs per project, complete names and commands, copy or quote visible messages, and review weekly stop levels by pool. A one-time read-only request can proceed around an unrelated busy role. If that role is needed, the handoff stops.
+可以跟随系统语言，也可随时切换简体中文和 English。进度直接查本群记录，回复和检查结果分开显示。Windows 使用单个顶栏。旧版的本机复核工具需要重新核对账号和程序。
+Follow your system language or switch between English and Simplified Chinese. Check progress in the current group and see which replies have been checked. Windows uses one title bar. Review older local CLI profiles before using them.
