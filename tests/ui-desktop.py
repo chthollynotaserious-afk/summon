@@ -69,7 +69,7 @@ ledger_home = local(data['root'])/'.summon/desktop-demo' if DEMO else live_home
 ledger = (ledger_home/'room.sqlite').as_uri()+'?mode=ro'
 env = {k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
 env.update(data['env'], HOME=data['root'], USERPROFILE=data['root'])
-env['SLINT_SCALE_FACTOR'] = '1'
+env['SLINT_SCALE_FACTOR'] = '1.5' if '--guide-scale' in sys.argv else '1'
 env['SUMMON_DESKTOP_OFFLINE'] = '1'
 suite=local(data['root'])/'reviewed suite.cjs'
 suite.write_text("""const test=require('node:test'),assert=require('node:assert/strict');
@@ -250,7 +250,14 @@ def launch(copies=1):
         if core is None:
             core=gui.parent()
         assert gui.ppid()==core.pid and alive(core)
-    assert '1136x780' in x('getwindowgeometry',wid)
+    if '--guide-scale' in sys.argv:
+        # With a small virtual display winit may initially reserve space
+        # for panels. Exercise the same logical size at 150% device scale.
+        assert '1704x' in x('getwindowgeometry',wid)
+        x('windowsize',wid,1704,1170)
+        time.sleep(.3)
+    expected='1704x1170' if '--guide-scale' in sys.argv else '1136x780'
+    assert expected in x('getwindowgeometry',wid),x('getwindowgeometry',wid)
     time.sleep(.32)
 
 
@@ -538,6 +545,109 @@ try:
     launch()
     assert gui.pid==initial
     print('PASS three simultaneous launches and a subsequent activation share one GUI and controller',flush=True)
+    if '--guide-scale' in sys.argv:
+        assert DEMO and not WIN
+        shot('01-scaled')
+        click(562,830)
+        shot('02-scaled-roles')
+        assert '800 + 350 + 120' in read_text(301,996)
+        key('Escape')
+        assert (home/'.summon/desktop-intro-v1').is_file() and not jobs()
+        click(1403,48)
+        click(812,693)
+        click(1143,732)
+        until(lambda:not alive(core) and not alive(gui))
+        print('PASS 150% scale, physical 1704 x 1170, sample, Escape and no task',flush=True)
+        sys.exit(0)
+    if '--onboarding' in sys.argv:
+        assert DEMO and not WIN
+        marker=home/'.summon/desktop-intro-v1'
+        assert not marker.exists() and not jobs()
+        def card_visible():
+            # This area of a new, empty chat is otherwise white.
+            pixels=sp.check_output(['import','-window',wid,'-crop','416x78+35+449','-depth','8','gray:-'],timeout=8)
+            return sum(p<100 for p in pixels)>100
+        shot('01-first')
+        assert card_visible()
+        click(474,465)
+        until(marker.is_file)
+        assert not card_visible() and not jobs()
+        shutdown()
+        gui=core=None
+        launch()
+        assert not card_visible()
+        shot('02-return')
+        click(873,34)
+        shot('03-about')
+        click(433,363)
+        assert card_visible()
+        print('PASS clean first launch, explicit skip, restart and reopen through About',flush=True)
+        # This is our newly created zero-byte marker inside the temporary home.
+        assert marker.stat().st_size==0
+        marker.unlink()
+        click(374,554)
+        shot('04-roles')
+        request='@Lead 请合计活动预算：800 + 350 + 120'
+        assert read_text(213,663)==request and not jobs()
+        click(678,244)
+        assert card_visible()
+        click(459,555)
+        click(749,243)
+        shot('05-review')
+        click(735,740)
+        assert request in read_text(350,269)
+        shot('06-approval')
+        assert not jobs()
+        click(734,658)
+        assert not jobs()
+        shot('07-declined')
+        click(662,551)
+        click(747,244)
+        click(735,740)
+        assert request in read_text(350,269)
+        approve()
+        status(1,'returned')
+        shot('08-receipt')
+        click(933,424)
+        receipt=read_text(355,275)
+        assert '1270' in receipt and 'DEMO' in receipt,receipt
+        key('Escape')
+        click(745,430)
+        shot('09-intervene')
+        click(458,553)
+        shot('10-connect')
+        click(687,433)
+        shot('11-setup')
+        assert 'SUMMON_PI_CONFIG' in read_text(414,350)
+        key('Escape')
+        assert marker.is_file() and len(jobs())==1 and exchange('counts')==[0,0,0]
+        close_job()
+        print('PASS draft, back/next, explicit refusal, actual demo approval, 1270, CLI settings and completion',flush=True)
+        shutdown()
+        core=gui=None
+        launch()
+        shot('12-completed')
+        click(874,32)
+        click(430,362)
+        x('windowsize',wid,820,432)
+        time.sleep(.4)
+        assert '820x432' in x('getwindowgeometry',wid)
+        shot('13-small')
+        click(364,241)
+        shot('14-small-example')
+        x('windowsize',wid,1136,780)
+        time.sleep(.4)
+        assert read_text(213,665)==request
+        click(1073,33,.6)
+        shot('15-stop')
+        with sqlite3.connect(ledger,uri=True) as db:
+            assert db.execute("""select 1 from records where v like '%"paused":true%'""").fetchone()
+        assert len(jobs())==1 and exchange('counts')==[0,0,0]
+        key('Escape')
+        shutdown()
+        print('PASS minimum window, actual STOP during guide, zero external calls',flush=True)
+        sys.exit(0)
+    key('Escape')
     if '--record-demo' in sys.argv:
         budget_demo()
         sys.exit(0)

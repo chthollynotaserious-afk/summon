@@ -1,3 +1,4 @@
+import { Guide } from "guide.slint";
 import { ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
 import { Ink, Row, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticket, Message } from "kit.slint";
 
@@ -13,6 +14,16 @@ export component App inherits Window {
     background: Ink.paper;
     default-font-size: 14px;
     in property <bool> dark;
+    in-out property <int> guide-step;
+    in property <bool> demo-lead;
+    out property <string> example-text: "@Lead 请合计活动预算：800 + 350 + 120";
+    private property <bool> can-try: root.demo && root.demo-lead && root.draft == "" && !root.interject &&
+        root.citation == "" && !root.paused && !root.halted;
+    function guide-nav(step: int) {
+        root.guide-step = step;
+        if step == 0 { root.act("guide-finished",""); }
+        edit.focus();
+    }
     in property <bool> paused;
     in property <bool> halted;
     in property <bool> demo;
@@ -129,7 +140,16 @@ export component App inherits Window {
                         clicked => { root.modal = "groups"; } }
                 }
                 Rule {}
-                if root.jobs.length == 0: VerticalLayout {
+                if root.jobs.length == 0 && root.guide-step > 0: Rectangle {
+                    vertical-stretch: 1;
+                    if root.height >= 760px: VerticalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Label { text: "在这里和团队对话"; font-size: 24px; font-weight: 660; horizontal-alignment: center; }
+                        Small { text: root.demo ? "离线演示  ·  由本机模拟回执" : "确认收件人和原文后再发送"; horizontal-alignment: center; }
+                    }
+                }
+                if root.jobs.length == 0 && root.guide-step == 0: VerticalLayout {
                     alignment: center;
                     spacing: 12px;
                     if root.height > 540px: Label { text: "在这里和团队对话"; font-size: 24px; font-weight: 660; horizontal-alignment: center; }
@@ -216,7 +236,7 @@ export component App inherits Window {
                 }
             }
             Rectangle { width: 1px; background: Ink.rule; }
-            Rectangle {
+            sidebar := Rectangle {
                 width: root.width > 1040px ? 333px : 296px;
                 background: Ink.panel;
                 side := ScrollView {
@@ -276,6 +296,28 @@ export component App inherits Window {
             }
         }
     }
+    if root.free && (root.guide-step == 2 || root.guide-step == 4): Rectangle {
+        width: 3px; border-radius: 2px; background: Ink.text;
+        x: root.width - sidebar.width + 8px;
+        y: root.guide-step == 2 ? 90px : min(root.height - 74px, 365px);
+        height: root.guide-step == 2 ? 167px : 63px;
+    }
+    if root.guide-step > 0 && root.free: Guide {
+        width: min(484px, root.width - sidebar.width - 44px);
+        x: (self.step == 1 || self.step == 5) ? 24px : root.width - sidebar.width - self.width - 18px;
+        y: min(root.height - self.height - (root.height < 700px ? 165px : 199px),
+            self.step == 2 ? 117px : self.step == 4 ? 306px : self.step == 6 ? 306px : root.height);
+        step: root.guide-step; demo: root.demo; desk: root.desk;
+        sample-available: root.can-try; sample-entered: root.draft == root.example-text;
+        navigate(step) => { root.guide-nav(step); }
+        example => {
+            if root.can-try {
+                root.draft = root.example-text;
+                root.guide-nav(2);
+            }
+        }
+        setup => { root.guide-nav(0); root.modal = "setup"; }
+    }
     if !root.free: Rectangle {
         x: 0px; y: 0px; width: 100%; height: 100%;
         background: #00000055;
@@ -306,6 +348,7 @@ export component App inherits Window {
                             root.modal == "reading" ? "正在检查本机文件" :
                             root.modal == "browse" ? "从目录选择一份文件" :
                             root.modal == "file" ? "本机预览 · 尚未发送" :
+                            root.modal == "setup" ? "接入自己的 CLI" :
                             root.modal == "update" ? "桌面更新" :
                             root.modal == "upgrade" ? "确认安装并重启？" :
                             root.modal == "groups" ? "切换群聊" :
@@ -390,15 +433,37 @@ export component App inherits Window {
                         Action { label: "确认重启"; primary: true; clicked => { root.act("update","apply"); } }
                     }
                 }
+                if root.modal == "setup": VerticalLayout {
+                    spacing: 12px;
+                    Label { text: root.demo ? "当前是离线演示，不会读取或修改真实 CLI。" : "使用你自己登录的本机 CLI 和独立配置。"; font-weight: 600; }
+                    TextEdit {
+                        read-only: true; wrap: word-wrap; font-size: 14px;
+                        text: "1   在原 CLI 中登录。将程序、参数和 profile 写入项目外的 CLI 清单，先 review 再 trust。\n\n2   设置 SUMMON_PI_CONFIG 和 SUMMON_PI_CLIENTS。按项目核实只读权限、订阅与费用后，用 --live 打开。\n\n3   点成员旁的「检查 CLI」和「刷新」。选择空闲岗位，再选 CLI、模型和档位，核对后确认。额度未知时请在原服务检查。";
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if !root.demo: Action { label: "检查 CLI"; line: true; clicked => { root.modal = ""; root.act("send","/summon clients check"); } }
+                        Action { label: root.demo ? "查看演示岗位" : "设置 Lead 岗位"; primary: true; clicked => { root.act("member","lead"); } }
+                    }
+                }
                 if root.modal == "about": VerticalLayout {
                     spacing: 8px;
                     Label { text: "Summon Desktop   /   " + root.version; font-weight: 630; }
                     Small { text: "本机原生界面  ·  共用 Pi 的授权、岗位和任务账本"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Action { label: "新手引导"; small: true; line: true; clicked => { root.modal = ""; root.guide-nav(1); } }
+                        Action { label: "接入设置"; small: true; line: true; clicked => { root.modal = "setup"; } }
+                    }
                     AboutSlint {}
                 }
                 if root.modal == "confirm": VerticalLayout {
                     spacing: root.height < 520px ? 6px : 12px;
-                    Small { text: "确认仅本次有效  ·  60 秒内操作  ·  断开窗口即失效"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Small { horizontal-stretch: 1; text: root.guide-step > 0 ? "核对收件人和原文 · 可拒绝 · 仅本次有效 · 60 秒" : "确认仅本次有效  ·  60 秒内操作  ·  断开窗口即失效"; }
+                        if root.guide-step > 0: Action { label: "跳过引导"; small: true; clicked => { root.guide-nav(0); } }
+                    }
                     summary := TextEdit {
                         text: root.question;
                         wrap: word-wrap;

@@ -6,6 +6,8 @@ Extract the entire ZIP to a trusted folder. Keep the directory layout intact. Wi
 
 ## Try the two-ticket exercise
 
+On first launch choose **填入离线示例** to fill in a sample draft. Send and approve it yourself. **跳过** skips the guide. Reopen it with **关于 → 新手引导**, or choose **接入设置** to see CLI setup.
+
 1. Double-click `Summon.exe` or run `./Summon` on Linux. The default offline demo uses a separate ledger in `~/.summon/desktop-demo`. No account, model or network is needed.
 2. Enter `@Lead Total the event budget: 800 + 350 + 120` and press **Ctrl + Enter**. Check the recipient, scope and full text. You can press Esc to reject, then try again and click **同意本次** to approve once.
 3. When Lead returns 1270, send `@Review Check the event budget: 800 + 350 + 120 = 1270` as a new message. Review and approve it separately. Try changing 1270 to 1271 to see a mismatch. The exercise runs a local integer sum. Other messages echo the supplied text.

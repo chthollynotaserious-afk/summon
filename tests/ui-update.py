@@ -66,6 +66,10 @@ def exercise(home,fail):
         click(762,488)
         until(lambda:not alive(core),8)
     try:
+        x('key','Escape')
+        intro=control/'desktop-intro-v1'
+        until(intro.is_file)
+        intro_time=intro.stat().st_mtime_ns
         shot('00-team')
         click(690,32)
         shot('01-staged')
@@ -106,6 +110,12 @@ def exercise(home,fail):
         version=json.loads((app/'UPDATE.json').read_text())['version']
         assert version==('1.1.0-rc.2' if fail else '1.1.0-rc.3')
         assert jobs()==before and len(jobs())==1
+        assert intro.stat().st_mtime_ns==intro_time
+        # A repeated guide would fill this draft. Check the
+        # sample button area without attempting a second dispatch.
+        def button_pixels():
+            return sp.check_output(['import','-window',wid,'-crop','65x19+358+543','-depth','8','gray:-'],timeout=8)
+        assert sum(p<130 for p in button_pixels())<25
         for name,val in saved.items():assert (control/name).read_bytes()==val
         click(876,32)
         shot('05-restarted')

@@ -1,0 +1,86 @@
+import { Ink, Action, Small, Label, Badge } from "kit.slint";
+
+export component Guide inherits Rectangle {
+    in property <int> step;
+    in property <bool> demo;
+    in property <bool> desk;
+    in property <bool> sample-available;
+    in property <bool> sample-entered;
+    callback navigate(int);
+    callback example();
+    callback setup();
+    height: 154px;
+    background: Ink.paper;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Ink.text;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000014;
+    TouchArea {}
+    VerticalLayout {
+        padding-left: 18px; padding-right: 14px;
+        padding-top: 13px; padding-bottom: 14px;
+        spacing: 7px;
+        HorizontalLayout {
+            spacing: 10px;
+            Badge { label: root.step + " / 6"; strong: true; }
+            Label {
+                text: root.step == 1 ? "先在群里点名" :
+                    root.step == 2 ? "谁来做这件事？" :
+                    root.step == 3 ? "核对后再派单" :
+                    root.step == 4 ? "找到工单和回执" :
+                    root.step == 5 ? "想补充，或需要停下来？" : "接入自己的 CLI";
+                font-size: 16px; font-weight: 650;
+                horizontal-stretch: 1;
+            }
+            Action { label: "跳过"; small: true; clicked => { root.navigate(0); } }
+        }
+        Text {
+            text: root.step == 1 ?
+                (root.demo ? "在下方输入 @Lead 和任务。试着合计三笔预算，离线模拟不消耗订阅。" :
+                 "在下方输入 @ 和岗位名，再写清任务。要无消耗地试一单，请双击应用进入独立的离线演示。") :
+                root.step == 2 ?
+                ((root.desk ? "问诊先澄清需求，确认后会用真实额度。" : "问诊用于澄清需求，当前未开启。") +
+                 "Lead 统筹，Work 执行具体步骤。点右侧成员查看绑定。") :
+                root.step == 3 ?
+                "点「发送」或按 Ctrl + Enter，先核对岗位、模型和原文。可以拒绝，点「同意本次」才会派出。" :
+                root.step == 4 ?
+                "右侧「任务」显示进度。点工单查看回执。核对后点「结束」释放岗位，验收要另做检查。" :
+                root.step == 5 ?
+                "「插话」可另请空闲岗位帮忙。右上角「急停」会暂停新单并请求中断，请核对原单状态。" :
+                "在成员设置里为岗位选 CLI 和独立配置。先核实权限与费用，额度未知时请查原服务。";
+            color: Ink.text;
+            font-size: 14px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Small {
+                horizontal-stretch: 1;
+                text: root.step == 1 ? "↓  群聊输入框" :
+                    root.step == 2 ? "成员  →" :
+                    root.step == 3 ? "发送  ↓" :
+                    root.step == 4 ? "任务  →" :
+                    root.step == 5 ? "Ctrl + Shift + S  急停" : "关于 · 可重看引导";
+            }
+            if root.step > 1: Action { label: "上一步"; small: true; line: true; clicked => { root.navigate(root.step - 1); } }
+            if root.demo && (root.step == 1 || (root.step == 3 && root.sample-available)): Action {
+                label: root.sample-entered ? "示例已填入" : "填入离线示例";
+                active: root.sample-available;
+                primary: true; small: true;
+                clicked => { root.example(); }
+            }
+            if root.step == 6: Action { small: true; primary: true; label: "接入设置"; clicked => { root.setup(); } }
+            Action {
+                small: true;
+                label: root.step == 6 ? "完成" : "下一步";
+                primary: root.step != 6 && (root.step != 1 || !root.demo);
+                line: !self.primary;
+                clicked => { root.navigate(root.step == 6 ? 0 : root.step + 1); }
+            }
+        }
+    }
+}
