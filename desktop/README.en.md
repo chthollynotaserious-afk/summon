@@ -23,9 +23,9 @@ The **更多 → 窗口与退出** menu offers hide, mini window (**Ctrl + M**),
 ## Chat and limits
 
 - Type `@` for available members or `/` for commands. Select a suggestion with the arrow keys and edit the draft before sending. Ask for independent parallel work explicitly. Send sequential requests one step at a time.
-- Right-click to copy or quote an eligible visible excerpt. Name a single recipient and review the full outgoing message before approving. Changing groups clears the draft and this window’s memory and session grants. Keep secrets off the clipboard.
+- Right-click and choose **复制文字** (copy) or **引用回复** (quote the visible excerpt). Name a single recipient and review the full outgoing message before approving. Changing groups clears the draft and this window’s memory and session grants. Keep secrets off the clipboard.
 - Start with **请求批准** (ask first). Broader access can send tasks or selected files directly. Quoting a message, sharing a memory and controlling a session each require their own consent.
-- Check **额度** for separate pool balances and reset times where available. Select **周停派线** to review a change to the project threshold. Each pool stops new work below that weekly percentage. A stale or missing reading does not verify available funds.
+- Check **额度** for separate pool balances and reset times where available. Select **周停派线** to review a change to the project threshold. Each pool stops new work below that weekly percentage. A short-window refresh alone cannot lift a weekly stop. The missing weekly balance and reset stay unknown. A stale or missing reading does not verify available funds.
 
 ## Read native memory
 

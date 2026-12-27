@@ -52,7 +52,7 @@ These process samples exclude Wine services and test tools. RSS can include shar
 
 **Source candidate 1.1.0-rc.6** adds a native setup flow. The rc.2 downloads above use the catalog instructions below. In the candidate, open **设置**, enter your project folder and confirm the new window. Choose **发现程序** or **添加 CLI**, review the executable, fixed arguments, profile, costs and read-only permissions, then save. Click an idle role to bind it. Inspection does not launch a program. Use **刷新清单** to adopt an externally changed catalog. See the [candidate guide](desktop/README.en.md).
 
-Type `@` or `/` for members and commands. Right-click a message to copy it or choose **引用** on an eligible excerpt. Name one recipient, then check the excerpt and recipient before approving. Each pool shows its own balance, available reset times and weekly stop level. Missing data stays unknown. In the candidate, stop the core in **更多 → 窗口与退出**.
+Type `@` or `/` for members and commands. Right-click a message to choose **复制文字** (copy) or **引用回复** (quote) on an eligible excerpt. Name one recipient, then check the excerpt and recipient before approving. Each pool shows its own balance, available reset times and weekly stop level. Missing data stays unknown. In the candidate, stop the core in **更多 → 窗口与退出**.
 
 ### Catalog and terminal setup
 
