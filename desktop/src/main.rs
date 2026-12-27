@@ -270,6 +270,8 @@ impl Display {
 fn shortcuts(app: &App) {
     use winit::event::{ElementState, WindowEvent};
     use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+    #[cfg(windows)]
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
     let weak = app.as_weak();
     let mut mods = ModifiersState::empty();
     let mut first_frame = true;
@@ -292,6 +294,30 @@ fn shortcuts(app: &App) {
                 return EventResult::PreventDefault;
             }
             WindowEvent::ModifiersChanged(m) => mods = m.state(),
+            // Wine 12 RC3 can map scan code 002e (C) to e02e (volume down).
+            // Only correct a real Ctrl+C with ETX, leaving actual media keys,
+            // text entry, IME composition and native copy handling untouched.
+            #[cfg(windows)]
+            WindowEvent::KeyboardInput {
+                event: e,
+                is_synthetic: false,
+                ..
+            } if e.state == ElementState::Pressed
+                && !e.repeat
+                && mods == ModifiersState::CONTROL
+                && e.physical_key == PhysicalKey::Code(KeyCode::KeyC)
+                && e.logical_key == Key::Named(NamedKey::AudioVolumeDown)
+                && e.text_with_all_modifiers() == Some("\u{3}") =>
+            {
+                use slint::platform::WindowEvent::{KeyPressed, KeyReleased};
+                let _ = a
+                    .window()
+                    .dispatch_event_with_result(KeyPressed { text: "c".into() });
+                let _ = a
+                    .window()
+                    .dispatch_event_with_result(KeyReleased { text: "c".into() });
+                return EventResult::PreventDefault;
+            }
             WindowEvent::KeyboardInput { event: e, .. }
                 if e.state == ElementState::Pressed && !e.repeat =>
             {
