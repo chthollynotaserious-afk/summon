@@ -4,6 +4,7 @@ No driver APIs in the product. Only the isolated test ledger is observed.
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess as sp
@@ -23,13 +24,21 @@ DEMO = '--demo' in sys.argv
 loader = os.environ.get('WINELOADER')
 operator_cmd = ['node','tests/fixtures/cli-catalog.cjs']
 trial = None
+tray_host = None
+if '--wine-tray' in sys.argv:
+    if not (WIN and DEMO and 'window id' in sp.check_output(
+            ['xprop','-root','_NET_SUPPORTING_WM_CHECK'],text=True,timeout=5)):
+        raise RuntimeError('--wine-tray requires --demo in an isolated Wine desktop with a window manager')
 if WIN:
-    assert APP!=ROOT and loader and '--drag' not in sys.argv
+    assert APP!=ROOT and loader
     if DEMO:
         # Wine replaces USERPROFILE on launch. Give it a new Windows profile
         # and a fresh Unix home, never the caller's existing Wine user.
         trial=tempfile.TemporaryDirectory(prefix='summon-wine-demo-')
         os.environ.update(HOME=trial.name,WINEPREFIX=str(Path(trial.name)/'wine'))
+        if '--wine-tray' in sys.argv:
+            tray_host=sp.Popen(['stalonetray','-c','/dev/null','--geometry','1x1+1480+890','--icon-size','20',
+                               '--icon-gravity','NW','--grow-gravity','NW'])
     operator_cmd = [loader,WIN,r'tests\fixtures\cli-catalog.cjs']
 operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
@@ -140,9 +149,15 @@ def enter(line):
 
 
 def drag(path):
-    source=sp.Popen([os.environ['SUMMON_DRAG_SOURCE'],str(path)])
+    source_app=os.environ['SUMMON_DRAG_SOURCE']
+    if WIN:
+        target=PureWindowsPath(data['root']).joinpath(*path.relative_to(local(data['root'])).parts)
+        source=sp.Popen([loader,source_app,str(target)])
+    else:
+        source=sp.Popen([source_app,str(path)])
     try:
-        handle=x('search','--sync','--onlyvisible','--name','Summon XDND fixture')
+        title='Summon OLE fixture' if WIN else 'Summon XDND fixture'
+        handle=x('search','--sync','--onlyvisible','--name',title)
         x('mousemove','--window',handle,47,30)
         time.sleep(.15)
         x('mousedown',1)
@@ -151,7 +166,7 @@ def drag(path):
             x('mousemove',tx,340)
             time.sleep(.065)
         x('mouseup',1)
-        assert source.wait(timeout=8)==0
+        assert source.wait(timeout=8)==0,source.returncode
         time.sleep(.28)
         x('windowfocus',wid)
     finally:
@@ -239,6 +254,35 @@ def end_gui(abrupt=False):
         key('ctrl+q')
     until(lambda:not alive(gui))
     assert alive(core)
+
+
+def hidden():
+    return sp.run(['xdotool','search','--onlyvisible','--name','^Summon$'],
+                  capture_output=True,timeout=5).returncode==1
+
+
+def tray_restore(pid):
+    until(hidden,6)
+    assert alive(core) and alive(gui) and tray_host.poll() is None
+    # The WM positions the tray. Find the icon actually published by the
+    # isolated Wine shell instead of assuming requested screen coordinates.
+    time.sleep(3)
+    tree=run('xwininfo','-name','stalonetray','-tree')
+    icons=re.findall(r'\("explorer\.exe" "explorer\.exe"\)\s+(\d+)x(\d+)\S+\s+\+(\d+)\+(\d+)',tree)
+    assert len(icons)==1,tree
+    width,height,left,top=map(int,icons[0])
+    if OUT:
+        run('import','-window','root',OUT/'00-tray.png')
+    print('ICON',width,height,left,top,flush=True)
+    x('mousemove',left+width//2,top+height//2,'click',1)
+    # Allow Explorer and the WM to complete the foreground transfer before
+    # opening any new X11 connections in this isolated compatibility test.
+    time.sleep(1.8)
+    until(lambda:not hidden(),6)
+    assert x('search','--onlyvisible','--name','^Summon$')==wid
+    assert int(x('getwindowpid',wid))==pid
+    x('windowfocus',wid)
+    time.sleep(.35)
 
 
 def close_job():
@@ -431,6 +475,15 @@ try:
     print('PASS three simultaneous launches and a subsequent activation share one GUI and controller',flush=True)
     if DEMO:
         shot('00-welcome')
+        if tray_host:
+            click(936,32,.95)
+            shot('00-window')
+            click(530,368)
+            tray_restore(initial)
+            print('PASS Windows tray click restored hidden GUI, same PID and window',flush=True)
+            key('alt+F4')
+            tray_restore(initial)
+            print('PASS Windows Alt+F4 hid the window and tray restored it a second time',flush=True)
         request='@Lead 核对交付清单'
         enter(request)
         preview=read_text(354,273)
@@ -522,7 +575,7 @@ try:
     click(853,651)
     assert len(jobs())==1 and exchange('counts')==[1,0,0]
     if '--drag' in sys.argv:
-        folder=Path(data['root'])/'说明材料'
+        folder=local(data['root'])/'说明材料'
         folder.mkdir()
         target=folder/'试用样本.txt'
         target.write_text('本机合成资料。@Review 不应收到此单。',encoding='utf8')
@@ -600,6 +653,7 @@ try:
         measure('foreground',gui=gui,core=core)
         click(935,32)
         click(530,367)
+        until(hidden,6)
         measure('hidden',gui=gui,core=core)
         launch()
         end_gui()
@@ -610,8 +664,8 @@ try:
     if '--measure' in sys.argv and not WIN:
         baseline()
 except Exception:
-    if alive(gui):
-        shot('failure')
+    if alive(gui) and OUT:
+        sp.run(['import','-window','root',OUT/'failure.png'],timeout=10)
     raise
 finally:
     for p in [gui,core]:
@@ -620,5 +674,10 @@ finally:
             psutil.wait_procs([p],timeout=2)
     operator.communicate('quit\n',timeout=15)
     if trial:
-        sp.run([env.get('WINESERVER','wineserver'),'-w'],env=env,check=True,timeout=30)
-        trial.cleanup()
+        try:
+            sp.run([env.get('WINESERVER','wineserver'),'-w'],env=env,check=True,timeout=30)
+        finally:
+            if tray_host:
+                tray_host.terminate()
+                tray_host.wait(timeout=5)
+            trial.cleanup()
