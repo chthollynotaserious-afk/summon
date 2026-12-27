@@ -105,6 +105,8 @@ test('native disconnect never replays a question, validated receipt belongs to t
   await v.act('switch',{group});
   await v.agree('/summon close 1');
   await v.bind('lead',f.b,'plus');
+  assert.equal(v.view().members[0].provider,f.b.id);
+  assert.equal(v.view().jobs[0].provider,f.a.id);
   assert.match(v.view().members[0].body,/stone-v2.*high/);
   await v.agree('@Lead 核实第二项');
   assert.equal((await settle(f.c,2)).state,'returned');

@@ -19,6 +19,7 @@ slint::slint! {
 fn row(item: &Item) -> Row {
     Row {
         key: item.key.as_str().into(),
+        provider: item.provider.as_str().into(),
         title: item.title.as_str().into(),
         initial: item.title.chars().next().unwrap_or('?').to_string().into(),
         subtitle: item.subtitle.as_str().into(),

@@ -10,6 +10,7 @@ use std::thread;
 #[serde(default)]
 pub struct Item {
     pub key: String,
+    pub provider: String,
     pub title: String,
     pub subtitle: String,
     pub origin: String,

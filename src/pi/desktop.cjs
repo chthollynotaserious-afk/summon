@@ -51,7 +51,7 @@ function projection(r,s,group,dark,inputs=new Map()){
   const members=[...names].map(name=>{
     const p=s.team.find(x=>x.name===name),t=s.routes.find(x=>x.id===p?.route);
     const status=!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
-    return {key:name,title:role(name),tag:status,busy:!!p?.number,enabled:!!p,
+    return {key:name,provider:t?.target||'',title:role(name),tag:status,busy:!!p?.number,enabled:!!p,
       subtitle:t?description(t).title:p?.route||'选择 CLI 和档位',
       body:t?description(t).subtitle:'',route:p?.route||''};
   });
@@ -66,7 +66,7 @@ function projection(r,s,group,dark,inputs=new Map()){
     const subtitle=[original?description(original).title:j.route,info.model,info.effort].filter(Boolean).join('  ·  ');
     const pending=j.state==='unknown'?'结果待核实，请核对原单，勿重复派发。':
       j.stopRequested?'已请求中断，等待原单状态更新。':j.reason;
-    return {key:id(j.number),title:j.position?role(j.position):j.target,subtitle,
+    return {key:id(j.number),provider:j.target||'',title:j.position?role(j.position):j.target,subtitle,
       origin:inputs.get(j.number)||'',
       tag:tag(j),busy:active(j),enabled:!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
       body:clip(text(info.output?require('../wish.cjs').render(info):pending||''),260)};
