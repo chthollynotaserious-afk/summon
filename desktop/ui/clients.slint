@@ -34,11 +34,16 @@ export component Clients inherits VerticalLayout {
     in property <string> id;
     in property <bool> editable;
     in property <bool> show-help;
-    in property <[Row]> entries;
+    in-out property <[Row]> entries;
     in property <[string]> protocols;
     private property <bool> native: root.draft.protocol != "text" && root.draft.protocol != "json-v1";
     callback request(string,string);
-    function go(page:string) { root.stage = page; root.info = ""; }
+    function go(page:string) {
+        root.stage = page;
+        root.info = "";
+        // A new scan starts empty. Never treat the registered list as search results.
+        root.entries = [];
+    }
     spacing: 11px;
 
     if root.stage != "scan" && root.info != "": Text {
@@ -139,7 +144,7 @@ export component Clients inherits VerticalLayout {
         HorizontalLayout {
             height: 36px; spacing: 10px;
             LineEdit { placeholder-text: "输入或拖入程序所在目录"; text: root.draft.scan-dir;
-                edited(t) => { root.draft.scan-dir = t; } }
+                edited(t) => { root.entries = []; root.info = ""; root.draft.scan-dir = t; } }
             Action { label: "查找"; primary: true; active: root.draft.scan-dir != "";
                 clicked => { root.request("scan",root.draft.scan-dir); } }
         }
@@ -149,8 +154,7 @@ export component Clients inherits VerticalLayout {
                 width: found.visible-width;
                 alignment: start; spacing: 7px;
                 for item in root.entries: Hit {
-                    height: item.tag == "未授权" && item.key == item.subtitle ? 66px : 0px;
-                    visible: self.height > 0px;
+                    height: 66px;
                     hint: item.title; background: self.hover ? Ink.hover : Ink.panel;
                     clicked => { root.draft.executable = item.subtitle; root.go("form"); }
                     HorizontalLayout {

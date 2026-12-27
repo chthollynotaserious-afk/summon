@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod composer;
 mod guide;
 mod launcher;
 mod shell;
@@ -14,7 +15,21 @@ use wire::{Frame, Item, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Row, ClientDraft } from "ui/app.slint";
+    export { App, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode } from "ui/app.slint";
+}
+
+fn meter(q: &wire::Quota) -> Meter {
+    let fraction = q.remaining.filter(|n| (0.0..=1.0).contains(n));
+    Meter {
+        title: q.title.as_str().into(),
+        tag: q.tag.as_str().into(),
+        detail: q.subtitle.as_str().into(),
+        fraction: fraction.unwrap_or_default(),
+        known: fraction.is_some(),
+        weekly: q.weekly,
+        fresh: q.fresh,
+        held: q.held,
+    }
 }
 
 fn row(item: &Item) -> Row {
@@ -31,6 +46,9 @@ fn row(item: &Item) -> Row {
         route: item.route.as_str().into(),
         enabled: item.enabled,
         busy: item.busy,
+        quotable: item.quotable,
+        mentionable: item.mentionable,
+        controlled: item.controlled,
     }
 }
 fn rows<'a>(items: impl IntoIterator<Item = &'a Item>) -> ModelRc<Row> {
@@ -68,6 +86,34 @@ fn fit_display(app: &App) {
 fn quit() {
     let _ = slint::quit_event_loop();
 }
+// This guards stale selections locally. The host rechecks the exact fragment
+// at authorization and dispatch, never routing on the fragment's contents.
+fn current(item: &Fragment, view: &View) -> bool {
+    item.group == view.group.as_str()
+        && !item.shown.is_empty()
+        && view.jobs.iter().take(24).any(|row| {
+            row.key == item.key.as_str()
+                && item.quotable == row.quotable
+                && match item.part.as_str() {
+                    "body" => row.body == item.shown.as_str(),
+                    "origin" => row.origin == item.shown.as_str(),
+                    _ => false,
+                }
+        })
+}
+
+fn stopping(line: &str) -> bool {
+    let line = line.trim();
+    let mut words = line.split_whitespace();
+    line == "急停"
+        || line.eq_ignore_ascii_case("stop")
+        || words
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("/summon"))
+            && words.next().is_some_and(|w| w.eq_ignore_ascii_case("stop"))
+            && words.next().is_none()
+}
+
 fn present(app: &App, s: &View) {
     if app.get_group() != s.group.as_str() {
         app.set_draft("".into());
@@ -76,8 +122,23 @@ fn present(app: &App, s: &View) {
         app.set_notice("".into());
         app.set_ticket("".into());
         app.set_detail_text("".into());
+        app.set_citation("".into());
+        app.set_quote(Default::default());
+        app.set_picked(Default::default());
+        app.set_group(s.group.as_str().into());
+    } else {
+        let mut quote = app.get_quote();
+        if quote.quotable && !current(&quote, s) {
+            // Keep a removable placeholder. Do not send the draft bare.
+            quote.quotable = false;
+            quote.shown = "".into();
+            app.set_quote(quote);
+        }
+        if app.get_modal() == "message" && !current(&app.get_picked(), s) {
+            app.set_modal("".into());
+            app.set_picked(Default::default());
+        }
     }
-    app.set_group(s.group.as_str().into());
     let title = s
         .groups
         .iter()
@@ -97,7 +158,9 @@ fn present(app: &App, s: &View) {
     app.set_pending_count(pending.clone().count() as i32);
     app.set_recent(rows(pending.take(4)));
     app.set_messages(rows(s.jobs.iter().take(24).rev()));
-    app.set_quotas(rows(&s.quotas));
+    app.set_quotas(ModelRc::new(VecModel::from(
+        s.quotas.iter().map(meter).collect::<Vec<_>>(),
+    )));
     app.set_paused(s.paused);
     app.set_halted(s.halted);
     app.set_demo(s.demo);
@@ -110,6 +173,7 @@ fn present(app: &App, s: &View) {
     app.set_dark(s.dark);
     app.set_desk(s.desk);
     app.set_can_verify(s.can_verify);
+    app.set_can_once(s.can_once);
     app.set_access(s.access.as_str().into());
     app.set_cli_error(s.cli_error);
     app.set_floor(s.floor.to_string().into());
@@ -121,20 +185,45 @@ fn present(app: &App, s: &View) {
 }
 fn member(app: &App, s: &View, seat: &str) {
     let Some(pin) = s.members.iter().find(|m| m.key == seat) else {
+        if app.get_modal() == "member" {
+            app.set_modal("".into());
+            app.set_routes(Default::default());
+        }
         return;
     };
     if pin.busy {
         app.set_ticket("".into());
         app.set_detail_title(format!("{} · {}", pin.title, pin.tag).into());
         app.set_detail_text(
-            "任务在途、结果未知或待验收期间无法换绑。请先查看原单，完成验收或结束任务。".into(),
+            format!("{} · {}\n\n任务在途、结果未知或待验收期间无法换绑。请先查看原单，完成验收或结束任务。", pin.subtitle, pin.body).into(),
         );
         app.set_modal("detail".into());
         return;
     }
     let role = seat.split('.').next().unwrap_or(seat);
     app.set_seat(seat.into());
-    app.set_routes(rows(s.choices.get(role).into_iter().flatten()));
+    let temporary = !pin.origin.is_empty();
+    app.set_can_unbind(pin.enabled && !temporary);
+    app.set_seat_status(if temporary {
+        pin.origin.as_str().into()
+    } else if pin.enabled {
+        format!("当前  {}  ·  {}", pin.subtitle, pin.body).into()
+    } else {
+        "未绑定  ·  请选择此岗位可用的 CLI、profile、模型和档位".into()
+    });
+    let options = s
+        .choices
+        .get(role)
+        .into_iter()
+        .flatten()
+        .filter(|_| !temporary);
+    let selected = options.clone().find(|r| {
+        r.key == pin.route
+            && r.subtitle == pin.body
+            && (pin.subtitle.is_empty() || r.title == pin.subtitle)
+    });
+    app.set_selected_route(selected.map(|r| r.key.as_str()).unwrap_or_default().into());
+    app.set_routes(rows(options));
     app.set_modal("member".into());
 }
 
@@ -160,11 +249,6 @@ impl Display {
                 {
                     app.set_guide_step(4);
                 }
-                if self.view.as_ref().is_some_and(|v| v.group != s.group)
-                    && app.get_draft() == app.get_example_text()
-                {
-                    app.set_draft("".into());
-                }
                 present(app, &s);
                 if let Some((group, number)) = self.jump.take() {
                     if s.group == group && s.jobs.iter().any(|job| job.key == number) {
@@ -188,8 +272,8 @@ impl Display {
             }
             Frame::RestoreDraft { group, text } => {
                 if app.get_group().as_str() == group && app.get_draft().is_empty() {
-                    app.set_draft(text.into());
-                    app.invoke_focus_input();
+                    let end = text.len() as i32;
+                    app.invoke_place(text.into(), end);
                 }
             }
             Frame::Cancel => {
@@ -425,14 +509,39 @@ impl Display {
                 pipe.send(json!({"action":action,"id":arg,"group":group}))
             }
             "send" | "interject" | "compose" => {
-                if arg == "STOP" {
+                let stop = stopping(arg);
+                if stop {
                     app.set_modal("".into());
+                    app.set_interject(false);
+                    app.set_quote(Default::default());
+                    app.set_picked(Default::default());
                 }
                 if !arg.starts_with("/summon show ") && !arg.starts_with("/summon check ") {
                     app.set_ticket("".into());
                 }
-                let mut request = json!({"action":"send","line":arg,"group":group,"interject":action=="interject"});
-                if action == "compose" && !app.get_citation().is_empty() {
+                let mut request = json!({"action":"send","line":arg,"group":group,"interject":!stop && action=="interject"});
+                let quote = app.get_quote();
+                if !stop && action != "send" && !quote.key.is_empty() {
+                    let number = quote.key.parse::<u64>().ok().filter(|_| {
+                        action == "compose"
+                            && quote.quotable
+                            && !app.get_library_only()
+                            && app.get_citation().is_empty()
+                            && !arg.trim_start().starts_with('/')
+                            && self.view.as_ref().is_some_and(|s| current(&quote, s))
+                    });
+                    let Some(number) = number else {
+                        app.set_detail_title("未发送".into());
+                        app.set_detail_text("请从本群选择可用消息，点名一个岗位并写明任务。引用不能与其他资料、插话或命令合用。".into());
+                        app.set_ticket("".into());
+                        app.set_modal("detail".into());
+                        return;
+                    };
+                    request["quote"] = json!({
+                        "number": number, "part":quote.part.as_str(), "shown":quote.shown.as_str()
+                    });
+                    app.set_quote(Default::default());
+                } else if !stop && action == "compose" && !app.get_citation().is_empty() {
                     request["citation"] = json!(app.get_citation().as_str());
                 }
                 pipe.send(request);
@@ -468,9 +577,15 @@ impl Display {
                     .view
                     .as_ref()
                     .and_then(|s| s.members.iter().find(|m| m.key == arg))
+                    .filter(|m| composer::eligible(&row(m), &app.get_mode()))
                 {
-                    app.set_draft(format!("{}@{} ", app.get_draft(), m.title).into());
-                    app.invoke_focus_input();
+                    let mut draft = app.get_draft().to_string();
+                    if !draft.is_empty() && !draft.ends_with(char::is_whitespace) {
+                        draft.push(' ');
+                    }
+                    draft.push_str(&format!("@{} ", m.title));
+                    let end = draft.len() as i32;
+                    app.invoke_place(draft.into(), end);
                 }
             }
             _ => {}
@@ -497,14 +612,18 @@ fn shortcuts(app: &App) {
             }
             WindowEvent::DroppedFile(path)
                 if a.get_modal() == "clients"
-                    && matches!(a.get_client_stage().as_str(), "project" | "scan") =>
+                    && matches!(a.get_client_stage().as_str(), "project" | "scan" | "form") =>
             {
                 if let Some(local) = path.to_str() {
                     let mut d = a.get_client_form();
-                    if a.get_client_stage() == "project" {
-                        d.folder = local.into();
-                    } else {
-                        d.scan_dir = local.into();
+                    match a.get_client_stage().as_str() {
+                        "project" => d.folder = local.into(),
+                        "scan" => {
+                            a.set_client_items(Default::default());
+                            a.set_client_info("".into());
+                            d.scan_dir = local.into();
+                        }
+                        _ => d.executable = local.into(),
                     }
                     a.set_client_form(d);
                 }
@@ -520,7 +639,9 @@ fn shortcuts(app: &App) {
                 return EventResult::PreventDefault;
             }
             WindowEvent::DroppedFile(path)
-                if a.get_modal().is_empty() && a.get_citation().is_empty() =>
+                if a.get_modal().is_empty()
+                    && a.get_citation().is_empty()
+                    && a.get_quote().key.is_empty() =>
             {
                 if let Some(local) = path.to_str() {
                     a.set_modal("reading".into());
@@ -567,6 +688,7 @@ fn shortcuts(app: &App) {
                     a.invoke_act("send".into(), "STOP".into());
                 } else if e.logical_key == Key::Named(NamedKey::Escape)
                     && a.get_modal().is_empty()
+                    && !a.get_editing()
                     && a.get_guide_step() > 0
                 {
                     a.set_guide_step(0);
@@ -631,6 +753,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         return Ok(());
     }
+    composer::bind(&app);
     app.set_version(env!("CARGO_PKG_VERSION").into());
     if guide::first() {
         app.set_guide_step(1);
