@@ -388,3 +388,64 @@ test('chat bubble removes simple math markup while retaining code',()=>{
   assert.equal(bubble('**答案** \\(3 \\times 7 = 21\\)'),'答案 3 × 7 = 21');
   assert.equal(bubble('`**保留**`'),'`**保留**`');
 });
+
+test('weekly floor follows confirmed settings, balances keep their own pool, window and real reset',async t=>{
+  const f=setup(t),w=f.connect();
+  const quota=require('../src/pi/quota.cjs');
+  const now=Date.now(),tomorrow=now+86400000;
+  const sample=(id,remaining,resetAt=tomorrow)=>({id,remaining,resetAt});
+  quota.save('go',f.project,'mock',[sample('weekly',.135),sample('5h',.04),sample('monthly',.6)],now);
+  quota.save('claude',f.project,'mock',[sample('weekly',.8),sample('opus-weekly',.11),sample('5h',1,null)],now);
+  quota.save('codex',f.project,'mock',[sample('120min',.12)],now);
+  await w.act('refresh');
+  const row=(title)=>w.view().quotas.find(q=>q.title===title);
+  assert.equal(row('Go · 周余量').remaining,.135);
+  assert.equal(row('Go · 周余量').weekly,true);
+  assert.equal(row('Go · 周余量').held,false);
+  assert.equal(row('Go · 周余量').fresh,true);
+  assert.match(row('Go · 周余量').subtitle,/重置 \d\d-\d\d \d\d:\d\d/);
+  assert.match(row('Claude · 5 小时').subtitle,/重置未知/);
+  assert.equal(row('Codex · 120 分钟').weekly,false);
+  assert.equal(row('Go · 5 小时').held,false);
+  assert.equal(row('Go · 月余量').weekly,false);
+  const change='/summon floor 13.5';
+  await w.answer(await w.preview(change),false);
+  assert.equal(w.view().floor,10);
+  await w.agree(change);
+  assert.equal(w.view().floor,13.5);
+  assert.equal(row('Go · 周余量').held,false);
+  assert.equal(row('Claude · Opus 周余量').held,true);
+  assert.equal(row('Claude · 周余量').held,false);
+  await w.agree('/summon floor 14');
+  assert.equal(w.view().floor,14);
+  assert.equal(row('Go · 周余量').held,true);
+  for(const q of w.view().quotas.filter(q=>q.title.includes('/'))){
+    assert.equal(q.tag,'未知');
+    assert.equal(q.remaining,undefined);
+    assert.equal(q.weekly,false);
+    assert.equal(q.fresh,false);
+    assert.match(q.subtitle,/重置未知/);
+  }
+  assert.deepEqual(f.c.board().jobs,[]);
+  assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[0,0,0]);
+});
+
+test('stale fractions, partial readings and call reservations never masquerade as a live weekly balance',()=>{
+  const {projection}=require('../src/pi/desktop.cjs');
+  const now=Date.now();
+  const s={groups:[],team:[],jobs:[],choices:{},floor:10,quota:{
+    codex:{fresh:false,at:now-700000,windows:[{id:'weekly',remaining:.09,resetAt:now-100}]},
+    agy:{fresh:true,at:now,windows:[{id:'gemini-5h',remaining:.25,resetAt:now+3600000}]}
+  },routes:[{id:'a',pool:'local',quota:{fresh:true,limit:20,available:5,remaining:9,observedAt:now,resetAt:now+10000}},
+    {id:'b',pool:'local',quota:{fresh:true,limit:20,available:5,remaining:9,observedAt:now,resetAt:now+10000}}]};
+  const {quotas:q}=projection({config:{routes:[]},c:{jobDetails:()=>[]}},s,'default',false);
+  assert.equal(q.length,3);
+  assert.equal(q[0].weekly,true);
+  assert.equal(q[0].fresh,false);
+  assert.match(q[0].tag,/上次.*9\.0%.*停派/);
+  assert.equal(q[1].weekly,false);
+  assert.equal(q[1].remaining,.25);
+  assert.equal(q[2].weekly,false);
+  assert.equal(q[2].remaining,.25);
+  assert.equal(q[2].tag,'5 / 20');
+});

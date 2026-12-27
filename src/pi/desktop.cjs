@@ -66,6 +66,55 @@ const tag=j=>j.accepted?'已验收':j.closed?'已结束':j.stopRequested&&j.stat
   j.verification==='passed'?'已验证':j.verification==='checking'?'验证中':
     j.state==='returned'?'待验收':j.state==='unknown'?'待核实':labels[j.state]||j.state;
 const inFlight=j=>['reserved','running','waiting'].includes(j.state);
+// Host data stays numeric up to the renderer. The text is only for display:
+// a missing fraction or reset is never inferred from a label or plan name.
+function resetTime(stamp){
+  if(!Number.isSafeInteger(stamp)||stamp<=0||stamp>8.64e15)return '重置未知';
+  const t=new Date(stamp),two=n=>String(n).padStart(2,'0');
+  return '重置 '+two(t.getMonth()+1)+'-'+two(t.getDate())+' '+two(t.getHours())+':'+two(t.getMinutes());
+}
+function windowName(id){
+  if(id==='opus-weekly')return 'Opus 周余量';
+  if(id.endsWith('weekly'))return '周余量';
+  if(id==='monthly')return '月余量';
+  if(id==='5h'||id==='gemini-5h')return '5 小时';
+  if(/^\d+min$/.test(id))return id.slice(0,-3)+' 分钟';
+  return '余量';
+}
+function balances(r,s,profiles){
+  const quotas=[],deadlines=[];
+  for(const [target,v] of Object.entries(s.quota)){
+    if(!v)continue;
+    const name={agy:'AGY',codex:'Codex',go:'Go',claude:'Claude'}[target]||target;
+    for(const w of v.windows){
+      const weekly=w.id.endsWith('weekly'),title=name+' · '+windowName(w.id);
+      const known=Number.isFinite(w.remaining)&&w.remaining>=0&&w.remaining<=1;
+      const held=Boolean(v.held||known&&(w.remaining===0||weekly&&w.remaining*100<s.floor));
+      const value=known?(v.fresh?'':'上次 ')+(100*w.remaining).toFixed(1)+'%':'未知';
+      quotas.push({title,weekly,held,fresh:known&&v.fresh===true,
+        ...(known?{remaining:w.remaining}:{}),tag:value+(held?' 停派':''),
+        subtitle:'采于 '+time(v.at)+' · '+resetTime(w.resetAt)});
+      if(v.fresh)deadlines.push(v.at+require('./quota.cjs').ttl(target),w.resetAt);
+    }
+  }
+  quotas.sort((a,b)=>Number(b.weekly)-Number(a.weekly));
+  const pools=new Set();
+  for(const {pool,quota:q,id:route} of s.routes){
+    if(pools.has(pool)||s.quota[pool]?.windows.length)continue;
+    pools.add(pool);
+    const cli=profiles.get(route);
+    const fresh=q.fresh===true&&Number.isSafeInteger(q.limit)&&q.limit>0&&
+      Number.isSafeInteger(q.available)&&q.available>=0&&q.available<=q.limit;
+    quotas.push({title:cli?cli.label+' / '+cli.profile:pool,weekly:false,fresh,held:fresh&&q.available===0,
+      ...(fresh?{remaining:q.available/q.limit}:{}),tag:fresh?q.available+' / '+q.limit:'未知',
+      subtitle:fresh?'池 '+pool+' · '+resetTime(q.resetAt):'未读取可核实额度 · 重置未知'});
+    if(fresh){
+      const samples=r.config.routes.filter(x=>x.quota?.observedAt===q.observedAt);
+      deadlines.push(q.resetAt,...samples.map(x=>q.observedAt+(x.quota.maxAgeMs??300000)+1));
+    }
+  }
+  return {quotas,deadlines};
+}
 function projection(r,s,group,dark,inputs=new Map()){
   const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
   const description=route=>{
@@ -104,31 +153,7 @@ function projection(r,s,group,dark,inputs=new Map()){
       body:clip(bubble(text(info.output&&j.position==='triage'?require('./commands.cjs').deskSummary(info.output):
         info.output?chatReply(info):pending||'')),260)};
   });
-  const quotas=[],deadlines=[];
-  for(const [target,v] of Object.entries(s.quota)){
-    if(!v)continue;
-    for(const w of v.windows){
-      const weekly=w.id.endsWith('weekly'),name={agy:'AGY',codex:'Codex',go:'Go',claude:'Claude'}[target];
-      const held=weekly&&w.remaining*100<s.floor||!w.remaining||weekly&&v.held;
-      const title=name+' · '+(w.id==='opus-weekly'?'Opus 周余量':weekly?'周余量':w.id==='monthly'?'月余量':'5 小时');
-      quotas.push({title,tag:(v.fresh?'':'上次 ')+(100*w.remaining).toFixed(1)+'%'+(held?' 停派':''),
-        subtitle:'采于 '+time(v.at)+(w.resetAt?' · 重置 '+time(w.resetAt):'')});
-      if(v.fresh)deadlines.push(v.at+require('./quota.cjs').ttl(target),w.resetAt);
-    }
-  }
-  quotas.sort((a,b)=>Number(b.title.endsWith('周余量'))-Number(a.title.endsWith('周余量')));
-  const pools=new Set();
-  for(const {pool,quota:q,id:route} of s.routes){
-    if(pools.has(pool)||s.quota[pool])continue;
-    pools.add(pool);
-    const cli=profiles.get(route);
-    quotas.push({title:cli?cli.label+' / '+cli.profile:pool,tag:q.fresh?q.available+' / '+q.limit:'未知',
-      subtitle:q.fresh?'池 '+pool+' · 重置 '+time(q.resetAt):'未读取可核实额度'});
-    if(q.fresh){
-      const samples=r.config.routes.filter(x=>x.quota?.observedAt===q.observedAt);
-      deadlines.push(q.resetAt,...samples.map(x=>q.observedAt+(x.quota.maxAgeMs??300000)+1));
-    }
-  }
+  const {quotas,deadlines}=balances(r,s,profiles);
   // The header covers the whole project. Other groups supply only the
   // destination and status. Bodies are resolved after an explicit switch.
   const activity=[];
