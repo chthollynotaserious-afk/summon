@@ -1,0 +1,148 @@
+'use strict';
+// No display or native dependencies needed to exercise the production bridge.
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {fixture,until,settle}=require('./fixtures/pi-clients.cjs');
+const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-gui-'));
+const {runtime}=require('../src/pi/runtime.cjs');
+const {readConfig}=require('../src/pi/config.cjs');
+const {attach}=require('../src/pi/desktop.cjs');
+test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+
+function setup(t){
+  const f=fixture();t.after(f.cleanup);
+  Object.assign(process.env,f.env,{SUMMON_ROOM_HOME:home});
+  f.approve([f.a,f.b,f.other]);
+  const r=runtime(readConfig()),{c}=r;
+  function connect(host=r){
+    const log=[];
+    let stopped=0,seq=0,group;
+    const win=attach(host,evt=>{log.push(evt);if(evt.kind==='state')group=evt.group},()=>{stopped++});
+    t.after(win.close);
+    win.refresh(true);
+    const last=kind=>log.findLast(x=>x.kind===kind);
+    const act=(action,fields={})=>win.receive({action,seq:++seq,group,...fields});
+    const send=(line,options)=>act('send',{line,...options});
+    const answer=(q,yes=true)=>act('answer',{id:q.id,yes});
+    async function preview(line,options){
+      const before=log.length;
+      await send(line,options);
+      const q=log.slice(before).find(x=>x.kind==='question');
+      assert.ok(q,line+' / '+last('note')?.body);
+      return q;
+    }
+    const agree=async line=>answer(await preview(line));
+    const bind=(name,cli,variant='entry')=>agree('/summon slot set '+name+' '+cli.id+'.'+variant);
+    return {log,act,send,answer,preview,agree,bind,last,stopped:()=>stopped,close:win.close,
+      view:()=>last('state'),questions:()=>log.filter(x=>x.kind==='question').length};
+  }
+  return {...f,c,r,connect};
+}
+
+test('native disconnect never replays a question, validated receipt belongs to the first group across restart',async t=>{
+  const f=setup(t),a=f.connect();
+  assert.ok(a.view().quotas.every(q=>q.tag==='未知'));
+  assert.equal(a.view().choices.lead.length,4);
+  await a.bind('lead',f.a);
+  await a.act('create',{name:'桌面一组'});
+  await a.act('theme');
+  const group=a.view().group;
+  const q=await a.preview('@Lead 检查原始材料');
+  assert.match(q.message,/桌面一组.*\n.*Paper Crane.*profile blue.*\n.*原始材料/);
+  a.close();
+  const w=f.connect();
+  assert.equal(w.view().group,group);
+  assert.ok(w.view().dark);
+  await w.answer(q);
+  assert.deepEqual(f.c.board().jobs,[]);
+  const p=await w.preview('@Lead 检查原始材料 __hold__');
+  await Promise.all([w.answer(p),w.answer(p)]);
+  await until(()=>f.calls(f.a).length===1);
+  await w.act('shutdown',{confirmed:true});
+  assert.equal(w.stopped(),0);
+  assert.equal(f.c.job(1).state,'running');
+  w.close();
+  const j=await settle(f.c,1);
+  assert.equal(j.state,'returned');
+  const v=f.connect(runtime(readConfig()));
+  assert.equal(v.view().group,group);
+  assert.equal(v.view().jobs.length,1);
+  assert.match(v.view().jobs[0].body,/plain blue/);
+  assert.equal(v.view().members[0].busy,true);
+  await v.answer(p);
+  await v.act('switch',{group:'default'});
+  assert.equal(v.view().jobs.length,0);
+  await v.send('/summon show 1');
+  assert.match(v.last('note').body,/原群/);
+  await v.act('switch',{group});
+  await v.agree('/summon close 1');
+  await v.bind('lead',f.b,'plus');
+  assert.match(v.view().members[0].body,/stone-v2.*high/);
+  await v.agree('@Lead 核实第二项');
+  assert.equal((await settle(f.c,2)).state,'returned');
+  await until(()=>v.view().jobs.some(j=>/json green/.test(j.body)));
+  assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[1,1,0]);
+  await v.act('shutdown');
+  assert.equal(v.stopped(),0);
+  await v.act('shutdown',{confirmed:true});
+  assert.equal(v.stopped(),1);
+});
+
+test('typed negative mentions, duplicate sequences, expired, switched, rotated or refused approvals never dispatch',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);
+  await w.bind('review',f.b);
+  const count=w.questions();
+  for(const line of [
+    '@Lead 和 @Review 不要并行，按顺序处理','@Lead 各自检查，失败才交给 @Review','只让 @Lead 看，不要发给 @Review',
+    '@Lead and @Review do not work independently','他说 “@Lead 和 @Review 各自检查”',
+  ])await w.send(line);
+  assert.equal(w.questions(),count);
+  await w.send('@Lead 测试',{seq:1});
+  assert.equal(w.questions(),count);
+  const rejected=await w.preview('@Lead 和 @Review 各自检查');
+  assert.match(rejected.message,/各自独立处理/);
+  await w.answer(rejected,false);
+  await w.answer(rejected);
+  const expired=await w.preview('@Lead 测试');
+  const now=Date.now;
+  try{Date.now=()=>expired.expires+1;await w.answer(expired)}finally{Date.now=now}
+  const old=await w.preview('@Lead 检查');
+  await w.act('create',{name:'隔离'});
+  await w.answer(old);
+  const grant=await w.preview('@Lead 检查');
+  f.c.positions('lead',f.other.id+'.entry');
+  f.c.positions('lead',f.a.id+'.entry');
+  await w.answer(grant);
+  const stop=await w.preview('@Lead 测试');
+  await w.send('STOP');
+  await w.answer(stop);
+  assert.ok(f.c.status().paused);
+  assert.equal(f.c.board().jobs.length,0);
+  assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[0,0,0]);
+});
+
+test('interjection explicitly asks for one new independent ticket and STOP bypasses all approvals',async t=>{
+  const f=setup(t),w=f.connect(),interject={interject:true};
+  await w.bind('lead',f.a);
+  await w.bind('review',f.b);
+  await w.agree('@Lead __hold__ first-only');
+  await until(()=>f.calls(f.a).length);
+  const count=w.questions();
+  await w.send('@Lead 和 @Review 各自检查',interject);
+  await w.send('再说两句',interject);
+  assert.equal(w.questions(),count);
+  const q=await w.preview('@Review 看第二段',interject);
+  assert.match(q.message,/另发独立只读单/);
+  assert.doesNotMatch(q.details,/first-only/);
+  await w.answer(q);
+  assert.equal((await settle(f.c,2)).state,'returned');
+  assert.equal(f.calls(f.b).length,1);
+  await w.send('急停',interject);
+  assert.ok(f.c.status().paused);
+  assert.ok(f.c.job(1).stopRequested);
+  assert.equal((await settle(f.c,1)).reason,'cli_interrupted');
+  await w.agree('/summon resume');
+  assert.ok(!f.c.status().paused);
+  assert.equal(f.c.board().jobs.length,2);
+});

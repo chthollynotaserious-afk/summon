@@ -1,0 +1,178 @@
+'use strict';
+// The native window is a disposable view. Bind it to the same controller,
+// ledger and pending question reducer as the optional Pi browser transport.
+const fs=require('node:fs');
+const {root,check,hash,tx}=require('../store.cjs');
+const {conversations,state}=require('./ui.cjs');
+const {active}=require('./control.cjs');
+const {text,labels}=require('./commands.cjs');
+
+const id=x=>String(x);
+const clip=(s,n)=>s.length<=n?s:s.slice(0,n).toWellFormed()+'…';
+const role=x=>x[0].toUpperCase()+x.slice(1);
+const time=t=>Number.isSafeInteger(t)?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
+const tag=j=>j.accepted?'已验收':j.closed?'已结束':j.stopRequested&&j.state==='running'?'请求中断':
+  j.verification?.state==='passed'?'已验证':j.state==='returned'?'待验收':j.state==='unknown'?'待核实':labels[j.state]||j.state;
+function projection(r,s,group,dark){
+  const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
+  const description=route=>{
+    const cli=profiles.get(route.id);
+    return {key:route.id,title:cli?cli.label+' / '+cli.profile:route.target,
+      subtitle:[route.model,route.effort].filter(Boolean).join('  ·  '),
+      body:route.id+(cli?'  ·  '+cli.protocol:''),tag:cli?'用户声明':'内置'};
+  };
+  const choices=Object.fromEntries(Object.entries(s.choices).map(([name,ids])=>
+    [name,s.routes.filter(t=>ids.includes(t.id)).map(description)]));
+  const names=new Set(['lead','work','review',...s.team.map(x=>x.name)]);
+  if(s.desk||choices.triage?.length)names.add('triage');
+  const members=[...names].map(name=>{
+    const p=s.team.find(x=>x.name===name),t=s.routes.find(x=>x.id===p?.route);
+    const status=!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
+    return {key:name,title:role(name),tag:status,busy:!!p?.number,enabled:!!p,
+      subtitle:t?description(t).title:p?.route||'选择 CLI 和档位',
+      body:t?description(t).subtitle:'',route:p?.route||''};
+  });
+  const groups=s.groups.map(g=>({key:g.id,title:g.name,
+    tag:String(s.jobs.filter(j=>j.group===g.id&&!j.closed&&!j.accepted&&(active(j)||j.state==='returned')).length)}));
+  const own=s.jobs.filter(j=>j.group===group).sort((a,b)=>b.number-a.number);
+  const jobs=own.map((j,i)=>{
+    // No other room's text and no copy of the prompt. Full details are an
+    // explicit /summon show action, which also marks the original ticket read.
+    const info=i<24?r.c.job(j.number):{};
+    return {key:id(j.number),title:j.position?role(j.position):j.target,subtitle:j.route,
+      tag:tag(j),busy:active(j),enabled:!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
+      body:clip(text(info.output||j.reason||''),260)};
+  });
+  const quotas=[],deadlines=[];
+  for(const [target,v] of Object.entries(s.quota)){
+    if(!v)continue;
+    for(const w of v.windows){
+      quotas.push({title:target+' · '+w.id,tag:v.fresh?(100*w.remaining).toFixed(1)+'%':'未知',
+        subtitle:'采于 '+time(v.at)+' · 重置 '+time(w.resetAt)});
+      if(v.fresh)deadlines.push(v.at+300000,w.resetAt);
+    }
+  }
+  const pools=new Set();
+  for(const {pool,quota:q,id:route} of s.routes){
+    if(pools.has(pool))continue;
+    pools.add(pool);
+    const cli=profiles.get(route);
+    quotas.push({title:cli?cli.label+' / '+cli.profile:pool,tag:q.fresh?q.available+' / '+q.limit:'未知',
+      subtitle:q.fresh?'池 '+pool+' · 重置 '+time(q.resetAt):'未读取可核实额度'});
+    if(q.fresh)deadlines.push(q.resetAt);
+  }
+  return {kind:'state',project:s.project,group,groups,members,choices,jobs,quotas,
+    paused:!!s.paused,halted:!!s.halted,floor:s.floor,demo:s.demo,dark,desk:s.desk,
+    cliError:!!s.clients?.error,running:s.jobs.filter(active).length,waiting:own.length,
+    nextDeadline:Math.min(...deadlines.filter(t=>t>Date.now()))};
+}
+
+function attach(runtime,write,shutdown){
+  const {c,config}=runtime,chat=conversations(runtime);
+  const key='pi:desktop:'+hash(JSON.stringify([config.project,!!config.demo]));
+  const settings=tx(get=>get(key))||{};
+  let dark=settings.dark===true;
+  const s={epoch:0,group:settings.group||'default',until:Infinity,expired(){
+    note('确认已过期','请重新提交并核对收件人。');refresh();
+  }};
+  chat.sessions.set('native',s);
+  const save=()=>tx((_,put)=>put(key,{group:s.group,dark}));
+  let closed=false,last,operation,generation,change,deadline,seen=0;
+  const emit=e=>{if(!closed)write(e)};
+  const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
+  function cancel(){
+    chat.cancel(s);
+    operation=null;
+    emit({kind:'cancel'});
+  }
+  function refresh(force=false){
+    if(closed)return;
+    const snapshot=state(runtime);
+    if(!snapshot.groups.some(g=>g.id===s.group))s.group='default';
+    if(s.pending&&generation!==snapshot.generation){
+      cancel();
+      note('确认已失效','岗位或控制状态已变化，请重新提交。');
+    }
+    generation=snapshot.generation;
+    const view=projection(runtime,snapshot,s.group,dark);
+    if(!s.pending)emit({kind:'cancel'});
+    const serialized=JSON.stringify(view);
+    if(force||last!==serialized){last=serialized;emit(view)}
+    clearTimeout(deadline);
+    if(Number.isFinite(view.nextDeadline)){
+      deadline=setTimeout(schedule,Math.min(2**31-1,Math.max(1,view.nextDeadline-Date.now()+5)));
+      deadline.unref();
+    }
+  }
+  function schedule(){
+    clearTimeout(change);
+    change=setTimeout(()=>{
+      try{refresh()}catch{note('账本暂时不可用','请手动刷新，不会自动重发。')}
+    },70);
+    change.unref();
+  }
+  // SQLite commits from other hosts and one-shot workers publish file
+  // changes. A dropped watcher degrades to explicit refresh, never a poll.
+  let watcher;
+  try{
+    watcher=fs.watch(root,(_,file)=>{if(!file||file.startsWith('room.sqlite'))schedule()});
+    watcher.on('error',()=>note('文件事件不可用','请手动刷新。'));
+  }catch{note('文件事件不可用','请手动刷新。')}
+
+  async function receive(data){
+    try{
+      check(!closed&&Number.isSafeInteger(data.seq)&&data.seq>seen,'忽略重复请求');
+      seen=data.seq;
+      const {action,group,line}=data;
+      const stop=action==='send'&&/^(STOP|急停|\/summon\s+stop)$/i.test(String(line).trim());
+      if(action==='refresh')return refresh(true);
+      if(action==='theme'){dark=!dark;save();return refresh()}
+      if(action==='shutdown'){
+        check(data.confirmed===true,'请确认停止核心');
+        check(!operation&&!s.pending&&!c.board().jobs.some(j=>['reserved','running','waiting'].includes(j.state)||
+          j.verification?.state==='checking'),'有在途或待确认的操作，请先处理或仅退出窗口');
+        return shutdown();
+      }
+      if(action==='switch'||action==='create'){
+        const next=action==='create'?c.createGroup(data.name).id:group;
+        check(c.board().groups.some(x=>x.id===next),'未知群组');
+        cancel();s.group=next;save();
+        return refresh(true);
+      }
+      check(stop||group===s.group,'当前群已变化，请重新选择');
+      if(stop||action==='send'&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
+      if(action==='answer'){
+        check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
+        emit({kind:'cancel'});
+      }else{
+        check(action==='send'&&!operation&&!s.pending,'请先处理当前请求');
+        operation={line};
+      }
+      const turn=operation;
+      const reply=await chat.run(s,data,{interject:data.interject===true});
+      if(closed||turn!==operation)return;
+      if(reply.id){
+        emit({kind:'question',...reply});
+      }else{
+        operation=null;
+        if(reply.error)note('未执行',reply.error);
+        else if(stop)note('已暂停新派发 · 已请求中断','远端和未决任务仍须核对原单。');
+        else if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
+        else if(/^\/summon (show|check|clients|usage|status|verify|review|context|quota)\b/.test(turn.line))
+          note(turn.line,reply.result,true);
+        else if(/^\/summon slot /.test(turn.line))note('岗位已更新','仅更改岗位，未派发任务。');
+        else if(/^\/summon close /.test(turn.line))note('已结束并释放岗位','未标记为验收通过。');
+        else if(/^\/summon (pause|resume)\b/.test(turn.line))note('控制状态已更新','不会重新发送原任务。');
+        else note('处理结果',reply.result||'请查看任务列表。');
+      }
+      refresh();
+    }catch(e){
+      if(!s.pending)operation=null;
+      note('未执行',e.message);
+    }
+  }
+  return {receive,refresh,close(){
+    closed=true;chat.close();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+  }};
+}
+module.exports={attach,projection};

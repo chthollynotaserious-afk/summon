@@ -1,0 +1,440 @@
+import { ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
+import { Ink, Row, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticket, Message } from "kit.slint";
+
+export { Row }
+
+export component App inherits Window {
+    title: "Summon";
+    preferred-width: 1136px;
+    preferred-height: 780px;
+    min-width: 870px;
+    min-height: 612px;
+    background: Ink.paper;
+    default-font-size: 14px;
+    in property <bool> dark;
+    in property <bool> paused;
+    in property <bool> halted;
+    in property <bool> demo;
+    in property <bool> desk;
+    in property <bool> cli-error;
+    in property <string> project;
+    in property <string> group;
+    in property <string> group-name;
+    in property <string> floor;
+    in property <int> running;
+    in property <[Row]> groups;
+    in property <[Row]> members;
+    in property <[Row]> jobs;
+    in property <[Row]> messages;
+    in property <[Row]> quotas;
+    in property <[Row]> routes;
+    in-out property <string> draft;
+    in-out property <string> modal;
+    in-out property <string> notice;
+    in-out property <string> detail-title;
+    in-out property <string> detail-text;
+    in-out property <string> question;
+    in-out property <string> preview;
+    in-out property <string> seat;
+    in-out property <string> ticket;
+    in-out property <bool> interject;
+    private property <bool> free: modal == "";
+    callback act(string,string);
+    changed dark => {
+        Ink.dark = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => { Palette.color-scheme = ColorScheme.light; edit.focus(); }
+    public function focus-input() { edit.focus(); }
+    function send() {
+        if root.draft != "" && root.free {
+            root.act(root.interject ? "interject" : "send", root.draft);
+        }
+    }
+    function inspect(number: string) {
+        root.ticket = number;
+        root.act("send", "/summon show " + number);
+    }
+    function leave() {
+        if root.modal == "confirm" { root.act("reject", ""); }
+        root.modal = "";
+        edit.focus();
+    }
+    function task-op(op: string) {
+        root.modal = "";
+        root.act("send", "/summon " + op + " " + root.ticket);
+    }
+    VerticalLayout {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        HorizontalLayout {
+            height: 68px;
+            padding-top: 16px;
+            padding-bottom: 17px;
+            padding-left: 24px;
+            padding-right: 20px;
+            spacing: 9px;
+            Avatar { letter: "S"; }
+            Label { text: "Summon"; font-size: 21px; font-weight: 730; }
+            Rectangle { width: 6px; }
+            Small { text: root.project; horizontal-stretch: 1; }
+            if root.demo: Badge { label: "离线演示"; }
+            Action { label: root.dark ? "浅色" : "深色"; active: root.free; clicked => { root.act("theme",""); } }
+            Action { label: "刷新"; active: root.free; clicked => { root.act("refresh",""); } }
+            Action { label: "关于"; active: root.free; clicked => { root.modal = "about"; } }
+            Action { label: "窗口"; line: true; active: root.free; clicked => { root.modal = "window"; } }
+            Action { label: root.paused ? "恢复" : "暂停"; line: true; active: root.free;
+                clicked => { root.act("send",root.paused ? "/summon resume" : "/summon pause"); } }
+            Action { label: "■   急停"; danger: true; active: root.free; clicked => { root.act("send","STOP"); } }
+        }
+        Rule {}
+        HorizontalLayout {
+            VerticalLayout {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    height: 65px;
+                    padding-top: 18px;
+                    padding-bottom: 18px;
+                    padding-left: 24px;
+                    padding-right: 22px;
+                    spacing: 10px;
+                    Label { text: root.group-name; font-size: 18px; font-weight: 650; }
+                    Badge { label: root.paused ? "已暂停" : root.halted ? "低于停工线" : root.running > 0 ? "在途 " + root.running : "就绪"; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Action { label: "群聊  " + root.groups.length + "  ▾"; small: true; line: true; active: root.free;
+                        clicked => { root.modal = "groups"; } }
+                }
+                Rule {}
+                if root.jobs.length == 0: VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    Label { text: "在这里和团队对话"; font-size: 24px; font-weight: 660; horizontal-alignment: center; }
+                    Label { text: "点名一个岗位，核对收件人和原文后再发送。"; color: Ink.mute; horizontal-alignment: center; }
+                    HorizontalLayout {
+                        padding-top: 9px;
+                        spacing: 10px;
+                        alignment: center;
+                        for m in root.members: Action {
+                            label: "@" + m.title;
+                            line: true;
+                            active: root.free;
+                            clicked => { root.act(m.enabled ? "mention" : "member",m.key); }
+                        }
+                    }
+                }
+                if root.jobs.length > 0: chat := ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+                    content-y: min(0px, self.visible-height - self.content-height);
+                    VerticalLayout {
+                        width: chat.visible-width;
+                        padding: 16px;
+                        spacing: 1px;
+                        alignment: start;
+                        for msg in root.messages: Message { info: msg; active: root.free; clicked => { root.inspect(msg.key); } }
+                    }
+                }
+                VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-bottom: 19px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        height: 26px;
+                        Small {
+                            text: root.notice != "" ? root.notice : (root.interject ?
+                                "插话会给另一个空闲岗位发独立工单，不注入原任务。" :
+                                root.paused ? "已暂停新派发，恢复时不会重发原单。" : "只发送本次确认的文字。");
+                            horizontal-stretch: 1;
+                        }
+                        if root.notice != "": Action { label: "查看"; small: true; active: root.free; clicked => { root.modal = "detail"; } }
+                    }
+                    Rectangle {
+                        height: root.height < 700px ? 72px : 96px;
+                        edit := TextEdit {
+                            width: 100%; height: 100%;
+                            font-size: 16px;
+                            placeholder-text: "@Lead 检查这项任务，或输入 /summon 命令";
+                            wrap: word-wrap;
+                            enabled: root.free;
+                            text <=> root.draft;
+                            key-pressed(e) => {
+                                if e.modifiers.control && e.text == Key.Return { root.send(); return accept; }
+                                return reject;
+                            }
+                        }
+                        if edit.has-focus: Rectangle {
+                            height: 2px;
+                            y: parent.height - 2px;
+                            width: parent.width - 6px;
+                            x: 3px;
+                            background: Ink.text;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 9px;
+                        Action { label: "@  点名"; line: true; active: root.free; clicked => { root.modal = "mention"; } }
+                        Action { label: root.interject ? "取消插话" : "插话"; primary: root.interject; active: root.free;
+                            clicked => { root.interject = !root.interject; root.notice = ""; edit.focus(); } }
+                        Small { text: root.desk ? "Desk 已开启" : "Desk 未开启"; horizontal-stretch: 1; }
+                        Small { text: "Ctrl + Enter"; }
+                        Action { label: root.interject ? "确认插话" : "发送"; primary: true; active: root.free && root.draft != ""; width: 93px;
+                            clicked => { root.send(); } }
+                    }
+                }
+            }
+            Rectangle { width: 1px; background: Ink.rule; }
+            Rectangle {
+                width: root.width > 1040px ? 333px : 296px;
+                background: Ink.panel;
+                side := ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        width: side.visible-width;
+                        padding: 15px;
+                        spacing: 5px;
+                        alignment: start;
+                        HorizontalLayout {
+                            height: 36px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            padding-left: 8px;
+                            Label { text: "成员"; font-size: 16px; font-weight: 670; horizontal-stretch: 1; }
+                            Action { label: "检查 CLI"; small: true; active: root.free;
+                                clicked => { root.act("send","/summon clients check"); } }
+                            Action { label: "刷新"; small: true; active: root.free;
+                                clicked => { root.act("send","/summon clients refresh"); } }
+                        }
+                        if root.cli-error: Small { text: "清单待核实，已拦截外部派发"; color: Ink.alert; }
+                        for m in root.members: Member { info: m; active: root.free; clicked => { root.act("member",m.key); } }
+                        Rectangle { height: 5px; }
+                        Rule {}
+                        HorizontalLayout {
+                            height: 40px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            padding-left: 8px;
+                            Label { text: "任务"; font-size: 16px; font-weight: 670; }
+                            Small { text: "    " + root.jobs.length; horizontal-stretch: 1; }
+                            Action { label: "全部"; small: true; active: root.free; clicked => { root.modal = "jobs"; } }
+                        }
+                        if root.jobs.length == 0: Small { text: "  此群暂无任务"; height: 35px; }
+                        for item[index] in root.jobs: VerticalLayout {
+                            if index < 4: Ticket { info: item; active: root.free; clicked => { root.inspect(item.key); } }
+                        }
+                        Rectangle { height: 8px; }
+                        Rule {}
+                        HorizontalLayout {
+                            height: 41px;
+                            padding-top: 6px;
+                            padding-bottom: 7px;
+                            padding-left: 8px;
+                            Label { text: "额度"; font-size: 16px; font-weight: 670; }
+                            Small { text: "   周停工线 " + root.floor + "%"; horizontal-stretch: 1; }
+                            Action { label: "用量"; small: true; active: root.free; clicked => { root.act("send","/summon usage"); } }
+                        }
+                        if root.quotas.length == 0: Small { text: "  剩余额度未知"; }
+                        for q in root.quotas: HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            height: 29px;
+                            Label { text: q.title; horizontal-stretch: 1; font-size: 13px; }
+                            Small { text: q.tag; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !root.free: Rectangle {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        background: #00000055;
+        TouchArea {}
+        Rectangle {
+            width: min(parent.width - 120px, root.modal == "detail" || root.modal == "confirm" ? 736px : 550px);
+            height: min(parent.height - 82px, root.modal == "detail" || root.modal == "confirm" ? 614px :
+                root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Ink.paper;
+            border-width: 1px;
+            border-color: Ink.rule;
+            border-radius: 18px;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 13px;
+                HorizontalLayout {
+                    height: 36px;
+                    spacing: 10px;
+                    Label {
+                        horizontal-stretch: 1;
+                        font-size: 20px;
+                        font-weight: 650;
+                        text: root.modal == "confirm" ? "请核对本次授权" :
+                            root.modal == "detail" ? root.detail-title :
+                            root.modal == "member" ? "设置岗位  /  " + root.seat :
+                            root.modal == "groups" ? "切换群聊" :
+                            root.modal == "mention" ? "点名岗位" :
+                            root.modal == "jobs" ? "本群任务" :
+                            root.modal == "window" ? "窗口与核心" :
+                            root.modal == "shutdown" ? "停止本地核心？" : "关于 Summon";
+                    }
+                    Action { label: "急停"; small: true; danger: true; clicked => { root.modal = ""; root.act("send","STOP"); } }
+                    Action { label: "关闭"; small: true; line: true; clicked => { root.leave(); } }
+                }
+                Rule {}
+                if root.modal == "window": VerticalLayout {
+                    alignment: start;
+                    spacing: 12px;
+                    Small { text: "窗口和核心可独立退出。重新打开同一项目即可恢复状态。"; }
+                    Action { label: "隐藏窗口"; line: true; clicked => { root.modal = ""; root.act("hide",""); } }
+                    Action { label: "退出 GUI，保留核心"; primary: true; clicked => { root.act("exit",""); } }
+                    Action { label: "停止核心并退出 GUI"; line: true; clicked => { root.modal = "shutdown"; } }
+                    Small { text: "Ctrl + Q  退出 GUI     ·     Ctrl + Shift + S  急停"; }
+                    Small { text: "程序不会在重开窗口时自动补发任务。"; }
+                }
+                if root.modal == "shutdown": VerticalLayout {
+                    spacing: 18px;
+                    Text {
+                        text: "将关闭此项目的桌面核心。正在运行的任务会阻止关闭，结果未知的原单将保留。其他终端和 Pi 不受影响。";
+                        wrap: word-wrap;
+                        color: Ink.text;
+                        font-size: 15px;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 10px;
+                        Action { label: "取消"; line: true; clicked => { root.leave(); } }
+                        Action { label: "确认停止核心"; primary: true; clicked => { root.modal = ""; root.act("shutdown",""); } }
+                    }
+                }
+                if root.modal == "about": VerticalLayout {
+                    spacing: 8px;
+                    Label { text: "Summon Desktop   /   0.1.0"; font-weight: 630; }
+                    Small { text: "本机原生界面  ·  共用 Pi 的授权、岗位和任务账本"; }
+                    AboutSlint {}
+                }
+                if root.modal == "confirm": VerticalLayout {
+                    spacing: 12px;
+                    Small { text: "确认仅本次有效  ·  60 秒内操作  ·  断开窗口即失效"; }
+                    summary := TextEdit {
+                        text: root.question;
+                        wrap: word-wrap;
+                        read-only: true;
+                        font-size: 15px;
+                        preferred-height: 140px;
+                        vertical-stretch: 1;
+                    }
+                    if root.preview != "": Small { text: "实际材料及发送全文"; }
+                    if root.preview != "": TextEdit {
+                        text: root.preview;
+                        read-only: true;
+                        wrap: word-wrap;
+                        font-size: 14px;
+                        preferred-height: 160px;
+                        vertical-stretch: 1;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: end;
+                        Action { label: "拒绝"; width: 90px; line: true; clicked => { root.leave(); } }
+                        Action { label: "同意本次"; width: 112px; primary: true; clicked => { root.modal = ""; root.act("approve",""); } }
+                    }
+                }
+                if root.modal == "detail": VerticalLayout {
+                    spacing: 14px;
+                    TextEdit { text: root.detail-text; read-only: true; font-size: 15px; wrap: word-wrap; }
+                    if root.ticket != "": HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        Action { label: "查回执"; line: true; clicked => { root.task-op("check"); } }
+                        Action { label: "返工"; line: true; clicked => { root.modal = ""; root.draft = "/summon revise #" + root.ticket + " "; edit.focus(); } }
+                        Action { label: "结束"; line: true; clicked => { root.task-op("close"); } }
+                        Action { label: "验证"; line: true; clicked => { root.task-op("verify"); } }
+                        Action { label: "验收"; primary: true; clicked => { root.task-op("review"); } }
+                    }
+                }
+                if root.modal == "member": VerticalLayout {
+                    spacing: 10px;
+                    Small { text: "仅显示可用组合。点击选择 CLI、独立配置、模型和档位。"; }
+                    Small { text: "外部 CLI 的订阅和只读依据用户声明，登录、额度未核实。"; }
+                    choices := ScrollView {
+                        horizontal-scrollbar-policy: always-off;
+                        VerticalLayout {
+                            width: choices.visible-width;
+                            alignment: start;
+                            spacing: 5px;
+                            if root.routes.length == 0: Small { text: "暂无可用组合。请先核对清单及岗位能力。"; height: 75px; }
+                            for r in root.routes: Hit {
+                                height: 77px;
+                                hint: r.title + " " + r.subtitle;
+                                background: self.hover ? Ink.hover : Ink.panel;
+                                clicked => { root.modal = ""; root.act("send","/summon slot set " + root.seat + " " + r.key); }
+                                VerticalLayout {
+                                    padding: 11px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 9px;
+                                        Label { text: r.title; font-weight: 650; horizontal-stretch: 1; }
+                                        Label { text: r.subtitle; }
+                                        Badge { label: r.tag; }
+                                    }
+                                    Small { text: r.body; }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 10px;
+                        Action { label: "解绑岗位"; line: true; clicked => { root.modal = ""; root.act("send","/summon slot drop " + root.seat); } }
+                        Action { label: "刷新清单"; primary: true; clicked => { root.modal = ""; root.act("send","/summon clients refresh"); } }
+                    }
+                }
+                if root.modal == "groups": VerticalLayout {
+                    spacing: 12px;
+                    Small { text: "团队、额度、暂停和急停在项目内共享。切群将取消当前草稿。"; }
+                    groupList := ScrollView {
+                        horizontal-scrollbar-policy: always-off;
+                        VerticalLayout {
+                            width: groupList.visible-width;
+                            alignment: start;
+                            spacing: 8px;
+                            for g in root.groups: Action {
+                                label: g.title + "    ·    待处理 " + g.tag;
+                                primary: g.key == root.group;
+                                line: true;
+                                clicked => { root.modal = ""; root.act("switch",g.key); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 40px;
+                        spacing: 10px;
+                        name := LineEdit { placeholder-text: "新群名称"; }
+                        Action { label: "新建群"; primary: true; active: name.text != ""; clicked => { root.modal = ""; root.act("create",name.text); } }
+                    }
+                }
+                if root.modal == "mention": mentions := ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        width: mentions.visible-width;
+                        alignment: start;
+                        spacing: 6px;
+                        for m in root.members: Member { info: m; active: m.enabled && m.key != "triage";
+                            clicked => { root.modal = ""; root.act("mention",m.key); } }
+                    }
+                }
+                if root.modal == "jobs": list := ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        width: list.visible-width;
+                        alignment: start;
+                        spacing: 6px;
+                        if root.jobs.length == 0: Small { text: "暂无任务"; }
+                        for j in root.jobs: Ticket { info: j; clicked => { root.modal = ""; root.inspect(j.key); } }
+                    }
+                }
+            }
+        }
+    }
+}

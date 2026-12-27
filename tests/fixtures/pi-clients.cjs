@@ -14,7 +14,7 @@ fs.appendFileSync(path.join(process.env.HOME,'calls'),profile+' '+process.pid+'\
 if(text.includes('__exit__')){console.error('PRIVATE-STDERR');process.stdout.write('PRIVATE-PARTIAL');process.exit(13)}
 if(text.includes('__secret__')){console.log('token=PRIVATE-KEY');process.exit(0)}
 if(text.includes('__huge__')){process.stdout.write('x'.repeat(300000));return}
-const ms=text.includes('__timeout__')?20000:text.includes('__hold__')?1600:0;
+const ms=text.includes('__timeout__')?20000:text.includes('__reopen__')?4200:text.includes('__hold__')?1600:0;
 setTimeout(()=>process.stdout.write('plain '+profile+' '+process.argv.slice(2).join('/')+' '+text.slice(-72)),ms);
 `;
 const structured=String.raw`
@@ -33,7 +33,7 @@ function fixture(deferPrograms=false){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'Summon clients '));
   const file=path.join(root,'client inventory.json'),project=slug(),config=path.join(root,'pi.json');
   const write=(file,s)=>fs.writeFileSync(file,s,{mode:0o600});
-  const home=name=>fs.mkdirSync(path.join(root,name),{recursive:true,mode:0o700})||path.join(root,name);
+  const home=name=>{const dir=path.join(root,name);fs.mkdirSync(dir,{recursive:true,mode:0o700});return dir};
   const env={SUMMON_ROOM_HOME:home('ledger'),SUMMON_PI_CONFIG:config,SUMMON_PI_CLIENTS:file,
     SUMMON_PI_SUBSCRIPTION:'no-overage',SUMMON_TEST_TOKEN:'do-not-inherit'};
   write(config,JSON.stringify({project,routes:[]}));

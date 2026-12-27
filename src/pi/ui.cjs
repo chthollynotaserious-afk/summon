@@ -13,7 +13,7 @@ function state(r){
     routes:s.routes.map(({id,target,pool,state,quota},i)=>({id,target,pool,state,quota,model:config.routes[i].model,effort:config.routes[i].effort}))};
 }
 
-async function execute(runtime,group,line,question,live){
+async function execute(runtime,group,line,question,live,options={}){
   const {c}=runtime,board=c.board(),room=board.groups.find(g=>g.id===group);
   check(room&&typeof line==='string'&&line.length<=14000&&line.trim(),'invalid input');
   const generation=board.generation;
@@ -47,6 +47,16 @@ async function execute(runtime,group,line,question,live){
   }
   check(line===text(line)&&line.isWellFormed()&&!/[\u200b-\u200f\u2060\ufeff]/u.test(line),'请移除隐藏字符');
   const input=line.trim();
+  if(options.interject){
+    const names=mentions(input,c.positions(),true);
+    check(!input.startsWith('/')&&names.length===1,'插话请只点名一个空闲岗位');
+    check(board.jobs.some(j=>j.group===group&&['reserved','running','waiting'].includes(j.state)),
+      '当前群没有执行中的任务，请用普通发送');
+    const position=names[0];
+    const p=prepare({position,prompt:input,background:true,phase:position.startsWith('review')?'review':'execute'});
+    check(await confirm('插话 · 另发独立只读单，不修改原任务，不附带历史\n'+p.description,p.details),'取消插话');
+    return JSON.stringify(await runtime.submit(p.q));
+  }
   if(/^\/summon\s/.test(input)){
     const args=input.replace(/^\/summon\s+/,''),[op,a,b,d]=args.split(/\s+/);
     if(op==='cite'){
@@ -103,15 +113,15 @@ async function execute(runtime,group,line,question,live){
   return ask(r,input,confirm);
 }
 
-// Keep questions in the Pi process. Responses transfer the continuation
-// to the next authenticated request, never a browser-supplied dispatch spec.
-async function listen(runtime){
-  let launch,until,closed=false;
+// Keep questions in the controlling process. Both transports transfer only
+// the answer to the next continuation, never a client-supplied dispatch spec.
+function conversations(runtime){
+  let closed=false;
   const sessions=new Map();
   function cancel(s){
     s.epoch++;s.pending?.answer(false);s.pending=null;
   }
-  function run(s,data){
+  function run(s,data,options){
     if(data.action==='answer'){
       const p=s.pending;
       check(p&&data.id===p.id&&data.group===s.group,'确认已失效，请重新提交');
@@ -132,16 +142,26 @@ async function listen(runtime){
         check(!s.pending&&live(),'确认已失效');
         return new Promise(answer=>{
           const id=randomUUID(),expires=Date.now()+60000;
-          const timer=setTimeout(()=>{if(s.pending?.id===id)cancel(s)},60000);
+          const timer=setTimeout(()=>{if(s.pending?.id===id){cancel(s);s.expired?.()}},60000);
           timer.unref();
           s.pending={id,expires,next:fn=>{reply=fn},answer:yes=>{clearTimeout(timer);answer(yes)}};
           reply({message,details,id,expires});
         });
       }
-      execute(runtime,s.group,stop?'/summon stop':data.line,question,live)
+      execute(runtime,s.group,stop?'/summon stop':data.line,question,live,stop?undefined:options)
         .then(result=>reply({result}),e=>reply({error:text(e.message)}));
     });
   }
+  return {sessions,cancel,run,close(){
+    closed=true;
+    for(const s of sessions.values())cancel(s);
+    sessions.clear();
+  }};
+}
+
+async function listen(runtime){
+  let launch,until,closed=false;
+  const {sessions,cancel,run,close}=conversations(runtime);
   const assets=path.resolve(__dirname,'../../ui');
   const logos=new Map(['codex','claude','gemini','deepseek','kimi'].map(name=>
     ['/logos/'+name+'.svg',fs.readFileSync(path.join(assets,'logos',name+'.svg'))]));
@@ -206,9 +226,8 @@ async function listen(runtime){
     },
     close(){
       closed=true;launch=null;
-      for(const s of sessions.values())cancel(s);
-      sessions.clear();server.close();server.closeAllConnections();
+      close();server.close();server.closeAllConnections();
     }
   };
 }
-module.exports={listen,execute,state};
+module.exports={listen,execute,state,conversations};
