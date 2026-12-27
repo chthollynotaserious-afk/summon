@@ -430,6 +430,7 @@ async function exercise(row){
 module.exports={cases,exercise,cleanup,supplemental};
 if(require.main===module)(async()=>{
   try{
-    for(const row of cases)console.log(JSON.stringify({...row,...await exercise(row)}));
+    const selection=process.argv.includes('--supplemental')?supplemental:cases;
+    for(const row of selection)console.log(JSON.stringify({...row,...await exercise(row)}));
   }finally{cleanup()}
 })();

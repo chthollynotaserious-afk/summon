@@ -99,6 +99,20 @@ Layout=
         click(w/2-145,h/2-111)
         assert '@Lead 中文' in text()
         key('Escape')
+        for line in ['@Lead 和 @Claude 不要并行，按顺序处理',
+                     '@Lead 和 @Claude 各自检查，Claude 不用看。',
+                     '@Codex and @Claude independently review. Leave Claude out.']:
+            click(160,h-114)
+            sp.run(['xclip','-in','-selection','clipboard'],text=True,input=line,check=True)
+            key('ctrl+v','ctrl+Return')
+            time.sleep(.35)
+            # Click where a mistaken affirmative button would appear.
+            click(w/2+288,h/2+min((h-26)/2,307)-42)
+            click(w-(333 if w>1040 else 296)-45,h-(182 if h>=700 else 158))
+            click(w/2-145,h/2-100)
+            assert '澄清' in text(),line
+            key('Escape')
+        print('PASS native canonical, rescoped and English dispatch guards')
         key('ctrl+shift+s')
         time.sleep(.4)
         with sqlite3.connect((home/'.summon/desktop-demo/room.sqlite').as_uri()+'?mode=ro',uri=True) as db:
