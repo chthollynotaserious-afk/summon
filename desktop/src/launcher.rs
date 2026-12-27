@@ -112,6 +112,9 @@ fn start() -> Result<(), &'static str> {
             command.arg("--demo");
         }
         [arg] if arg == "--live" => {}
+        [flag, folder] if flag == "--workspace" && Path::new(folder).is_absolute() => {
+            command.arg("--workspace").arg(folder);
+        }
         [flag, folder] if flag == "--project" && Path::new(folder).is_absolute() => {
             command.arg("--project").arg(folder);
         }

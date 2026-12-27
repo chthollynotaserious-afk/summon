@@ -41,7 +41,7 @@ function projection(r,s,group,dark,inputs=new Map()){
   const description=route=>{
     const cli=profiles.get(route.id);
     return {key:route.id,title:cli?cli.label+' / '+cli.profile:route.target,
-      subtitle:[route.model,route.effort].filter(Boolean).join('  ·  '),
+      subtitle:[route.model,route.effort,cli&&'第 '+cli.tier+' 档'].filter(Boolean).join('  ·  '),
       body:route.id+(cli?'  ·  '+cli.protocol:''),tag:cli?'用户声明':'内置'};
   };
   const choices=Object.fromEntries(Object.entries(s.choices).map(([name,ids])=>
@@ -52,8 +52,9 @@ function projection(r,s,group,dark,inputs=new Map()){
     const p=s.team.find(x=>x.name===name),t=s.routes.find(x=>x.id===p?.route);
     const status=!p?'未绑定':p.number?'#'+p.number:p.state==='idle'?'空闲':labels[p.state]||'不可用';
     return {key:name,title:role(name),tag:status,busy:!!p?.number,enabled:!!p,
-      subtitle:t?description(t).title:p?.route||'选择 CLI 和档位',
-      body:t?description(t).subtitle:'',route:p?.route||''};
+      subtitle:p?.state==='unavailable'?p.route:t?description(t).title:p?.route||'选择 CLI 和档位',
+      body:p?.state==='unavailable'?'原绑定失效，请核对账号':t?description(t).subtitle:'',
+      origin:p?.grant?'临时授权仅能由终端管理':'',route:p?.route||''};
   });
   const groups=s.groups.map(g=>({key:g.id,title:g.name,
     tag:String(s.jobs.filter(j=>j.group===g.id&&!j.closed&&!j.accepted&&(active(j)||j.state==='returned')).length)}));
@@ -92,13 +93,24 @@ function projection(r,s,group,dark,inputs=new Map()){
       deadlines.push(q.resetAt,...samples.map(x=>q.observedAt+(x.quota.maxAgeMs??300000)+1));
     }
   }
-  return {kind:'state',project:s.project,group,groups,members,choices,jobs,quotas,
+  // The header covers the whole project. Other groups supply only the
+  // destination and status. Bodies are resolved after an explicit switch.
+  const activity=[];
+  for(const j of s.jobs){
+    const live=inFlight(j)||j.verification==='checking';
+    if(!live&&(j.closed||j.accepted||!['unknown','stale','returned'].includes(j.state)))continue;
+    const g=groups.find(x=>x.key===j.group);
+    if(g)activity.push({key:id(j.number),title:(j.position?role(j.position):j.target)+'   ·   '+g.title,
+      tag:tag(j),origin:j.group,enabled:j.group===group,busy:live,route:live?'active':'review'});
+  }
+  return {kind:'state',project:s.project,projectName:r.config.projectRoot?path.basename(r.config.projectRoot):s.project,
+    libraryOnly:!!r.config.libraryOnly,activity,group,groups,members,choices,jobs,quotas,
     paused:!!s.paused,halted:!!s.halted,floor:s.floor,demo:s.demo,dark,desk:s.desk,
     cliError:!!s.clients?.error,running:s.jobs.filter(inFlight).length,unresolved:s.jobs.filter(j=>j.state==='unknown').length,
     nextDeadline:Math.min(...deadlines.filter(t=>t>Date.now()))};
 }
 
-function attach(runtime,write,shutdown,updates){
+function attach(runtime,write,shutdown,updates,launchProject){
   const {c,config}=runtime,inputs=new Map();
   const chat=conversations({...runtime,async submit(...args){
     const turn=operation;
@@ -130,6 +142,7 @@ function attach(runtime,write,shutdown,updates){
     j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted);
   const channel=updates?.attach(emit,idle,shutdown);
   const memory=require('./desktop-memory.cjs').memoryPanel(config,emit);
+  const catalog=require('./desktop-clients.cjs').catalog(runtime,emit,launchProject);
   const sessions=require('./desktop-sessions.cjs').panel(runtime,emit,()=>s.group);
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
   function cancel(){
@@ -192,7 +205,13 @@ function attach(runtime,write,shutdown,updates){
         return await channel.request(data.op,data.token);
       }
       if(data.action!=='refresh')channel?.invalidate();
-      let grant,control;
+      let grant,control,setting;
+      if(data.action==='catalog'){
+        check(data.group===s.group&&!s.pending&&!operation,'请先处理当前请求');
+        setting=catalog.act(data);
+        if(!setting)return refresh(true);
+        data={action:'send',group:s.group,line:'本机设置 · 不派发任务'};
+      }
       if(data.action==='sessions'){
         check(data.group===s.group,'当前群已变化');
         if(data.op==='revoke')cancel();
@@ -223,7 +242,7 @@ function attach(runtime,write,shutdown,updates){
       if(action==='switch'||action==='create'){
         const next=action==='create'?c.createGroup(data.name).id:group;
         check(c.board().groups.some(x=>x.id===next),'未知群组');
-        cancel();memory.reset();sessions.reset();if(next!==s.group)inputs.clear();s.group=next;save();
+        cancel();memory.reset();sessions.reset();catalog.close();if(next!==s.group)inputs.clear();s.group=next;save();
         return refresh(true);
       }
       check(stop||group===s.group,'当前群已变化，请重新选择');
@@ -233,17 +252,17 @@ function attach(runtime,write,shutdown,updates){
         memory.release();
         return files[action](action==='drop'?data.path:data.id);
       }
-      if(stop){memory.reset();sessions.reset()}
+      if(stop){memory.reset();sessions.reset();catalog.close()}
       if(stop||action==='send'&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
       if(action==='answer'){
         check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
         emit({kind:'cancel'});
       }else{
         check(action==='send'&&!operation&&!s.pending,'请先处理当前请求');
-        operation={line,tickets:[],grant:!!grant,control:!!control};
+        operation={line,tickets:[],grant:!!grant,control:!!control,setting:!!setting};
       }
       turn=operation;
-      const options={interject:data.interject===true,authorize:grant||control,sessions};
+      const options={interject:data.interject===true,authorize:grant||control||setting,sessions};
       if(!stop&&action==='send'&&data.citation!==undefined){
         options.privateContext=typeof data.citation==='string'&&data.citation.startsWith('memory-');
         options.material=(options.privateContext?memory:files).take(data.citation);
@@ -251,10 +270,11 @@ function attach(runtime,write,shutdown,updates){
       const reply=await chat.run(s,data,options);
       if(closed||turn!==operation)return;
       if(reply.id){
-        emit({kind:'question',...reply});
+        emit({kind:'question',...(turn.setting?{setting:true}:{}),...reply});
       }else{
         operation=null;
-        if(turn.control){if(reply.error)note('会话操作未完成',reply.error)}
+        if(turn.setting){if(reply.error)note('设置未完成',reply.error)}
+        else if(turn.control){if(reply.error)note('会话操作未完成',reply.error)}
         else if(turn.grant)memory.list(reply.error||(!data.yes?'已拒绝，未读取。':reply.result));
         else if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
         else if(reply.error)note('未执行',reply.error);
@@ -274,7 +294,7 @@ function attach(runtime,write,shutdown,updates){
     }
   }
   return {receive,refresh,close(){
-    closed=true;channel?.close();chat.close();files.clear();memory.reset();sessions.reset();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance};

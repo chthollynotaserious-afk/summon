@@ -46,10 +46,10 @@ export component Guide inherits Rectangle {
                 root.step == 3 ?
                 "点「发送」或按 Ctrl + Enter，先核对岗位、模型和原文。可以拒绝，点「同意本次」才会派出。" :
                 root.step == 4 ?
-                "右侧「任务」显示进度。点工单查看回执。核对后点「结束」释放岗位，验收要另做检查。" :
+                "点顶栏「运行中」看进度，「待确认」看回执。核对后点「结束」释放岗位，验收需另做检查。" :
                 root.step == 5 ?
                 "「插话」可另请空闲岗位帮忙。已绑定原轮时先核对回合。右上「急停」会停派并请求中断。" :
-                "在成员设置里为岗位选 CLI 和独立配置。先核实权限与费用，额度未知时请查原服务。";
+                "点顶栏「设置」接入本机项目和 CLI，再点空闲成员选账号和档位。先核实权限、订阅与额度。";
             color: Ink.text;
             font-size: 14px;
             wrap: word-wrap;
@@ -64,7 +64,7 @@ export component Guide inherits Rectangle {
                     root.step == 2 ? "成员  →" :
                     root.step == 3 ? "发送  ↓" :
                     root.step == 4 ? "任务  →" :
-                    root.step == 5 ? "Ctrl + Shift + S  急停" : "关于 · 可重看引导";
+                    root.step == 5 ? "Ctrl + Shift + S  急停" : "更多 · 新手引导";
             }
             if root.step > 1: Action { label: "上一步"; small: true; line: true; clicked => { root.navigate(root.step - 1); } }
             if root.demo && (root.step == 1 || (root.step == 3 && root.sample-available)): Action {

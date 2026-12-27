@@ -73,7 +73,14 @@ function argv(args){
 
 function inspect(file){
   external(path.dirname(file),'directory');
-  const input=read(file,'manifest'),seen=new Set(),profiles=new Set(),cache=new Map();
+  return proposed(file,read(file,'manifest'));
+}
+// A native form is an untrusted proposal. Validate it using precisely the
+// same path, protocol, argument and binary rules as the operator tool.
+function proposed(file,input){
+  check(absolute(file),'absolute client path required');
+  external(path.dirname(file),'directory');
+  const seen=new Set(),profiles=new Set(),cache=new Map();
   shape(input,['version','project','clients']);
   check(input.version===1&&token(input.project)&&Array.isArray(input.clients)&&input.clients.length<=24,'invalid client manifest');
   const entries=[];
@@ -126,7 +133,7 @@ function inspect(file){
   return {entries,project:input.project,proof:hash(JSON.stringify([file,input,entries.map(e=>e.route.cli.seal)]))};
 }
 
-// This operation is used exclusively by the standalone, human-operated tool.
+// The standalone operator tool only records trust after a manual review.
 // Recalculate the digest including binaries and bridge scripts before writing.
 function trust(file,proof){
   const next=inspect(file);
@@ -141,6 +148,13 @@ function snapshot(project,env=process.env){
   if(!file)return {configured:false,routes:[]};
   try{
     const manifest=inspect(file),approval=read(file+'.trusted','approval');
+    return approved(project,manifest,approval,env);
+  }catch{
+    // Never include native filesystem diagnostics, profile paths or arguments.
+    return {configured:true,error:'client_manifest_unavailable_or_changed',routes:[]};
+  }
+}
+function approved(project,manifest,approval,env){
     check(project===manifest.project&&approval.proof===manifest.proof&&typeof approval.stamp==='string','untrusted client change');
     const revision=hash(JSON.stringify(approval)),programs=new Map();
     const routes=manifest.entries.map(({route,exec})=>{
@@ -151,12 +165,8 @@ function snapshot(project,env=process.env){
       return r;
     });
     return {configured:true,revision,routes,programs};
-  }catch{
-    // Never include native filesystem diagnostics, profile paths or arguments.
-    return {configured:true,error:'client_manifest_unavailable_or_changed',routes:[]};
-  }
 }
-module.exports={builtins,sessionRoute,sessionProtocols,targetIds,clientId,clientRoute,absolute,inspect,trust,snapshot};
+module.exports={builtins,sessionRoute,sessionProtocols,targetIds,clientId,clientRoute,absolute,inspect,trust,snapshot,external,proposed,approved};
 
 // Only the summaries below are exposed to the UI. Commands can inspect or
 // reload this single launcher-selected source. They cannot change trust.

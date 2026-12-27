@@ -7,6 +7,11 @@ const {spawn}=require('node:child_process');
 const base=path.resolve(__dirname,'..'),win=process.platform==='win32';
 const args=process.argv.slice(2),demo=args.includes('--demo');
 const start=args[0]==='--serve'?args.slice(1):args;
+const managed=start.length===2&&start[0]==='--workspace'?require('../src/pi/desktop-project.cjs').locate(start[1]):null;
+if(managed){
+  for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&!['SUMMON_DESKTOP_BIN','SUMMON_DESKTOP_OFFLINE'].includes(name))delete process.env[name];
+  process.env.SUMMON_ROOM_HOME=managed.ledger;
+}
 const local=start.length===2&&start[0]==='--project'&&path.isAbsolute(start[1]);
 if(local){
   // A directory argument opens only a local reader. It never opts the user
@@ -51,6 +56,17 @@ function activate(addr,reply,retries=10){
     reply(['opened','restored'].includes(text.trim())?'restored':'无法唤起原窗口');
   });
 }
+function projectWindow(folder){
+  // Fixed launcher and literal arguments only. The target process rechecks
+  // the folder and resets the entire inherited Summon environment.
+  return new Promise((resolve,reject)=>{
+    const child=spawn(process.execPath,[__filename,'--workspace',folder],{cwd:base,
+      env:{...process.env,NODE_OPTIONS:'',NODE_PATH:''},windowsHide:true,shell:false,stdio:'ignore'});
+    const failed=()=>reject(Error('未打开项目，请检查路径、权限及现有窗口。'));
+    child.once('error',failed);
+    child.once('close',code=>code===0?resolve():failed());
+  });
+}
 function service(config,reply){
   const {attach,instance}=require('../src/pi/desktop.cjs');
   const {runtime}=require('../src/pi/runtime.cjs');
@@ -83,7 +99,7 @@ function service(config,reply){
     const write=event=>{
       if(!child.stdin.destroyed&&!child.stdin.writableEnded)child.stdin.write(JSON.stringify(event)+'\n');
     };
-    const session=attach(r,write,shutdown,updates);
+    const session=attach(r,write,shutdown,updates,projectWindow);
     const connection=gui={child,write,session,ready:false};
     const timeout=setTimeout(()=>{if(!connection.ready)child.kill()},20000);
     function disconnect(){
@@ -142,6 +158,7 @@ function service(config,reply){
       updates=require('../src/pi/desktop-update.cjs').manager({
         root:base,args:args.slice(1),offline:process.env.SUMMON_DESKTOP_OFFLINE==='1'
       });
+      if(managed)require('../src/pi/desktop-project.cjs').initialize(config,managed);
       r=runtime(config);
       if(demo&&!r.c.positions().length){
         r.c.positions('lead','demo-codex');
@@ -162,12 +179,14 @@ async function main(){
     check(!probe.error&&probe.status===0,'桌面组件启动检查失败');
     return;
   }
-  check(local||start.length===0||start.length===1&&demo,'node scripts/desktop.cjs [--demo | --project <absolute directory>]');
+  check(local||managed||start.length===0||start.length===1&&demo,'node scripts/desktop.cjs [--demo | --project <absolute directory> | --workspace <absolute directory>]');
   check(!args.includes('--serve')||process.send,'请通过启动器打开桌面');
-  const config=local?require('../src/pi/config.cjs').configure({
+  if(managed)require('../src/pi/desktop-project.cjs').prepare(managed);
+  const config=managed?require('../src/pi/config.cjs').configure({project:managed.project,routes:[]},{}):local?require('../src/pi/config.cjs').configure({
     project:'local-'+path.basename(process.env.SUMMON_ROOM_HOME).slice(0,14),routes:[]
   },{}):readConfig();
   if(local)config.libraryOnly=true;
+  if(managed)config.projectRoot=managed.root;
   if(local||!demo&&process.env.SUMMON_PROJECT_ROOT){
     config.projectRoot=local?start[1]:process.env.SUMMON_PROJECT_ROOT;
     require('../src/pi/native-memory.cjs').directory(config.projectRoot);

@@ -29,7 +29,7 @@ CORE = (
 ).split()
 PI = (
     'approval artifact cli cli-adapter client clients cloud commands config control '
-    'demo desktop-drop desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
+    'demo desktop-clients desktop-inventory desktop-project desktop-drop desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
     'runtime ui usage'
 ).split()
 FILES = ['LICENSE', 'plugins/summon/skills/delegate/SKILL.md',

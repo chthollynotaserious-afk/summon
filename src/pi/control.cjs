@@ -220,20 +220,34 @@ function controller(config){
       (active(s)||!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
         (s.project!==project||!get(root(s.task))?.accepted))));
   }
-  function installClients(next,revision){
+  function installClients(next,revision,exchange){
     const fixed=routes.filter(r=>!clientRoute(r));
     check(!demo&&config.clientsEnabled&&revision&&next.every(clientRoute)&&
       !next.some(x=>fixed.some(r=>r.id===x.id||r.id.toLowerCase()===x.target)),'duplicate or invalid client route');
-    tx((get,put,del,db)=>{
+    let rollback;
+    try{tx((get,put,del,db)=>{
       const slots=rows(db);
+      // Only native catalog edits carry an exchange. Seal the gap between
+      // rendering a change and committing it, including concurrent Pi hosts.
+      if(exchange){
+        check(get(catalogKey)===config.clientRevision&&get(generation)===exchange.generation,
+          '岗位或清单已更改，请重新核对。');
+        for(const pin of Object.values(get(members)||{})){
+          const old=routes.find(r=>clientRoute(r)&&r.id===pin.route);
+          if(old)check(next.some(r=>r.id===old.id&&routeKey(r)===routeKey(old)),
+            '请先解除相关岗位绑定。');
+        }
+      }
       for(const s of slots){
         if(s.project!==project||s.location!=='cli'||s.demo!==demo)continue;
         if(!active(s)&&(s.closed||s.accepted||get(root(s.task))?.accepted||s.state!=='returned'))continue;
+        check(!exchange,'请先处理在途、待核实或待验收的 CLI 工单。');
         const proposed=next.find(x=>x.id===s.route);
         check(proposed&&routeKey(proposed)===job(get,s.id).routeHash,'client busy or awaiting acceptance');
       }
       if(get(catalogKey)!==revision){put(catalogKey,revision);invalidate(put)}
-    });
+      if(exchange)rollback=exchange.publish();
+    })}catch(e){rollback?.();throw e}
     routes.splice(0,routes.length,...fixed,...next);
     config.clientRevision=revision;
     delete config.clientError;

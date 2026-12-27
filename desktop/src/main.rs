@@ -84,7 +84,10 @@ fn present(app: &App, s: &View) {
         .map(|g| g.title.as_str())
         .unwrap_or("群聊");
     app.set_group_name(title.into());
-    app.set_project(s.project.as_str().into());
+    app.set_project(s.project_name.as_str().into());
+    app.set_library_only(s.library_only);
+    app.set_active_jobs(rows(s.activity.iter().filter(|j| j.busy)));
+    app.set_pending_jobs(rows(s.activity.iter().filter(|j| !j.busy)));
     app.set_members(rows(&s.members));
     app.set_quick_seats(rows(s.members.iter().take(3)));
     app.set_groups(rows(&s.groups));
@@ -134,6 +137,7 @@ fn member(app: &App, s: &View, seat: &str) {
 struct Display {
     view: Option<Box<View>>,
     confirmation: Option<String>,
+    jump: Option<(String, String)>,
 }
 impl Display {
     fn receive(&mut self, app: &App, frame: Frame) {
@@ -157,13 +161,20 @@ impl Display {
                     app.set_draft("".into());
                 }
                 present(app, &s);
+                if let Some((group, number)) = self.jump.take() {
+                    if s.group == group && s.jobs.iter().any(|job| job.key == number) {
+                        app.set_ticket(number.into());
+                    }
+                }
                 self.view = Some(s)
             }
             Frame::Question {
                 id,
                 message,
                 details,
+                setting,
             } => {
+                app.set_setting_confirm(setting);
                 self.confirmation = Some(id);
                 app.set_question(message.into());
                 app.set_preview(details.unwrap_or_default().into());
@@ -351,6 +362,19 @@ impl Display {
                 }
             }
             "create" => pipe.send(json!({"action":"create","name":arg})),
+            "jump" => {
+                let target = app.get_selected_group().to_string();
+                if self.view.as_ref().is_some_and(|state| {
+                    state
+                        .activity
+                        .iter()
+                        .any(|j| j.key == arg && j.origin == target)
+                }) {
+                    self.jump = Some((target.clone(), arg.into()));
+                    pipe.send(json!({"action":"switch","group":target}));
+                    pipe.send(json!({"action":"send","line":format!("/summon show {arg}"),"group":target}));
+                }
+            }
             "switch" => pipe.send(json!({"action":"switch","group":arg})),
             "refresh" | "theme" => pipe.send(json!({"action":action})),
             "member" => {
