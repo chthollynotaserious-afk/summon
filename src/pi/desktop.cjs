@@ -42,7 +42,7 @@ function projection(r,s,group,dark){
     const info=i<24?r.c.job(j.number):{};
     return {key:id(j.number),title:j.position?role(j.position):j.target,subtitle:j.route,
       tag:tag(j),busy:active(j),enabled:!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
-      body:clip(text(info.output||j.reason||''),260)};
+      body:clip(text(info.output?require('../wish.cjs').render(info):j.reason||''),260)};
   });
   const quotas=[],deadlines=[];
   for(const [target,v] of Object.entries(s.quota)){
@@ -84,9 +84,11 @@ function attach(runtime,write,shutdown){
   const save=()=>tx((_,put)=>put(key,{group:s.group,dark}));
   let closed=false,last,operation,generation,change,deadline,seen=0,observed,limits;
   const emit=e=>{if(!closed)write(e)};
+  const files=require('./desktop-drop.cjs').shelf(emit);
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
   function cancel(){
     chat.cancel(s);
+    files.clear();
     operation=null;
     emit({kind:'cancel'});
   }
@@ -150,6 +152,11 @@ function attach(runtime,write,shutdown){
         return refresh(true);
       }
       check(stop||group===s.group,'当前群已变化，请重新选择');
+      if(action==='clear'){files.clear();return}
+      if(['drop','choose','use'].includes(action)){
+        check(!s.pending&&!operation,'请先处理待决请求');
+        return files[action](action==='drop'?data.path:data.id);
+      }
       if(stop||action==='send'&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
       if(action==='answer'){
         check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
@@ -159,7 +166,9 @@ function attach(runtime,write,shutdown){
         operation={line};
       }
       const turn=operation;
-      const reply=await chat.run(s,data,{interject:data.interject===true});
+      const options={interject:data.interject===true};
+      if(!stop&&action==='send'&&data.citation!==undefined)options.material=files.take(data.citation);
+      const reply=await chat.run(s,data,options);
       if(closed||turn!==operation)return;
       if(reply.id){
         emit({kind:'question',...reply});
@@ -182,7 +191,7 @@ function attach(runtime,write,shutdown){
     }
   }
   return {receive,refresh,close(){
-    closed=true;chat.close();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;chat.close();files.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection};

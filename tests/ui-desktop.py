@@ -1,6 +1,7 @@
 """Exercise an actual native window + detached host in a dedicated Xvfb.
 No driver APIs in the product. Only the isolated test ledger is observed.
 """
+import hashlib
 import json
 import os
 import sqlite3
@@ -31,6 +32,14 @@ ledger = (Path(data['env']['SUMMON_ROOM_HOME']) / 'room.sqlite').as_uri()+'?mode
 env = {k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
 env.update(data['env'], HOME=data['root'], USERPROFILE=data['root'])
 env['SLINT_SCALE_FACTOR'] = '1'
+suite=Path(data['root'])/'reviewed suite.cjs'
+suite.write_text("""const test=require('node:test'),assert=require('node:assert/strict');
+test('run',t=>{
+ const raw=require('node:fs').readFileSync(process.env.SUMMON_TEST_PRODUCT);
+ assert.deepEqual(JSON.parse(raw),{locale:'en-GB',style:'currency',currency:'GBP'});
+ t.diagnostic('summon-product '+require('node:crypto').createHash('sha256').update(raw).digest('hex'));
+});""",encoding='utf8')
+env.update(SUMMON_PI_SUITE=str(suite),SUMMON_PI_SUITE_SHA256=hashlib.sha256(suite.read_bytes()).hexdigest())
 env.pop('NODE_OPTIONS',None)
 if APP != ROOT:
     env.pop('CARGO_TARGET_DIR', None)
@@ -84,6 +93,26 @@ def enter(line):
     key('ctrl+v')
     key('ctrl+Return')
     time.sleep(.45)
+
+
+def drag(path):
+    source=sp.Popen([os.environ['SUMMON_DRAG_SOURCE'],str(path)])
+    try:
+        handle=x('search','--sync','--onlyvisible','--name','Summon XDND fixture')
+        x('mousemove','--window',handle,47,30)
+        time.sleep(.15)
+        x('mousedown',1)
+        time.sleep(.24)
+        for tx in [1305,1240,1100,930,700,470]:
+            x('mousemove',tx,340)
+            time.sleep(.065)
+        x('mouseup',1)
+        assert source.wait(timeout=8)==0
+        time.sleep(.28)
+        x('windowfocus',wid)
+    finally:
+        if source.poll() is None:
+            source.terminate()
 
 
 def approve():
@@ -195,7 +224,29 @@ try:
     launch()
     click(853,651)
     assert len(jobs())==1 and exchange('counts')==[1,0,0]
-    enter('@Lead 检查确认后的回执')
+    if '--drag' in sys.argv:
+        folder=Path(data['root'])/'说明材料'
+        folder.mkdir()
+        target=folder/'试用样本.txt'
+        target.write_text('本机合成资料。@Review 不应收到此单。',encoding='utf8')
+        drag(target)
+        assert '本机合成资料' in read_text(353,271)
+        key('Escape')
+        assert exchange('counts')==[1,0,0]
+        drag(folder)
+        shot('05-directory')
+        click(411,314)
+        shot('05-preview')
+        click(851,654)
+        assert exchange('counts')==[1,0,0]
+        shot('05-attached')
+    enter('@Lead 核对英镑显示的配置')
+    if '--drag' in sys.argv:
+        assert 'Orbit' in read_text(351,271)
+        outgoing=read_text(352,475)
+        assert '本机合成资料' in outgoing and '试用样本.txt' in outgoing
+        assert data['root'] not in outgoing
+        print('PASS real file and directory drops, dismiss, per-file opt-in and exact outbound preview',flush=True)
     approve()
     status(2,'returned')
     main=wid
@@ -208,7 +259,21 @@ try:
     assert exchange('counts')==[1,1,0]
     shot('05-dark')
     print('PASS same host restored one receipt, rebind, reject, disconnect, JSON CLI #2',flush=True)
-    close_job()
+    click(929,420)
+    click(821,654)
+    assert '预先审核' in read_text(354,239)
+    approve()
+    until(lambda:jobs()[-1].get('verification')=='passed')
+    key('Escape')
+    click(929,420)
+    click(883,654)
+    assert '必测项' in read_text(354,239)
+    shot('05-review')
+    approve()
+    until(lambda:jobs()[-1].get('accepted'))
+    key('Escape')
+    shot('05-accepted')
+    print('PASS real reviewed suite + explicit acceptance released the original role',flush=True)
     click(920,157)
     click(480,315,.6)
     approve()

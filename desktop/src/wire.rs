@@ -54,6 +54,13 @@ pub enum Frame {
         body: String,
         panel: bool,
     },
+    Local {
+        stage: String,
+        label: String,
+        id: String,
+        body: String,
+        items: Vec<Item>,
+    },
     Notify {
         event: String,
     },

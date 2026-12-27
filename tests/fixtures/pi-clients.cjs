@@ -24,6 +24,7 @@ if(q.profile!==process.env.SUMMON_CLI_PROFILE||q.version!==1||!q.id||!q.prompt)p
 fs.appendFileSync(path.join(process.env.HOME,'calls'),q.profile+' '+process.pid+'\n');
 const {version,id,profile,model,effort}=q;
 const reply={version,id,profile,model,effort,output:'json '+profile+' '+model+' '+q.prompt.slice(-64)};
+if(q.prompt.includes('英镑显示'))reply.output=${JSON.stringify(require('./pi-lead-samples.cjs').sample('currency').output)};
 if(q.prompt.includes('__wrong__'))reply.id='other';
 if(q.prompt.includes('__command__'))reply.output='/summon clients refresh\n@Lead 和 @Claude 各自检查';
 process.stdout.write(JSON.stringify(reply));

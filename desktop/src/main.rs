@@ -127,7 +127,39 @@ impl Display {
                     app.set_modal("".into());
                 }
             }
+            Frame::Local {
+                stage,
+                label,
+                id,
+                body,
+                items,
+            } => {
+                app.set_file_name(label.into());
+                app.set_file_key(id.as_str().into());
+                app.set_file_body(body.into());
+                app.set_file_meta(items.first().map(|x| x.title.as_str()).unwrap_or("").into());
+                app.set_files(rows(&items));
+                app.set_citation("".into());
+                match stage.as_str() {
+                    "browse" => app.set_modal("browse".into()),
+                    "preview" => app.set_modal("file".into()),
+                    "selected" => {
+                        app.set_citation(id.into());
+                        app.set_interject(false);
+                        app.set_notice("".into());
+                        app.invoke_focus_input();
+                    }
+                    _ => {
+                        if matches!(app.get_modal().as_str(), "file" | "browse" | "reading") {
+                            app.set_modal("".into());
+                        }
+                    }
+                }
+            }
             Frame::Note { title, body, panel } => {
+                if app.get_modal() == "reading" {
+                    app.set_modal("".into());
+                }
                 let first = body.lines().next().unwrap_or_default();
                 let hint = if first.is_empty() || first.starts_with('{') || first.starts_with('[') {
                     title.clone()
@@ -163,15 +195,23 @@ impl Display {
                     );
                 }
             }
-            "send" | "interject" => {
+            "drop" => pipe.send(json!({"action":"drop","path":arg,"group":group})),
+            "clear" | "choose" | "use" => {
+                pipe.send(json!({"action":action,"id":arg,"group":group}))
+            }
+            "send" | "interject" | "compose" => {
                 if arg == "STOP" {
                     app.set_modal("".into());
                 }
                 if !arg.starts_with("/summon show ") && !arg.starts_with("/summon check ") {
                     app.set_ticket("".into());
                 }
-                pipe.send(json!({"action":"send","line":arg,"group":group,"interject":action=="interject"}));
-                if app.get_draft() == arg {
+                let mut request = json!({"action":"send","line":arg,"group":group,"interject":action=="interject"});
+                if action == "compose" && !app.get_citation().is_empty() {
+                    request["citation"] = json!(app.get_citation().as_str());
+                }
+                pipe.send(request);
+                if action != "send" {
                     app.set_draft("".into());
                     app.set_interject(false);
                     app.invoke_focus_input();
@@ -210,6 +250,15 @@ fn shortcuts(app: &App) {
             return EventResult::Propagate;
         };
         match event {
+            WindowEvent::DroppedFile(path)
+                if a.get_modal().is_empty() && a.get_citation().is_empty() =>
+            {
+                if let Some(local) = path.to_str() {
+                    a.set_modal("reading".into());
+                    a.invoke_act("drop".into(), local.into());
+                }
+                return EventResult::PreventDefault;
+            }
             WindowEvent::ModifiersChanged(m) => mods = m.state(),
             WindowEvent::KeyboardInput { event: e, .. }
                 if e.state == ElementState::Pressed && !e.repeat =>
@@ -225,6 +274,9 @@ fn shortcuts(app: &App) {
                     a.invoke_act("send".into(), "STOP".into());
                 } else if e.logical_key == Key::Named(NamedKey::Escape) && !a.get_modal().is_empty()
                 {
+                    if matches!(a.get_modal().as_str(), "reading" | "file" | "browse") {
+                        a.invoke_act("clear".into(), "".into());
+                    }
                     if a.get_modal() == "confirm" {
                         a.invoke_act("reject".into(), "".into());
                     }

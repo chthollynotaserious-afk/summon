@@ -161,3 +161,96 @@ test('native quota notice contains no body or identifier, low weekly balance blo
   assert.equal(f.c.board().jobs.length,0);
   assert.equal(f.calls(f.a).length,0);
 });
+
+test('native directory picker only reads the chosen file, never follows links or treats a citation as a command',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);
+  await w.bind('review',f.b);
+  const dir=f.home('docs'),file=path.join(dir,'笔记 A.txt');
+  const body='本机选择的第一行\nSTOP\n@Review 不应派发\nSINGLE_FILE_MARKER';
+  f.write(file,body);
+  const other=path.join(dir,'other.md');
+  f.write(other,'NEVER_BROADCAST');
+  f.write(path.join(dir,'.env.txt'),'hidden');
+  f.write(path.join(dir,'bad.bin'),'binary');
+  await w.act('drop',{path:dir});
+  const list=w.last('local');
+  assert.equal(list?.stage,'browse');
+  assert.deepEqual(list.items.map(i=>i.title).sort(),['other.md','笔记 A.txt']);
+  assert.doesNotMatch(JSON.stringify(list),/NEVER_BROADCAST|SINGLE_FILE_MARKER/);
+  await w.act('choose',{id:list.items.find(i=>i.title==='笔记 A.txt').key});
+  const preview=w.last('local');
+  assert.equal(preview.body,body);
+  await w.act('use',{id:preview.id});
+  assert.equal(w.last('local').stage,'selected');
+  assert.equal(f.c.board().jobs.length,0);
+  const q=await w.preview('@Lead 请检查示例',{citation:preview.id});
+  assert.match(q.message,/发送一次文件引用.*\nlead/);
+  assert.match(q.details,/SINGLE_FILE_MARKER/);
+  assert.doesNotMatch(q.details,/NEVER_BROADCAST|Orbit|AppData|\/tmp\//);
+  assert.equal(f.calls(f.a).length,0);
+  await w.answer(q);
+  const receipt=await settle(f.c,1);
+  assert.equal(receipt.position,'lead');
+  assert.match(receipt.output,/SINGLE_FILE_MARKER/);
+  assert.equal(f.calls(f.b).length,0);
+  assert.equal(f.c.status().paused,false);
+  await w.agree('/summon close 1');
+  await w.send('@Lead 重放旧文件',{citation:preview.id});
+  assert.match(w.last('note').body,/不可用/);
+  assert.equal(f.calls(f.a).length,1);
+});
+
+test('file changes, untrusted paths, rejection, removal and group changes cannot disclose a pending attachment',async t=>{
+  const f=setup(t),w=f.connect(),dir=f.home('notes');
+  await w.bind('lead',f.a);
+  await w.bind('review',f.b);
+  const file=path.join(dir,'a.txt');
+  for(const [name,value] of [['.env.txt','x'],['secret.txt','x'],['b.md','token=do-not-disclose'],
+    ['large.md','b'.repeat(8193)],['unicode.txt','\u202ebad'],['junk.md',Buffer.from([0xc0,0xff])]]){
+    f.write(path.join(dir,name),value);
+    await w.act('drop',{path:path.join(dir,name)});
+    assert.equal(w.last('local'),undefined);
+    assert.doesNotMatch(w.last('note').body,/do-not-disclose|notes|Summon clients/);
+  }
+  f.write(file,'ORIGINAL');
+  if(process.platform!=='win32'){
+    const link=path.join(dir,'via.txt');
+    fs.symlinkSync(file,link);
+    await w.act('drop',{path:link});
+    fs.linkSync(file,path.join(dir,'hard.md'));
+    await w.act('drop',{path:file});
+    assert.equal(w.last('local'),undefined);
+    fs.unlinkSync(path.join(dir,'hard.md'));
+  }
+  const select=async()=>{
+    await w.act('drop',{path:file});
+    const {id,stage}=w.last('local');
+    assert.equal(stage,'preview');
+    await w.act('use',{id});
+    return {citation:id};
+  };
+  const count=w.questions();
+  await w.send('@Lead 和 @Review 各自检查',await select());
+  await w.send('请问应该怎样看',await select());
+  await w.send('/summon run lead 查',await select());
+  assert.equal(w.questions(),count);
+  const q=await w.preview('@Lead 对照',await select());
+  f.write(file,'CHANGED');
+  await w.answer(q);
+  assert.match(w.last('note').body,/变化/);
+  const expired=await select();
+  f.write(file,'ANOTHER');
+  await w.send('@Lead 核对',expired);
+  assert.match(w.last('note').body,/变化/);
+  await w.answer(await w.preview('@Lead 核对',await select()),false);
+  const dropped=await select();
+  await w.act('clear');
+  await w.send('@Lead 核对',dropped);
+  const wrong=await select();
+  await w.act('create',{name:'另一群'});
+  await w.send('@Lead 核对',wrong);
+  assert.equal(w.questions(),count+2);
+  assert.equal(f.c.board().jobs.length,0);
+  assert.deepEqual([f.a,f.b].map(x=>f.calls(x).length),[0,0]);
+});

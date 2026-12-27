@@ -28,3 +28,16 @@ xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 96" python3 tests/ui-desktop.py
 ~~~sh
 dbus-run-session -- xvfb-run -a python3 tests/ui-tray.py
 ~~~
+
+## 文件和目录
+
+拖入小型文本可在本机预览。拖入目录只列当前层候选，最多查看 128 个目录项并列出 32 项，不递归。选用一份文件后，直接点名一个岗位并写任务，检查收件人、权限和完整材料，再同意单次发送。正文中的点名、命令和 STOP 都只是资料。外发只含名称与正文，不附本机路径。拒绝、移除、换群或退出后需重选。收到回复时，CLI 复述的资料可能按原有规则进入原单。
+
+每次一份 UTF-8 文件，最大 8192 字节。支持 txt、md、csv、diff、patch、js、cjs、mjs、ts、rs、slint、py、css、html 和 json。跳过隐藏路径、链接、网络 UNC 路径、二进制和超限文件。沿用本地记忆的保守检查，网址、绝对路径或疑似凭据可能被拒绝。检查无法识别所有敏感信息，发送前请自行核对。只拖入自己有权分享的材料。
+
+测试文件拖放可另外编译 Qt 6 的测试源。它只负责从外部窗口发起标准文件拖放，客户端和发行包不依赖 Qt。
+
+~~~sh
+g++ -std=c++17 -fPIC tests/fixtures/desktop-drag.cpp $(pkg-config --cflags --libs Qt6Gui) -o /tmp/summon-drag
+SUMMON_DRAG_SOURCE=/tmp/summon-drag xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 96" python3 tests/ui-desktop.py --drag
+~~~
