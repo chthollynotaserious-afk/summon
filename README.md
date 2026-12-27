@@ -1,109 +1,122 @@
 # Summon
 
-**More minds. Less overhead.**
+[简体中文](README.zh-CN.md) · [Terminal demo](#terminal-demo) · [Desktop demo](#desktop-demo) · [Connect your own CLI](#connect-your-own-cli) · [Stop and exit](#stop-and-exit)
 
-[简体中文](README.zh-CN.md) · [Lead guide (中文)](plugins/summon/skills/delegate/SKILL.md) · [CLI reference (中文)](docs/usage.zh-CN.md) · [RC checks](docs/rc.md)
+**Summon brings your AI command-line tools into one local group chat.** Ask Lead to check a delivery list, then give Review the parts you want double-checked. Each ticket shows who received what and how they replied. Use Codex, Claude Code, Antigravity (AGY) or your own CLI. Switch tools or accounts behind an idle role and keep the earlier tickets.
 
-**Bring Codex, Claude Code and Antigravity CLI (AGY) into the same task from the background.** Give the lead a goal. The lead does the work it can, asks another model for a specific contribution when useful, and verifies the final result. You can change direction or take over at any time.
+![Summon desktop in light mode with a Lead request and demo reply on the left, roles, tickets and quota on the right, and a red emergency stop button](docs/desktop/demo.png)
 
-**0.9.0-rc.1 is feature-frozen.** During the observation period, maintenance focuses on problems found in real use. Remote and mobile controls stay with your IDE.
+*Actual desktop window with a local echo and unknown quota. The interface is in Chinese. See [dark mode](docs/desktop/wine-accepted.png) and the [approval dialog](docs/desktop/approval.png).*
 
-The development branch has an optional [native desktop client](desktop/README.md) with a separate local controller. Closing the GUI leaves approved jobs running. See the [offline trial](desktop/TRIAL.md) and [build and test evidence](docs/desktop/README.md). The CLI and MCP server run independently of the GUI.
+## First run
 
-## Cloud collaboration and reliability
-
-**Development preview · [`37d532c`](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b)** adds cloud routing for Claude, AGY and Codex, checks pinned commits in running GitHub Codespaces, and shows tracked jobs in a three-column local dashboard. These changes are separate from the 0.9.0-rc.1 installation below.
-
-| What we checked | Result |
-| --- | --- |
-| Operational handoff | In one lead-supervised batch, all 135 archived work orders matched a receipt (133 Claude, 2 AGY). We verified 622 file digests across 38 review archives. These counts measure record integrity. They do not establish a task success rate. |
-| Repeatability | Three consecutive offline runs of the same 117 tests passed on Windows, with zero failures or skips in each run. Each run used a fresh ledger and mock providers. |
-| Failure handling | Tests covered concurrent duplicate submissions, restart recovery and uncertain delivery. An unknown outcome holds the route for verification. The dispatcher does not automatically retry or switch to local execution. Recollecting a verified file preserves its bytes. |
-
-**Live limits.** In a separate Claude Cloud trial, an existing session continued after the sending CLI exited. Desktop stayed open and was needed to read the final reply on the tested account. Automatic browser status sync for Claude and AGY remains unverified. These checks cannot establish long-term uptime.
-
-<details>
-<summary>Reproduce the 117 offline checks</summary>
-
-Use a [clean checkout](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b) of the preview with Node.js 26.13.0, Python 3.14.8, and `FFMPEG` and `FFPROBE` set to the respective executable paths. Install dependencies first. The Node suites cover 91 tests and the Python archive verifier covers 26.
-
-~~~sh
-npm ci --prefix server --ignore-scripts
-npm test
-npm test --prefix server
-python -B -m unittest discover -s server -p test_verify_delivery.py
-~~~
-
-</details>
-
-## How light is Summon?
-
-Summon checks for reusable work before starting a new worker. When idle, the MCP server can stay connected without calling a model.
-
-| Measured on Windows · 0.9.0-rc.1 | Result |
-| --- | ---: |
-| One idle MCP server | 72.69 MiB working set · 40.88 MiB private bytes |
-| 20 seconds idle | 0 ms recorded CPU time · 0 MiB working set change · 0 model calls |
-| Plain text (`raw`) | 137 input tokens **(+119)** |
-| Engineering review (`engineering`) | 360 input tokens **(+342)** |
-
-The token counts compare one 18-token message with the same message prepared for a Codex worker. We counted locally with `o200k_base`. Actual provider usage varies.
-
-<details>
-<summary>Measurement method and limits</summary>
-
-We started one MCP process with Node.js 26.13.0, connected a client, listed the tools and waited three seconds. We sampled the process five times at five-second intervals. The two memory counters overlap and should not be added. This short observation excludes the IDE and model workers and cannot establish long-term memory stability.
-
-The test message was “请核对 7 加 5 是否等于 12，只给结论。” Both modes included the shared revision and reporting instructions, with no files or prior feedback. The counts exclude provider prompts, replies and host context. Separately, the serialized names, descriptions and input schemas of all 10 MCP tools totaled 2,596 tokens. Host loading and caching determine how much of that enters a given turn. No provider was called.
-
-</details>
-
-## One task, one accountable lead
-
-> Fix the totals in this report. Leave the original files alone.
-
-1. Codex checks the source and looks for reusable work. A suitable existing fix may save a call.
-2. If a change is needed, the lead can share selected files with Claude. Claude returns edits. The lead stages them in a separate Git worktree or draft directory.
-3. If a second opinion would help, AGY can check the same inputs and Claude’s result. For a blind review, share only the inputs.
-4. The lead recomputes the totals and records what it accepted and why. Taking over or revising the task invalidates earlier results.
-
-Calls run through local CLIs. No other IDE window needs to open. The lead can finish alone or consult one model at a time.
-
-## Install the Codex plugin
-
-Use Node.js 22.13+, npm and a signed-in CLI for each provider you plan to call. Then run
+Start with Git and **Node.js 24**. Run the commands below from the repository root. Pick either demo. Neither needs a model, API key or subscription.
 
 ~~~sh
 git clone https://github.com/chthollynotaserious-afk/summon.git
 cd summon
+~~~
+
+Getting the source and dependencies takes a network connection or a complete cache. Once prepared, both `--demo` modes work offline with local stand-ins. Their histories live separately under your home directory in `.summon/pi-demo` and `.summon/desktop-demo`. For a mock interface only, open the local [ui/summon.html](ui/summon.html) in a browser.
+
+### Terminal demo
+
+Use an interactive terminal. The first line installs the pinned Pi 1.12.0 locally. You can append `--offline` if your npm cache is complete. No global Pi installation or GUI build is required.
+
+~~~sh
+npm ci --prefix pi-host --ignore-scripts --no-audit --no-fund
+node scripts/pi-doctor.cjs --demo
+node scripts/pi-start.cjs --demo
+~~~
+
+1. Look for `DEMO_READY`. You can ignore Pi’s `No models available` warning in the demo. Skip login.
+2. In Pi, enter `@codex Check the list`. Expect `[DEMO codex] Check the list`. Type `/summon status` to find the ticket number, then `/summon show 1` to read ticket 1. Substitute your actual number throughout.
+3. For browser approvals, enter `/summon ui`. Open the single-use link on the same computer within 60 seconds. Keep it private and leave Pi running. Send another `@codex` request and review the full text before declining or approving it. Exiting Pi closes this browser connection.
+
+### Desktop demo
+
+The native Rust and Slint window runs independently of the Pi terminal. Building from source requires Rust (tested with 1.101.0) and a native linker. On Windows use Visual Studio C++ Build Tools and the Windows SDK. On Linux prepare X11, Fontconfig, FreeType and Chinese fonts. See [build and packaging instructions](desktop/README.md).
+
+~~~sh
+cargo build --release --locked --manifest-path desktop/Cargo.toml
+node scripts/desktop.cjs --demo
+~~~
+
+Lead and Review are assigned on first launch. Type `@Lead Check the list` and press **Ctrl + Enter**. Check the recipient, permissions and full outgoing text. Try Esc to decline, then send again and choose **同意本次** (approve once). After the `[DEMO codex]` reply, open the ticket on the right. **结束** (close) frees the role. Acceptance requires separate verification.
+
+If you already built a [trial package](desktop/TRIAL.md), extract it in full and run `Summon.exe` or `./Summon`. These launch the demo by default. The Linux GUI ran under Xvfb and the Windows x64 executable ran under Wine. Native Windows input methods, system tray, mixed DPI and permissions still need testing on Windows hardware. See the [test record](docs/desktop/README.md).
+
+## Connect your own CLI
+
+Try the [offline bridge walkthrough](docs/absorb/cli-hotplug.md) first. Its `lab-green` example only counts input bytes. A real CLI runs with your local permissions and can send data to its provider.
+
+1. **Keep configuration outside repositories.** In a private directory, create `pi.json` with, for example, `{"project":"local-trial","routes":[]}`. Copy the [CLI template](config/pi.clients.example.json) to `clients.json`, match the `project` values and remove unused entries. Set `SUMMON_PI_CONFIG` and `SUMMON_PI_CLIENTS` in the launching shell to the respective absolute paths. Use `SUMMON_ROOM_HOME` for a separate ledger directory. On Unix use mode `700` for private and profile directories and `600` for the manifest.
+2. **Keep accounts separate.** Use the CLI’s own login with a stable `id`, `profile` and a distinct `home` for each account. Verify that the CLI honors that directory. Keep credentials out of the manifest and leave global login unchanged. Specify an absolute executable path, fixed arguments, allowed roles, models and effort levels. Use `text` for non-interactive stdin/stdout, or an audited external [bridge](scripts/example-cli-bridge.cjs) for `json-v1`. Never build a shell command from a prompt.
+3. **Check before enabling.** Entries start disabled. Only after verifying read-only access and subscription coverage with no extra charges, set `enabled: true`, `readOnly: true` and `subscription: "no-overage"`, plus `SUMMON_PI_SUBSCRIPTION=no-overage` in the launching shell. These are user declarations.
+
+Inspect the manifest, executable, bridge and all arguments locally. Run the PowerShell commands one at a time. Replace the placeholder on line two with the 64-digit hex digest you reviewed on line one. Chat messages and model replies cannot register programs or change startup arguments.
+
+~~~powershell
+node scripts/pi-clients.cjs review "$env:SUMMON_PI_CLIENTS"
+node scripts/pi-clients.cjs trust "$env:SUMMON_PI_CLIENTS" "REPLACE_WITH_REVIEWED_SHA256"
+node scripts/pi-doctor.cjs --json
+~~~
+
+The doctor checks local conditions, including the Pi installation. Investigate `BLOCKED` before proceeding. `LOCAL_CHECKS_PASSED` cannot verify login, billing or remote permissions. Desktop alone does not require Pi. Once verified, launch `node scripts/desktop.cjs` or `node scripts/pi-start.cjs` in that shell **without `--demo`**. Packaged launchers require `--live` for your project.
+
+### Assign and switch roles
+
+Click a desktop member or choose **换绑** in group settings to select a CLI, profile, model and effort. In Pi, try the following one line at a time with the offline bridge above. Wait for the reply before inspecting and closing its ticket.
+
+~~~text
+/summon clients refresh
+/summon clients check lab-green
+/summon slot set lead lab-green.standard
+@Lead Check the list
+/summon show 1
+/summon close 1
+~~~
+
+- **Check who will receive the text.** Desktop and browser approvals expire after 60 seconds. The Pi terminal asks before sending to a custom CLI role. Direct terminal requests to an enabled built-in target such as `@codex` can dispatch immediately.
+- **Name two people only for independent work.** In group chat, try `@Lead and @Review independently check the list` with both roles bound and idle. For ordered, conditional or exclusive assignments, send one request at a time and inspect the result before proceeding.
+- **Switch when idle.** Resolve running, uncertain or unaccepted tickets first. After changing a manifest or program, review it again, approve and refresh. Old approvals expire. To remove a binding, use `/summon slot drop lead`. When environment variables change, restart Pi or stop and relaunch the desktop core.
+
+## What Desk sends
+
+**Desk triage is off by default.** An ordinary unaddressed request stays local when Desk is off. The demos do not call a triage model. The switch in the static preview only changes the simulation. A live project requires all of the following.
+
+- Add a local OpenCode Go route for `opencode-go/kimi-k3.2-flash` to the project using the [built-in route template](config/pi.example.json). On Windows set `SUMMON_PI_OPENCODE` to the native executable’s absolute path. Set a valid `expiresAt` (UTC milliseconds), `pool: "go"` and `pinnedOnly: true`. Verify read-only access and subscription coverage. Set `SUMMON_PI_GO=balance-off` only after disabling balance payments and auto-recharge. List authorized built-in route IDs in `SUMMON_PI_ENABLE`, separated by commas.
+- Set `SUMMON_PI_TRIAGE` to the **exact project ID** and supply verified effort levels in ascending order per model in `SUMMON_PI_LEVELS`. Restart the host. In Pi, bind the actual route ID with `/summon slot set triage kimi-final`. Triage needs the second level, Work the first. Neither accepts `default`. Bind Lead and Work as needed. To disable Desk, unset `SUMMON_PI_TRIAGE` and restart the host.
+- In regular triage, the first approval sends the original request to Kimi and **uses a real model call**. Routing to Lead or Work needs another approval. Ambiguity, timeout or malformed output stops the handoff. Triage grants no write access. The separately preauthorized `/summon once` flow has its own call limits. See [roles and triage](docs/pi-slots.md).
+
+## Permissions and quota
+
+- **Share only what is needed.** Dropping a file or folder opens a local preview. Select one text file and one recipient, then confirm. [Local IDE tasks and memory](docs/pi-local-context.md) are off by default and read-only per project. Quoting a passage needs separate consent. Protect the local ledger since replies can repeat the input.
+- **Check limits before dispatch.** Use `/summon status` for project status and `/usage` for usage. Token counts cannot establish your subscription balance. Custom CLI quota is unknown. By default, the project blocks new dispatches when recorded weekly remaining quota for Codex or AGY falls below **10%**. Missing readings give no guarantee. Check subscription coverage, task budgets and [quota rules](docs/pi-routing.md).
+
+## Stop and exit
+
+| Goal | Action and result |
+| --- | --- |
+| Pause or resume | `/summon pause` blocks new dispatches. `/summon resume` allows new work without replaying tickets. |
+| Emergency stop | Click **急停**, send `STOP` on its own, or press **Ctrl + Shift + S** on desktop. This pauses dispatch and requests interruption of managed local processes. Check remote work separately. If the result is `UNKNOWN`, inspect the original ticket before retrying. |
+| Leave and return | Closing the window hides it. **Ctrl + M** opens the mini window. **Ctrl + Q** exits only the GUI. Approved jobs continue. Run the same command to reconnect and read the original tickets. |
+| Shut down | When idle, select **窗口 → 停止核心并退出 GUI** (stop core and exit) and confirm. To exit the Pi terminal, press **Ctrl + C** twice with the input empty. |
+
+<details>
+<summary>Optional · Install the local MCP plugin in Codex</summary>
+
+With a plugin-capable Codex CLI, you can use background collaboration independently. Keep the checkout in place because the generated plugin uses absolute paths. Start a new Codex session after installation.
+
+~~~sh
 npm ci --prefix server --ignore-scripts
 npm run plugin:prepare
 codex plugin marketplace add ./.summon-market
 codex plugin add summon@summon-cli
 ~~~
 
-Keep the checkout in place. The generated plugin points to absolute paths. Start a new Codex session. To inspect the local task index without calling a model, run `node src/background.cjs list`.
+Run `npm test` and `npm test --prefix server` at the repository root for the offline and MCP suites.
 
-On Windows, Claude and AGY default to executables under `~/.local/bin`. For custom paths, copy [the example](config/local.example.json) to `config/local.json` and use absolute paths (a leading `~/` is expanded). Use `SUMMON_LOCAL_CONFIG` to point to a different local JSON file. Set `CODEX_CLI` to the executable if you want to dispatch a separate Codex worker on Windows.
+</details>
 
-## What travels with a task
-
-| Concern | Behavior |
-| --- | --- |
-| Shared inputs | Select files, multiple images or up to 20 sampled video positions. FFmpeg and FFprobe support automatic sampling, a chosen frame rate or explicit timestamps. Set `FFMPEG` and `FFPROBE` to override executable paths. |
-| Evidence | File fingerprints and receipts track what was supplied. Video originals and audio require separate authorization. Delivery alone cannot establish what a model saw or heard. |
-| Reuse | Check exact repeats and review matches across models. Similarity is heuristic. The lead decides whether a prior result still fits. |
-| Control | Restrict one level of child calls by model, effort, input scope and count. Inspect an interrupted task before retrying. Stopping the local CLI cannot guarantee remote cancellation. |
-| Local history | Closing a task removes temporary message bodies and input copies from the room ledger. Decisions, rationale and fingerprints remain in `~/.summon/rooms/room.sqlite` by default. |
-
-Authorized content goes to the selected provider, which may retain its own history. A separate worktree does not provide OS isolation. Check billing before dispatch. Claude requires confirmation that Usage credits and auto-reload are off. AGY runs with extra credits disabled. Call counts do not cap charges. This build has no paid generation.
-
-## Terminal and tests
-
-Use `node src/background.cjs <action>` with one UTF-8 JSON object on stdin except for `list`. The original text relay (`node src/summon.cjs`) and MCP tools remain available.
-
-**Upgrading from an earlier build.** Open tasks keep working. Generation records left by an earlier build are read-only in `status` and `trace` and can only be revoked; see the [CLI reference](docs/usage.zh-CN.md). Restart running MCP hosts to load new code.
-
-Run `npm test` and `npm test --prefix server` for offline tests with mock providers. To include the video tests, set `FFMPEG` and `FFPROBE`, or create a gitignored `runtime-paths.json` in the repository root, such as `{"ffmpeg":"C:/tools/ffmpeg.exe","ffprobe":"C:/tools/ffprobe.exe"}`. Relative paths resolve from the repository root.
-
-[Communication protocol (中文)](PROTOCOL.md) · [Delegation and handoff studies](experiments/relay-studies/) · [Task-split study](experiments/conquest-task-split-study/) · [Earlier benchmarks](experiments/K17-K18/) · [MIT](LICENSE)
+[Pi commands](USAGE.md) · [Background CLI](docs/usage.zh-CN.md) · [Plugin guide](plugins/summon/skills/delegate/SKILL.md) · [Protocol](PROTOCOL.md) · [MIT license](LICENSE)
