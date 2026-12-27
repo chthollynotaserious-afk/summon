@@ -1,6 +1,6 @@
 # Summon Desktop
 
-[Windows 试用说明](TRIAL.md) · [构建产物、运行截图和实测边界](../docs/desktop/README.md) · [Slint 和 Qt 对照](../docs/desktop/probes/README.md)
+[试用说明](TRIAL.md) · [English](README.en.md) · [v1.1.0-rc.1 复验](../docs/desktop/v1.1.0-rc.1.md) · [构建产物、运行截图和实测边界](../docs/desktop/README.md) · [Slint 和 Qt 对照](../docs/desktop/probes/README.md)
 
 可选的 Rust + Slint 原生视图。原来的 Pi、CLI、MCP 和 HTML 入口均可独立使用。运行需要 Node.js 22.13 及以上版本，推荐 Node 24。只有从源码构建桌面端才需要 Rust 和本机链接器。
 

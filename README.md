@@ -1,50 +1,44 @@
 # Summon
 
-[简体中文](README.zh-CN.md) · [Terminal demo](#terminal-demo) · [Desktop demo](#desktop-demo) · [Connect your own CLI](#connect-your-own-cli) · [Stop and exit](#stop-and-exit)
+[简体中文](README.zh-CN.md) · [First two tickets](#check-an-event-budget-in-two-tickets) · [Connect your own CLI](#connect-your-own-cli) · [Terminal demo](#terminal-demo) · [Stop and exit](#stop-and-exit)
 
-**Summon brings your AI command-line tools into one local group chat.** Ask Lead to check a delivery list, then give Review the parts you want double-checked. Each ticket shows who received what and how they replied. Use Codex, Claude Code, Antigravity (AGY) or your own CLI. Switch tools or accounts behind an idle role and keep the earlier tickets.
+**Bring your AI command-line tools into one local group chat.** Ask Lead to total a budget, then send Review just the figures you want checked. Each ticket shows the recipient, outgoing text and reply. Switch an idle role between Codex, Claude Code, Antigravity or your own CLI and keep the earlier tickets.
 
-![Summon desktop in light mode with a Lead request and demo reply on the left, roles, tickets and quota on the right, and a red emergency stop button](docs/desktop/demo.png)
+**[Download Windows x64 portable · Node included, no build needed](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip)**　[Pre-release v1.1.0-rc.1](https://github.com/chthollynotaserious-afk/summon/releases/tag/v1.1.0-rc.1) · [SHA256SUMS](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/SHA256SUMS)
 
-*Actual desktop window with a local echo and unknown quota. The interface is in Chinese. See [dark mode](docs/desktop/wine-accepted.png) and the [approval dialog](docs/desktop/approval.png).*
+| Pick one download | Requirements | Start inside the extracted `Summon` folder |
+| --- | --- | --- |
+| [Windows x64 portable](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64-portable.zip) · 38.80 MiB | Includes Node.js 24.22.3. Recommended for a first run. | Double-click `Summon.exe` |
+| [Windows x64 lite](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-windows-x64.zip) · 5.47 MiB | Node.js 24 on PATH | Double-click `Summon.exe` |
+| [Linux x64](https://github.com/chthollynotaserious-afk/summon/releases/download/v1.1.0-rc.1/Summon-linux-x64.zip) · 6.82 MiB | Node.js 24, glibc ≥ 2.39, libgcc, X11 or XWayland, Fontconfig, FreeType and a Chinese font | Run `./Summon`. If needed, run `chmod +x Summon` first. |
 
-## First run
+The archives are unsigned. Compare `Get-FileHash .\Summon-windows-x64-portable.zip` or `sha256sum Summon-linux-x64.zip` with the published checksum. Extract the whole ZIP and keep its subfolders. The UI is in Chinese. Windows binaries ran in Wine. Input methods, tray, mixed DPI and permissions still need native Windows testing.
 
-Start with Git and **Node.js 24**. Run the commands below from the repository root. Pick either demo. Neither needs a model, API key or subscription.
+![Native Linux desktop recording of a budget request, approval for Lead, a receipt and a second approval and reply from Review](docs/desktop/budget.gif)
 
-~~~sh
-git clone https://github.com/chthollynotaserious-afk/summon.git
-cd summon
-~~~
+*Actual desktop recording in Chinese with synthetic inputs. A local stand-in adds integers in the two exercise formats. Other messages echo the input. No model or subscription was used. [Still image](docs/desktop/budget.png) · [Dark mode](docs/desktop/wine-accepted.png) · [Approval dialog](docs/desktop/approval.png)*
 
-Getting the source and dependencies takes a network connection or a complete cache. Once prepared, both `--demo` modes work offline with local stand-ins. Their histories live separately under your home directory in `.summon/pi-demo` and `.summon/desktop-demo`. For a mock interface only, open the local [ui/summon.html](ui/summon.html) in a browser.
+## Check an event budget in two tickets
 
-### Terminal demo
+The default **offline demo** needs no login, network or subscription. Imagine a book club spending 800 on a venue, 350 on refreshments and 120 on printing.
 
-Use an interactive terminal. The first line installs the pinned Pi 1.12.0 locally. You can append `--offline` if your npm cache is complete. No global Pi installation or GUI build is required.
+1. Enter `@Lead Total the event budget: 800 + 350 + 120` and press **Ctrl + Enter**. Check the recipient, permissions and full text, then choose **同意本次** (approve once). Esc declines.
+2. When `[DEMO codex]` returns 1270, send `@Review Check the event budget: 800 + 350 + 120 = 1270`. Confirm that Review receives only that line. The second reply should report a match.
+3. Open each ticket on the right and click **结束** (close) to free the role. Try 1271 in the second message next time to see a mismatch. Acceptance requires separate verification.
 
-~~~sh
-npm ci --prefix pi-host --ignore-scripts --no-audit --no-fund
-node scripts/pi-doctor.cjs --demo
-node scripts/pi-start.cjs --demo
-~~~
+**Need to interject?** While a job runs, click **插话** and address another idle role, for example `@Review Check whether the list includes 120 for printing`. Review and confirm the new ticket separately. The running CLI keeps its original input. If Review needs Lead’s result, wait for that receipt first.
 
-1. Look for `DEMO_READY`. You can ignore Pi’s `No models available` warning in the demo. Skip login.
-2. In Pi, enter `@codex Check the list`. Expect `[DEMO codex] Check the list`. Type `/summon status` to find the ticket number, then `/summon show 1` to read ticket 1. Substitute your actual number throughout.
-3. For browser approvals, enter `/summon ui`. Open the single-use link on the same computer within 60 seconds. Keep it private and leave Pi running. Send another `@codex` request and review the full text before declining or approving it. Exiting Pi closes this browser connection.
+## Desktop at idle
 
-### Desktop demo
+These v1.1.0-rc.1 readings cover 12 seconds with the window visible after offline tasks on Debian 13 x64. Each cell shows final RSS and mean CPU as a percentage of one core. A zero means no CPU time registered in this sample. [Measurements, ZIP sizes and reproduction](docs/desktop/v1.1.0-rc.1.md)
 
-The native Rust and Slint window runs independently of the Pi terminal. Building from source requires Rust (tested with 1.101.0) and a native linker. On Windows use Visual Studio C++ Build Tools and the Windows SDK. On Linux prepare X11, Fontconfig, FreeType and Chinese fonts. See [build and packaging instructions](desktop/README.md).
+| Extracted package and environment | GUI | Node core | External CLI |
+| --- | ---: | ---: | --- |
+| Portable · Wine 10 | 70.4 MiB · 4.00% | 139.5 MiB · 0.08% | Exited |
+| Lite · Wine 10 | 70.9 MiB · 1.83% | 140.0 MiB · 0.00% | Exited |
+| Linux · Xvfb | 25.7 MiB · 0.50% | 52.3 MiB · 0.08% | Exited |
 
-~~~sh
-cargo build --release --locked --manifest-path desktop/Cargo.toml
-node scripts/desktop.cjs --demo
-~~~
-
-Lead and Review are assigned on first launch. Type `@Lead Check the list` and press **Ctrl + Enter**. Check the recipient, permissions and full outgoing text. Try Esc to decline, then send again and choose **同意本次** (approve once). After the `[DEMO codex]` reply, open the ticket on the right. **结束** (close) frees the role. Acceptance requires separate verification.
-
-If you already built a [trial package](desktop/TRIAL.md), extract it in full and run `Summon.exe` or `./Summon`. These launch the demo by default. The Linux GUI ran under Xvfb and the Windows x64 executable ran under Wine. Native Windows input methods, system tray, mixed DPI and permissions still need testing on Windows hardware. See the [test record](docs/desktop/README.md).
+These process samples exclude Wine services and test tools. RSS can include shared memory. Active CLIs add their own costs. Native Windows measurements are pending. The figures say nothing about model usage or token savings.
 
 ## Connect your own CLI
 
@@ -54,15 +48,16 @@ Try the [offline bridge walkthrough](docs/absorb/cli-hotplug.md) first. Its `lab
 2. **Keep accounts separate.** Use the CLI’s own login with a stable `id`, `profile` and a distinct `home` for each account. Verify that the CLI honors that directory. Keep credentials out of the manifest and leave global login unchanged. Specify an absolute executable path, fixed arguments, allowed roles, models and effort levels. Use `text` for non-interactive stdin/stdout, or an audited external [bridge](scripts/example-cli-bridge.cjs) for `json-v1`. Never build a shell command from a prompt.
 3. **Check before enabling.** Entries start disabled. Only after verifying read-only access and subscription coverage with no extra charges, set `enabled: true`, `readOnly: true` and `subscription: "no-overage"`, plus `SUMMON_PI_SUBSCRIPTION=no-overage` in the launching shell. These are user declarations.
 
-Inspect the manifest, executable, bridge and all arguments locally. Run the PowerShell commands one at a time. Replace the placeholder on line two with the 64-digit hex digest you reviewed on line one. Chat messages and model replies cannot register programs or change startup arguments.
+Run these PowerShell commands in the extracted `Summon` folder or the repository root. Portable users can replace `node` with `.\runtime\node.exe`. Inspect the manifest, executable, bridge and all arguments before trusting them. On line two use the 64-digit hex digest you reviewed on line one. Chat messages and model replies cannot register programs or change startup arguments.
 
 ~~~powershell
 node scripts/pi-clients.cjs review "$env:SUMMON_PI_CLIENTS"
 node scripts/pi-clients.cjs trust "$env:SUMMON_PI_CLIENTS" "REPLACE_WITH_REVIEWED_SHA256"
-node scripts/pi-doctor.cjs --json
 ~~~
 
-The doctor checks local conditions, including the Pi installation. Investigate `BLOCKED` before proceeding. `LOCAL_CHECKS_PASSED` cannot verify login, billing or remote permissions. Desktop alone does not require Pi. Once verified, launch `node scripts/desktop.cjs` or `node scripts/pi-start.cjs` in that shell **without `--demo`**. Packaged launchers require `--live` for your project.
+**For your own project**, launch `.\Summon.exe --live` or `./Summon --live` from the same shell. A running core keeps its startup settings. Stop it before changing project configuration. Desktop alone does not need Pi.
+
+From a source checkout, `node scripts/pi-doctor.cjs --json` checks the local configuration and Pi dependencies. Investigate `BLOCKED` before proceeding. `LOCAL_CHECKS_PASSED` cannot verify login, billing or remote permissions. Once verified, launch `node scripts/desktop.cjs` or `node scripts/pi-start.cjs` without `--demo`.
 
 ### Assign and switch roles
 
@@ -102,6 +97,44 @@ Click a desktop member or choose **换绑** in group settings to select a CLI, p
 | Emergency stop | Click **急停**, send `STOP` on its own, or press **Ctrl + Shift + S** on desktop. This pauses dispatch and requests interruption of managed local processes. Check remote work separately. If the result is `UNKNOWN`, inspect the original ticket before retrying. |
 | Leave and return | Closing the window hides it. **Ctrl + M** opens the mini window. **Ctrl + Q** exits only the GUI. Approved jobs continue. Run the same command to reconnect and read the original tickets. |
 | Shut down | When idle, select **窗口 → 停止核心并退出 GUI** (stop core and exit) and confirm. To exit the Pi terminal, press **Ctrl + C** twice with the input empty. |
+
+## Terminal and source builds
+
+Start with Git and **Node.js 24**. Run the commands below from the repository root. Pick either demo. Neither needs a model, API key or subscription.
+
+~~~sh
+git clone https://github.com/chthollynotaserious-afk/summon.git
+cd summon
+~~~
+
+Getting the source and dependencies takes a network connection or a complete cache. Once prepared, both `--demo` modes work offline with local stand-ins. Their histories live separately under your home directory in `.summon/pi-demo` and `.summon/desktop-demo`. For a mock interface only, open the local [ui/summon.html](ui/summon.html) in a browser.
+
+### Terminal demo
+
+Use an interactive terminal. The first line installs the pinned Pi 1.12.0 locally. You can append `--offline` if your npm cache is complete. No global Pi installation or GUI build is required.
+
+~~~sh
+npm ci --prefix pi-host --ignore-scripts --no-audit --no-fund
+node scripts/pi-doctor.cjs --demo
+node scripts/pi-start.cjs --demo
+~~~
+
+1. Look for `DEMO_READY`. You can ignore Pi’s `No models available` warning in the demo. Skip login.
+2. In Pi, enter `@codex Check the list`. Expect `[DEMO codex] Check the list`. Type `/summon status` to find the ticket number, then `/summon show 1` to read ticket 1. Substitute your actual number throughout.
+3. For browser approvals, enter `/summon ui`. Open the single-use link on the same computer within 60 seconds. Keep it private and leave Pi running. Send another `@codex` request and review the full text before declining or approving it. Exiting Pi closes this browser connection.
+
+### Desktop demo
+
+The native Rust and Slint window runs independently of the Pi terminal. Building from source requires Rust (tested with 1.101.0) and a native linker. On Windows use Visual Studio C++ Build Tools and the Windows SDK. On Linux prepare X11, Fontconfig, FreeType and Chinese fonts. See [build and packaging instructions](desktop/README.md).
+
+~~~sh
+cargo build --release --locked --manifest-path desktop/Cargo.toml
+node scripts/desktop.cjs --demo
+~~~
+
+Lead and Review are assigned on first launch. Type `@Lead Check the list` and press **Ctrl + Enter**. Check the recipient, permissions and full outgoing text. Try Esc to decline, then send again and choose **同意本次** (approve once). After the `[DEMO codex]` reply, open the ticket on the right. **结束** (close) frees the role. Acceptance requires separate verification.
+
+See the [trial guide](desktop/README.en.md), the [offline bridge in PowerShell](desktop/TRIAL.md) and [desktop test record](docs/desktop/README.md).
 
 <details>
 <summary>Optional · Install the local MCP plugin in Codex</summary>

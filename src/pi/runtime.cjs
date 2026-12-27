@@ -69,7 +69,8 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
     if(demo){
       check(route.model==='offline'&&permit());
       await delay(900);
-      return c.receive(id,{state:'returned',output:'[DEMO '+route.target+'] '+prompt,source:'demo'});
+      const reply=require('./demo.cjs').demoReply(j,prompt);
+      return c.receive(id,{state:'returned',output:'[DEMO '+route.target+'] '+reply,source:'demo'});
     }
     if(route.location==='linux'){
       check(process.platform==='linux'&&route.authorized&&route.noExtraCost&&route.billing==='subscription');

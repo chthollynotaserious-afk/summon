@@ -450,6 +450,57 @@ def rooms():
           'group isolation, resume, explicit pair, two real CLI calls per profile, no replay',flush=True)
 
 
+def budget_demo():
+    """Record only the clean demo window. Keep the off-screen test ledger private."""
+    if WIN or not OUT or not DEMO:
+        raise RuntimeError('Use --demo, SUMMON_SHOTS and a fresh isolated Linux Xvfb')
+    assert not jobs()
+    x('mousemove','--window',wid,240,656)
+    video=sp.Popen(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-n',
+                    '-f','x11grab','-window_id',wid,'-framerate','8','-i',os.environ['DISPLAY'],
+                    '-c:v','ffv1','-threads','2',str(OUT/'budget.mkv')])
+    try:
+        time.sleep(.85)
+        for n,role,line,result in [
+            (1,'lead','@Lead 请合计活动预算：800 + 350 + 120','[DEMO codex] 离线算例 · 800 + 350 + 120 = 1270'),
+            (2,'review','@Review 请复核活动预算：800 + 350 + 120 = 1270','[DEMO claude] 离线复核 · 合计一致，3 项共 1270')
+        ]:
+            click(233,661,.1)
+            paste(line)
+            time.sleep(1.35)
+            x('mousemove','--window',wid,729,744)
+            time.sleep(.45)
+            click(729,744,.45)
+            shot('budget-'+role+'-confirm')
+            time.sleep(1.7)
+            assert len(jobs())==n-1
+            x('mousemove','--window',wid,855,656)
+            time.sleep(.4)
+            approve()
+            status(n,'returned')
+            with sqlite3.connect(ledger,uri=True) as db:
+                rows=db.execute("select v from records where k glob 'pi:job:*'").fetchall()
+            job=next(j for j in (json.loads(row[0]) for row in rows) if j['number']==n)
+            assert job['id']==jobs()[-1]['id']
+            assert job['position']==role and job['source']=='demo' and job['output']==result
+            x('mousemove','--window',wid,788,587)
+            time.sleep(.6)
+            shot('budget-'+role+'-receipt')
+            time.sleep(1.6 if n==1 else 3)
+            print('PASS demo',n,role,result,flush=True)
+    finally:
+        if video.poll() is None:
+            video.send_signal(2)
+        assert video.wait(timeout=10) in (0,255)
+    assert len(jobs())==2 and exchange('counts')==[0,0,0]
+    assert not (live_home/'room.sqlite').exists()
+    for n in (2,1):
+        enter('/summon close '+str(n))
+        approve()
+        until(lambda:jobs()[n-1].get('closed'))
+    shutdown()
+
+
 try:
     if DEMO:
         # Never start a demo in the operator's home. Verify Node's actual
@@ -486,6 +537,9 @@ try:
     launch()
     assert gui.pid==initial
     print('PASS three simultaneous launches and a subsequent activation share one GUI and controller',flush=True)
+    if '--record-demo' in sys.argv:
+        budget_demo()
+        sys.exit(0)
     if DEMO:
         shot('00-welcome')
         if tray_host:
