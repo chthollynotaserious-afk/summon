@@ -332,7 +332,7 @@ function controller(config){
   function permittedWork(get,j){
     // A once handoff cannot race another reservation or an intervening
     // membership change between reservation, claim and actual dispatch.
-    if(j.turnGeneration&&(j.turnGeneration!==get(generation)||j.number!==view(get).lastNumber))return false;
+    if(j.turnGeneration!==undefined&&(j.turnGeneration!==get(generation)||j.number!==view(get).lastNumber))return false;
     if(!j.grantId)return true;
     const g=get(members)?.[j.position]?.grant;
     return g?.id===j.grantId&&validGrant(g,j.task);
@@ -378,15 +378,31 @@ function controller(config){
           put(members,pins);invalidate(put);
         }
       }
-      return Object.entries(pins).map(([name,pin])=>{
-        const j=occupied(get,all,name);
-        let r;
-        try{r=resolvePosition(get,name,pin)}catch{}
-        const grant=pin.grant&&{...pin.grant,state:grantState(pin.grant)};
-        const state=!r?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
-        return {name,route:pin.route,target:r?.target,model:r?.model,effort:r?.effort,
-          ...(grant?{grant}:{}),state,number:j?.number};
-      });
+      return describePositions(get,all,pins);
+    });
+  }
+  function describePositions(get,all,pins){
+    return Object.entries(pins).map(([name,pin])=>{
+      const j=occupied(get,all,name);
+      let r;
+      try{r=resolvePosition(get,name,pin)}catch{}
+      const grant=pin.grant&&{...pin.grant,state:grantState(pin.grant)};
+      const state=!r?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
+      return {name,route:pin.route,target:r?.target,model:r?.model,effort:r?.effort,
+        ...(grant?{grant}:{}),state,number:j?.number};
+    });
+  }
+  // One consistent, metadata-only view for a single-turn authorization.
+  // Do not join a previously checked route with a newly bound seat.
+  function onceScope(){
+    return tx((get,put,del,db)=>{
+      const all=rows(db),{paused,lastNumber=0}=view(get);
+      const pins=describePositions(get,all,get(members)||{});
+      const pending=all.filter(j=>j.project===project&&j.demo===demo&&active(j));
+      return {generation:get(generation),lastNumber,paused,active:pending.length,
+        foreground:pending.find(j=>!j.background)?.number,
+        pins:Object.fromEntries(pins.map(p=>[p.name,p])),
+        routes:describe(effective(get,true),loadUsage(get,all,routes))};
     });
   }
   function closePosition(id,decision){
@@ -637,11 +653,12 @@ function controller(config){
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={...privacy,...(q.turn?{turnGeneration:q.expectGeneration}:{}),group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+      const j={...privacy,group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
         acceptance:request.acceptance,previewDigest:request.acceptance?q.previewDigest:undefined,requestHash:fp,budget:t.budget,bytes:Buffer.byteLength(text),flagship:route.flagship};
+      if(role&&q.turn)j.turnGeneration=q.expectGeneration;
       t.used++;t.attempts.push(id);
       put(root(task),t);
       if(!background){
@@ -1131,7 +1148,7 @@ function controller(config){
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,supplement,sessionAck,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {board,onceScope,supplement,sessionAck,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
 module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

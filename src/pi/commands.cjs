@@ -261,21 +261,20 @@ async function once(r,line,confirm){
   const tickets=[],hold=reason=>json({tickets,verdict:'HOLD',hold:reason});
   // Freeze membership before showing the preview. Releasing a busy seat
   // during the turn must not put it on the list of authorized recipients.
-  const generation=c.board().generation,snapshot=c.status({readOnly:true});
-  const pins=Object.fromEntries(c.positions().map(x=>[x.name,x]));
+  const snapshot=c.onceScope(),{generation,pins,foreground}=snapshot;
   const {triage,lead,work}=pins;
-  check(r.config.triage&&triage?.target==='kimi'&&work?.target==='ds'&&
-    r.config.routes.some(x=>x.id===lead?.route&&x.localLead&&x.target==='agy'&&x.location==='local'),
+  check(r.config.triage&&triage?.target==='kimi'&&work?.target==='ds'&&lead?.target==='agy'&&
+    r.config.routes.some(x=>x.id===lead.route&&x.localLead&&x.target==='agy'&&x.location==='local'),
     'configure triage, local AGY lead and DS work');
   check(!snapshot.paused,'paused');
-  const foreground=snapshot.pending.find(j=>!j.background);
   const busy=[lead,work].filter(p=>p.state==='busy');
   const reason=p=>p.name+(p.number?' 忙 #'+p.number:' 暂不可用');
-  if(foreground&&!busy.some(p=>p.number===foreground.number))
-    return hold('请先处理前台原单 #'+foreground.number);
+  if(foreground&&!busy.some(p=>p.number===foreground))
+    return hold('请先处理前台原单 #'+foreground);
   const background=!!foreground;
-  if(background&&snapshot.pending.length>=2)return hold('已有两项在途，请先核对原单。');
-  const ready=(p,s=snapshot)=>p.state==='idle'&&s.routes.find(x=>x.id===p.route&&x.state==='idle');
+  if(snapshot.active>=2)return hold('已有两项在途，请先核对原单。');
+  const ready=(p,s=snapshot)=>p.state==='idle'&&s.pins[p.name]?.state==='idle'&&
+    s.pins[p.name].route===p.route&&s.routes.find(x=>x.id===p.route&&x.state==='idle');
   const available=(p,s=snapshot)=>{
     const route=ready(p,s),desk=ready(triage,s);
     // A known shared call budget must cover both Kimi and the handoff.
@@ -288,20 +287,22 @@ async function once(r,line,confirm){
   const extra=omitted.length?[]:Object.values(pins).filter(p=>p.grant&&available(p));
   const preview=[triage,...candidates,...extra].map(x=>[x.name,x.route,x.model,x.effort,x.grant?.scope].join(' '));
   if(omitted.length)preview.push('本次不授权 '+omitted.map(reason).join(' · ')+'，需要时暂停本单，不改派。');
-  if(background)preview.push('保留前台原单 #'+foreground.number+'，本次独立后台处理。');
+  if(background)preview.push('保留前台原单 #'+foreground+'，本次独立后台处理。');
   const cap=omitted.length?(candidates.includes(lead)?'Lead 一次':'Work 一次'):'Lead 两次、Work 一次';
   const expires=Date.now()+60000;
-  check(confirm&&await confirm(text('仅本次只读文本 · 最多调用 Kimi 一次、'+cap+'。允许转交原文、计划和结果，结束释放岗位，不代替产物验收。\n'+preview.join('\n')+'\n'+line))===true&&Date.now()<expires,
+  check(confirm&&await confirm(text('仅本次只读文本 · 最多调用 Kimi 一次、'+cap+'。允许转交本次原文、计划和结果，仅释放本单岗位，产物另行验收。\n'+preview.join('\n')+'\n'+line))===true&&Date.now()<expires,
     'local user confirmation required or expired');
-  const current=c.status({readOnly:true});
-  if(!candidates.some(p=>available(p,current)))return hold('预览中的路线已不可用，请核对原单和额度。');
+  const current=c.onceScope();
+  check(current.lastNumber===snapshot.lastNumber,'stale once confirmation');
+  check(current.generation===generation,'once binding changed');
+  if(![...candidates,...extra].every(p=>available(p,current)))return hold('预览中的路线已不可用，请核对原单和额度。');
   async function turn(position,prompt,options){
-    const pin=pins[position],number=(snapshot.lastNumber||0)+tickets.length+1;
+    const pin=pins[position],number=snapshot.lastNumber+tickets.length+1;
     const t=await r.submit({position,expectRoute:pin.route,expectGrant:pin.grant?.id,turn:true,
       expectGeneration:generation,expectNumber:number,background,prompt:checkedPrompt(prompt),...options});
     tickets.push(t.number);
     const j=await waitReceipt(c,t,position==='triage'?300:2650);
-    check(j.state==='returned'&&!j.stopRequested&&j.dispatched&&j.number===number&&t.number===number&&
+    check(j.state==='returned'&&!j.stopRequested&&j.dispatched&&j.id===t.id&&j.number===number&&t.number===number&&
       j.position===position&&j.route===pin.route&&j.grantId===pin.grant?.id&&j.material===hash(prompt),
       'inspect original ticket '+number+' '+j.state);
     return j;
