@@ -42,6 +42,28 @@ def text():
     return run('xclip','-selection','clipboard','-o')
 
 
+def clipboard(value):
+    # xclip forks and claims the X selection asynchronously. Never press
+    # Paste while the previous assertion still owns the clipboard.
+    sp.run(['xclip','-in','-selection','clipboard'],text=True,input=value,check=True)
+    until=time.monotonic()+3
+    while time.monotonic()<until:
+        read=sp.run(['xclip','-o','-selection','clipboard'],text=True,capture_output=True,timeout=3)
+        if read.returncode==0 and read.stdout==value:
+            return
+        time.sleep(.04)
+    raise AssertionError('X clipboard ownership did not transfer')
+
+
+def enter(line):
+    clipboard(line)
+    key('ctrl+a','ctrl+v')
+    clipboard('draft must be read back from the native editor')
+    actual=text()
+    assert actual==line,(actual,line)
+    key('Right','ctrl+Return')
+
+
 with tempfile.TemporaryDirectory(prefix='summon-input-') as h:
     home=Path(h)
     env={k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
@@ -101,18 +123,20 @@ Layout=
         key('Escape')
         for line in ['@Lead 和 @Claude 不要并行，按顺序处理',
                      '@Lead 和 @Claude 各自检查，Claude 不用看。',
+                     '@Lead、Claude：各自检查',
+                     '/mixed @Lead 如果审批通过就交付配置，否则报告进度。',
                      '@Codex and @Claude independently review. Leave Claude out.']:
             click(160,h-114)
-            sp.run(['xclip','-in','-selection','clipboard'],text=True,input=line,check=True)
-            key('ctrl+v','ctrl+Return')
+            enter(line)
             time.sleep(.35)
             # Click where a mistaken affirmative button would appear.
             click(w/2+288,h/2+min((h-26)/2,307)-42)
             click(w-(333 if w>1040 else 296)-45,h-(182 if h>=700 else 158))
             click(w/2-145,h/2-100)
-            assert '澄清' in text(),line
+            response=text()
+            assert '澄清' in response,(line,response)
             key('Escape')
-        print('PASS native canonical, rescoped and English dispatch guards')
+        print('PASS 5 native draft readbacks, canonical, rescoped, partial list, conditional and English dispatch guards')
         key('ctrl+shift+s')
         time.sleep(.4)
         with sqlite3.connect((home/'.summon/desktop-demo/room.sqlite').as_uri()+'?mode=ro',uri=True) as db:

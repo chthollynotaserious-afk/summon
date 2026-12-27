@@ -96,16 +96,34 @@ def key(combo):
 
 
 def read_text(x1,y1):
-    click(x1,y1,.08)
-    key('ctrl+a')
-    key('ctrl+c')
-    return run('xclip','-o','-selection','clipboard')
+    # A Wine window can update its X11 clipboard after the key event
+    # returns. Refuse stale contents rather than checking our pasted input.
+    marker='waiting for an actual copy from the Summon window'
+    selection(marker)
+    for _ in range(3):
+        click(x1,y1,.12)
+        key('ctrl+a')
+        key('ctrl+c')
+        current=run('xclip','-o','-selection','clipboard')
+        if current!=marker:
+            return current
+    raise AssertionError('native copy did not replace clipboard')
+
+
+def selection(line):
+    sp.run(['xclip','-in','-selection','clipboard'], text=True, input=line, check=True)
+    until(lambda:sp.run(['xclip','-o','-selection','clipboard'],text=True,
+                        capture_output=True,timeout=3).stdout==line,3)
+
+
+def paste(line):
+    selection(line)
+    key('ctrl+v')
 
 
 def enter(line):
     click(233,661,.08)
-    sp.run(['xclip','-in','-selection','clipboard'], text=True, input=line, check=True)
-    key('ctrl+v')
+    paste(line)
     key('ctrl+Return')
     time.sleep(.45)
 
@@ -248,6 +266,98 @@ def baseline():
         p.communicate(timeout=5)
 
 
+def rooms():
+    """One named room, two real CLI protocols, then a complete host restart."""
+    global core,gui
+    click(864,30)
+    shot('10-about')
+    key('Escape')
+    enter('/summon slot set review '+data['b']+'.entry')
+    assert 'Orbit' in read_text(354,273)
+    approve()
+    click(735,101)
+    click(412,588)
+    paste('离线核对')
+    shot('10-create')
+    click(773,586)
+    click(55,744)
+    shot('10-mentions')
+    click(397,272)
+    assert read_text(219,654).strip()=='@Lead'
+    key('Right')
+    paste(' 仅供第一张单 __reopen__')
+    key('ctrl+Return')
+    time.sleep(.55)
+    content=read_text(354,273)
+    assert '离线核对' in content and '第一张单' in content and 'profile blue' in content,content
+    approve()
+    status(1,'running')
+    initial=jobs()[0]
+    assert initial['group']!='default'
+    click(131,743,.08)
+    enter('@Review 只核对第二段')
+    content=read_text(354,273)
+    assert '另发独立只读单' in content and 'Orbit' in content,content
+    assert '第一张单' not in read_text(354,473)
+    shot('11-interjection')
+    assert jobs()[0]['state']=='running'
+    approve()
+    until(lambda:len(jobs())==2 and all(j['state']=='returned' for j in jobs()))
+    assert exchange('counts')==[1,1,0]
+    assert all(j['group']==initial['group'] for j in jobs())
+    shot('11-messages')
+    click(931,422)
+    detail=read_text(356,253)
+    assert '第一张单' not in detail and 'json green stone' in detail and '第二段' in detail,detail
+    key('Escape')
+    ids=[j['id'] for j in jobs()]
+    click(741,31)
+    click(993,29)
+    shot('12-paused')
+    before=core.pid
+    shutdown()
+    core=gui=None
+    launch()
+    assert core.pid!=before and ids==[j['id'] for j in jobs()]
+    with sqlite3.connect(ledger,uri=True) as db:
+        assert db.execute("select json_extract(v,'$.paused') from records where k glob 'pi:project:*'").fetchone()==(1,)
+        settings=json.loads(db.execute("select v from records where k glob 'pi:desktop:*'").fetchone()[0])
+        assert settings=={'group':initial['group'],'dark':True},settings
+    shot('13-restored')
+    click(993,29)
+    prompt=read_text(354,273)
+    assert '离线核对' in prompt and '/summon resume' in prompt,prompt
+    approve()
+    click(735,101)
+    shot('13-groups')
+    click(435,277)
+    enter('/summon show #1')
+    click(752,597)
+    answer=read_text(356,273)
+    assert '切回原群' in answer and initial['id'] not in answer,answer
+    key('Escape')
+    click(735,101)
+    click(435,322)
+    for n in (2,1):
+        enter('/summon close #'+str(n))
+        approve()
+        until(lambda:jobs()[n-1].get('closed'))
+    assert exchange('counts')==[1,1,0]
+    enter('@Lead 和 @Review 各自检查新版说明')
+    preview=read_text(354,273)
+    assert all(x in preview for x in ['各自独立处理','Paper Crane','Orbit','离线核对']),preview
+    shot('14-explicit')
+    approve()
+    until(lambda:len(jobs())==4 and all(j['state']=='returned' for j in jobs()[2:]))
+    assert all(j['group']==initial['group'] for j in jobs())
+    assert sorted(j['position'] for j in jobs()[2:])==['lead','review']
+    assert exchange('counts')==[2,2,0]
+    shot('15-pair')
+    shutdown()
+    print('PASS native group, mention picker, isolated interjection, pause, full core restart, '
+          'group isolation, resume, explicit pair, two real CLI calls per profile, no replay',flush=True)
+
+
 try:
     launch(3)
     initial=gui.pid
@@ -263,9 +373,15 @@ try:
     click(477,316,.6)
     assert 'profile blue' in read_text(356,270)
     approve()
+    if '--rooms' in sys.argv:
+        rooms()
+        sys.exit(0)
     if '--quota' in sys.argv:
-        enter('@Lead 额度不足时禁止派发')
-        assert '额度不足' in read_text(354,273)
+        request='@Lead 核对本周费用表中的合计'
+        enter(request)
+        preview=read_text(354,273)
+        assert request in preview and 'profile blue' in preview and '仅本次只读文本' in preview,preview
+        shot('01-before-weekly')
         weekly(90.1)
         main=wid
         wid=x('search','--sync','--onlyvisible','--name','^Summon Notice$').splitlines()[-1]
@@ -276,6 +392,10 @@ try:
         approve()
         assert not jobs() and exchange('counts')==[0,0,0]
         shot('01-low-weekly')
+        click(754,597)
+        blocked=read_text(359,253)
+        assert 'weekly quota below stop line' in blocked,blocked
+        key('Escape')
         weekly(40)
         print('PASS 9.9% weekly synthetic balance stopped previewed dispatch',flush=True)
     enter('@Lead 只核对下面这组离线样本 __reopen__')
@@ -308,6 +428,8 @@ try:
     approve()
     click(749,34)
     enter('@Lead 这条拒绝')
+    rejected=read_text(354,273)
+    assert '这条拒绝' in rejected and 'Orbit' in rejected,rejected
     click(739,659)
     assert len(jobs())==1 and exchange('counts')==[1,0,0]
     enter('@Lead 第二次核实')
