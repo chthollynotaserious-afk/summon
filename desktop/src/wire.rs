@@ -21,6 +21,9 @@ pub struct Item {
     pub enabled: bool,
     pub busy: bool,
     pub pending: bool,
+    pub quotable: bool,
+    pub mentionable: bool,
+    pub controlled: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -55,6 +58,8 @@ pub struct View {
     pub desk: bool,
     #[serde(default)]
     pub can_verify: bool,
+    #[serde(default)]
+    pub can_once: bool,
     #[serde(default)]
     pub access: String,
     pub cli_error: bool,

@@ -7,7 +7,9 @@ import { SessionPanel } from "sessions.slint";
 import { LibraryPanel } from "library.slint";
 import { Clients, ClientDraft } from "clients.slint";
 import { Meter, QuotaRow, FloorDialog } from "quota.slint";
-export { Row, Meter, ClientDraft }
+import { Fragment, MessageMenu } from "quote.slint";
+import { Composer, ComposeMode, Choice } from "composer.slint";
+export { Row, Meter, Fragment, ClientDraft, ComposeMode, Choice }
 
 component PermissionOption inherits Hit {
     in property <string> title;
@@ -41,17 +43,18 @@ export component App inherits Window {
     in property <bool> demo-lead;
     out property <string> example-text: "@Lead 请合计活动预算：800 + 350 + 120";
     private property <bool> can-try: root.demo && root.demo-lead && root.draft == "" && !root.interject &&
-        root.citation == "" && !root.paused && !root.halted;
+        !root.has-source && !root.paused && !root.halted;
     function guide-nav(step: int) {
         root.guide-step = step;
         if step == 0 { root.act("guide-finished",""); }
-        edit.focus();
+        root.focus-input();
     }
     in property <bool> paused;
     in property <bool> halted;
     in property <bool> demo;
     in property <bool> desk;
     in property <bool> can-verify;
+    in property <bool> can-once;
     in-out property <string> ticket-state;
     in property <string> access;
     in property <bool> cli-error;
@@ -104,6 +107,15 @@ export component App inherits Window {
     in property <string> file-body;
     in property <string> file-meta;
     in property <string> citation;
+    in-out property <Fragment> quote;
+    in-out property <Fragment> picked;
+    private property <Fragment> empty-quote;
+    private property <bool> has-source: root.citation != "" || root.quote.key != "";
+    private property <length> menu-x;
+    private property <length> menu-y;
+    changed modal => {
+        if root.modal != "message" { root.picked = root.empty-quote; }
+    }
     in-out property <ClientDraft> client-form;
     in-out property <string> client-stage;
     in-out property <string> client-info;
@@ -137,14 +149,33 @@ export component App inherits Window {
     in-out property <string> ticket;
     in-out property <bool> interject;
     private property <bool> free: modal == "";
+    out property <ComposeMode> mode: {
+        desk: root.desk, paused: root.paused, can-verify: root.can-verify, can-once: root.can-once,
+        restricted: root.library-only, single: root.has-source, interject: root.interject,
+    };
+    out property <bool> editing;
+    private property <int> focus-request;
+    private property <int> requested-caret: -1;
+    changed group => { root.editing = false; }
+    pure callback suggest(string, int, [Row], ComposeMode) -> [Choice];
+    pure callback can-address(Row, ComposeMode) -> bool;
+    callback insert(int, string);
+    public function place(value:string, offset:int) {
+        root.draft = value;
+        root.requested-caret = offset;
+        root.focus-request += 1;
+    }
     callback act(string,string);
     callback signal(string);
     changed dark => {
         Ink.dark = root.dark;
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
     }
-    init => { Palette.color-scheme = ColorScheme.light; edit.focus(); }
-    public function focus-input() { edit.focus(); }
+    init => { Palette.color-scheme = ColorScheme.light; }
+    public function focus-input() {
+        root.requested-caret = -1;
+        root.focus-request += 1;
+    }
     function send() {
         if root.draft != "" && root.free {
             root.act(root.interject ? "interject" : "compose", root.draft);
@@ -163,7 +194,7 @@ export component App inherits Window {
         if root.modal == "sessions" { root.act("sess-dismiss",""); }
         if root.modal == "library" { root.act("lib-dismiss", ""); }
         root.modal = "";
-        edit.focus();
+        root.focus-input();
     }
     function task-op(op: string) {
         root.modal = "";
@@ -220,7 +251,7 @@ export component App inherits Window {
                         for m in root.quick-seats: Action {
                             label: "@" + m.title;
                             line: true;
-                            active: root.free;
+                            active: root.free && (!m.enabled || root.can-address(m,root.mode));
                             clicked => { root.act(m.enabled ? "mention" : "member",m.key); }
                         }
                     }
@@ -234,7 +265,18 @@ export component App inherits Window {
                         padding: 16px;
                         spacing: 1px;
                         alignment: start;
-                        for msg in root.messages: Message { info: msg; active: root.free; clicked => { root.inspect(msg.key, msg.enabled, msg.tag); } }
+                        for msg in root.messages: Message {
+                            info: msg;
+                            active: root.free;
+                            clicked => { root.inspect(msg.key, msg.enabled, msg.tag); }
+                            selected(part,shown,mx,my) => {
+                                root.picked = { group: root.group, key: msg.key, part: part, shown: shown,
+                                    by: part == "origin" ? "我的提问" : msg.title + " 回复", quotable: msg.quotable };
+                                root.menu-x = mx;
+                                root.menu-y = my;
+                                root.modal = "message";
+                            }
+                        }
                     }
                 }
                 VerticalLayout {
@@ -245,12 +287,23 @@ export component App inherits Window {
                     HorizontalLayout {
                         height: 26px;
                         Small {
-                            text: root.notice != "" ? root.notice : (root.interject ?
+                            text: root.quote.key != "" ? (root.quote.quotable ?
+                                "仅引用上次选中的气泡。请点名一个岗位并写明任务。" : "引用已失效，请移除或从当前群重新选择。") :
+                                root.notice != "" ? root.notice : (root.interject ?
                                 "点名已绑定的运行中会话可同轮插话。其他岗位另开只读单。" :
                                 root.paused ? "已暂停新派发，恢复时不会重发原单。" : "拖入文件或目录可在本机预览，确认后才会引用。");
                             horizontal-stretch: 1;
                         }
-                        if root.notice != "": Action { label: "查看"; small: true; active: root.free; clicked => { root.modal = "detail"; } }
+                        if root.notice != "" && root.quote.key == "": Action { label: "查看"; small: true; active: root.free; clicked => { root.modal = "detail"; } }
+                    }
+                    if root.quote.key != "": HorizontalLayout {
+                        height: 30px;
+                        spacing: 10px;
+                        Badge { label: "引用  #" + root.quote.key; strong: true; }
+                        Label { text: root.quote.by; font-weight: 600; }
+                        Small { text: root.quote.shown; horizontal-stretch: 1; }
+                        Action { label: "移除"; small: true; line: true; active: root.free;
+                            clicked => { root.quote = root.empty-quote; root.focus-input(); } }
                     }
                     if root.citation != "": HorizontalLayout {
                         height: 30px;
@@ -260,34 +313,29 @@ export component App inherits Window {
                         Small { text: "请只点名一个岗位"; }
                         Action { label: "移除"; small: true; line: true; active: root.free; clicked => { root.act("clear",""); } }
                     }
-                    Rectangle {
+                    // Replace the editor on a room switch. Clearing the draft alone
+                    // can leave Ctrl+Z history behind when it was already empty.
+                    for room in [root.group]: Composer {
+                        focus-request: root.focus-request;
+                        requested-caret: root.requested-caret;
+                        editing(is-active) => { root.editing = is-active; }
                         height: root.height < 700px ? 72px : 96px;
-                        edit := TextEdit {
-                            width: 100%; height: 100%;
-                            font-size: 18px;
-                            placeholder-text: root.desk ? "和 Kimi 聊聊，或输入 @ 点名成员" : "点击「点名」选择成员，再输入你的问题";
-                            wrap: word-wrap;
-                            enabled: root.free;
-                            text <=> root.draft;
-                            key-pressed(e) => {
-                                if e.modifiers.control && e.text == Key.Return { root.send(); return accept; }
-                                return reject;
-                            }
-                        }
-                        if edit.has-focus: Rectangle {
-                            height: 2px;
-                            y: parent.height - 2px;
-                            width: parent.width - 6px;
-                            x: 3px;
-                            background: Ink.text;
-                        }
+                        compact: root.height < 610px;
+                        enabled: root.free;
+                        text <=> root.draft;
+                        mode: root.mode;
+                        members: root.members;
+                        placeholder: root.desk ? "和 Kimi 聊聊，输入 @ 点名或 / 查看命令" : "输入 @ 点名成员，或 / 查看命令";
+                        suggest(value,pos,items,mode) => { return root.suggest(value,pos,items,mode); }
+                        insert(index,token) => { root.insert(index,token); }
+                        send => { root.send(); }
                     }
                     HorizontalLayout {
                         spacing: 9px;
                         Action { label: "@  点名"; line: true; active: root.free; clicked => { root.modal = "mention"; } }
-                        Action { label: root.interject ? "取消插话" : "插话"; primary: root.interject; active: root.free && root.citation == "";
-                            clicked => { root.interject = !root.interject; root.notice = ""; edit.focus(); } }
-                        Action { label: "记忆"; active: root.free && root.citation == ""; clicked => { root.act("lib-open",""); } }
+                        Action { label: root.interject ? "取消插话" : "插话"; primary: root.interject; active: root.free && !root.has-source;
+                            clicked => { root.interject = !root.interject; root.notice = ""; root.focus-input(); } }
+                        Action { label: "记忆"; active: root.free && !root.has-source; clicked => { root.act("lib-open",""); } }
                         if !root.demo && !root.library-only: Hit {
                             active: root.free; hint: "发送权限"; width: 142px; height: 35px;
                             background: self.hover ? Ink.dim : transparent;
@@ -298,7 +346,7 @@ export component App inherits Window {
                         Rectangle { horizontal-stretch: 1; }
 
                         if root.width > 950px: Small { text: "Ctrl + Enter"; }
-                        Action { label: root.interject ? "确认插话" : root.citation != "" ? "确认引用" : "发送"; primary: true; active: root.free && root.draft != ""; width: 93px;
+                        Action { label: root.interject ? "确认插话" : root.has-source ? "确认引用" : "发送"; primary: true; active: root.free && root.draft != ""; width: 93px;
                             clicked => { root.send(); } }
                     }
                 }
@@ -320,7 +368,7 @@ export component App inherits Window {
                             padding-bottom: 4px;
                             padding-left: 8px;
                             Label { text: "成员"; font-size: 16px; font-weight: 670; horizontal-stretch: 1; }
-                            Action { label: "会话"; small: true; active: root.free;
+                            Action { label: "会话"; small: true; active: root.free && !root.has-source;
                                 clicked => { root.act("sess-open",""); } }
                             Action { label: "管理 CLI"; small: true; active: root.free;
                                 clicked => { root.act("cli-open",""); } }
@@ -367,13 +415,13 @@ export component App inherits Window {
             }
         }
     }
-    if root.free && (root.guide-step == 2 || root.guide-step == 4): Rectangle {
+    if root.free && !root.editing && (root.guide-step == 2 || root.guide-step == 4): Rectangle {
         width: 3px; border-radius: 2px; background: Ink.text;
         x: root.width - sidebar.width + 8px;
         y: root.guide-step == 2 ? 90px : min(root.height - 74px, 365px);
         height: root.guide-step == 2 ? 167px : 63px;
     }
-    if root.guide-step > 0 && root.free: Guide {
+    if root.guide-step > 0 && root.free && !root.editing: Guide {
         width: min(484px, root.width - sidebar.width - 44px);
         x: (self.step == 1 || self.step == 5) ? 24px : root.width - sidebar.width - self.width - 18px;
         y: min(root.height - self.height - (root.height < 700px ? 165px : 199px),
@@ -398,7 +446,20 @@ export component App inherits Window {
             show(action) => { root.top(action); }
         }
     }
-    if !root.free && root.modal != "more": Rectangle {
+    if root.modal == "message": Rectangle {
+        TouchArea { clicked => { root.leave(); } }
+        MessageMenu {
+            item: root.picked;
+            x: clamp(root.menu-x + 4px, 8px, root.width - self.width - 8px);
+            y: clamp(root.menu-y + 4px, 69px, root.height - self.height - 8px);
+            allow-quote: root.picked.quotable && !root.library-only && !root.interject && root.citation == "";
+            done(use) => {
+                if use { root.quote = root.picked; }
+                root.leave();
+            }
+        }
+    }
+    if !root.free && root.modal != "more" && root.modal != "message": Rectangle {
         x: 0px; y: 0px; width: 100%; height: 100%;
         background: #00000055;
         TouchArea {}
@@ -730,7 +791,7 @@ export component App inherits Window {
                         width: mentions.visible-width;
                         alignment: start;
                         spacing: 6px;
-                        for m in root.members: Member { info: m; active: m.enabled && m.tag != "额度停派";
+                        for m in root.members: Member { info: m; active: root.can-address(m,root.mode);
                             clicked => { root.modal = ""; root.act("mention",m.key); } }
                     }
                 }
@@ -766,7 +827,7 @@ export component App inherits Window {
             }
         }
     }
-    if !root.free && (root.top-stop || root.modal == "more"): Action {
+    if !root.free && (root.top-stop || root.modal == "more" || root.modal == "message"): Action {
         x: parent.width - 100px; y: 16px; width: 80px;
         label: "■   急停"; danger: true; clicked => { root.top("stop"); }
     }
