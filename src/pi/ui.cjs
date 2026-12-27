@@ -94,7 +94,7 @@ async function execute(runtime,group,line,question,live,options={}){
   }
   const mode=/^\/(chat|work|mixed)\s+([\s\S]+)$/.exec(input);
   if(mode){
-    const pins=c.positions(),names=mentions(mode[2],pins,true);
+    const pins=c.positions(),names=mentions(mode[2],pins,true,mode[1]==='mixed');
     const position=mode[1]==='work'?'work':'lead';
     if(names.length||pins.some(p=>p.name===position)){
       check(!names.length||names.length===1&&names[0]===position,clarify);

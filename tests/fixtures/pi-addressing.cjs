@@ -451,6 +451,12 @@ for(const [line,expected] of [
     ['@Claude Check Codex log entries without modifying files.','B'],
     ['@Codex Review the report.','A'],
     ['@Codex 检查这段“只给 Claude 发”的提示','A'],
+    ['@Codex 解释文件名，不要换平台方法，也不要找人。','A'],
+    ['先不要找人',''],
+    ['/mixed @Codex 如果验证成立就交付配置','A'],
+    ['/mixed @Codex 如果测试通过就给出报告。','A'],
+    ['/mixed 如果我同意就交付配置',''],
+    ['/mixed @Codex 如果审批通过就交付配置，否则报告进度。',''],
 ])for(const channel of ['ui','terminal'])add(channel,line,expected);
 for(const line of ['@Lead 和 Claude 各自检查','@Lead 或 Claude 先检查','@A 以及 Claude 各自检查'])add('ui',line);
 for(const line of ['比对 Codex 和 Claude 的额度口径','请检查 Claude 的报错日志','核对新格式，不要修改文件']){

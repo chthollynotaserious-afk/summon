@@ -80,9 +80,13 @@ function independent({text,refs,prefix,task}){
 // restrictions ("不要改文件", "don't deploy") remain part of the prompt.
 const negative=/(?:不(?:要|能|用|必|得|许|该|可|需(?:要)?)?|(?:无|毋)[需须]|(?<!分)别|甭|勿|禁止|拒绝|取消|撤销|暂停|停止)(?:再|先|立即|直接|同时|现在|这次|真的|急着|把任务)?/g;
 const negativeEn=/\b(?:not|never|no(?: need to)?|cannot|\w+n't|cancel|stop) (?:(?:ever|yet|actually|immediately) )?/gi;
-function withheld(zh,en){
+function withheld(zh,en,single){
   for(const m of zh.matchAll(negative)){
     const object=zh.slice(m.index+m[0].length);
+    // A named recipient can be told to complete the job without help.
+    // With no addressee this also withholds permission to consult Desk.
+    if(!single&&/^找人/.test(object))return true;
+    if(/^(?:问诊|通知|打扰|转派|调用(?:任何|真实|外部)?(?:大?模型|AI|CLI))/i.test(object))return true;
     if(/^(?:派|发(?:给|送(?!邮件)|出|[，。！；]|$)|转交|分派|下发|交给|给|让|安排|启动|开始|开工|参与|参加|接收|接单)/.test(object))return true;
     // A negated action without an object withholds the assignment. With
     // a concrete object it may narrow the task ("不必看附录", "不要查密码").
@@ -92,6 +96,7 @@ function withheld(zh,en){
   }
   for(const m of en.matchAll(negativeEn)){
     const object=en.slice(m.index+m[0].length);
+    if(/^(?:triage|(?:ask|call|use|consult) (?:(?:the|any|a|another) )?(?:desk|model|llm)|(?:model|llm) calls?)\b/i.test(object))return true;
     if(/^(?:send|dispatch|assign|forward|notify|involve|start|proceed|go ahead|participate|messages? to|do this|approved?|now|both|in parallel|parallel|independently|separately|together|simultaneously|at once)\b/i.test(object))return true;
     if(/^work\b/i.test(object)&&/\bdoes $/i.test(en.slice(0,m.index)))continue;
     if(/^(?:run|work|execute|review|check|inspect|audit|verify)(?:[.,;!]|$| (?:this|it|in parallel|independently|separately|yet|together)\b)/i.test(object))return true;
@@ -102,15 +107,28 @@ function withheld(zh,en){
 // A valid initial imperative does not authorize a later exception, waiting
 // condition or withdrawal. Resolve bare names in later clauses for vetoes
 // only. They can never add a recipient (including through Desk).
-function qualified({refs,task},pins){
+function qualified({refs,task,prefix,text},pins){
   const names=new Set([...builtins,'lead','review','work',...refs.map(r=>r.name),
     ...pins.flatMap(p=>[p.name,p.target,p.route?.toLowerCase()])]);
   // Arbitrary profile and route aliases can be ordinary words (e.g. A,
   // work, review). Only use the marked copy for recipient-specific tests.
   const en=task.replace(/’/g,"'").replace(/\s+/g,' ');
   const zh=task.replace(/\s+/g,'');
-  const marked=en.replace(/\b[\w-]+(?:\.[\w-]+)*\b/g,word=>names.has(word.toLowerCase())?'@':word);
+  const mark=s=>s.replace(/\b[\w-]+(?:\.[\w-]+)*\b/g,word=>names.has(word.toLowerCase())?'@':word);
+  const marked=mark(en);
   const compact=marked.replace(/\s+/g,'');
+  // A partial list is not a single-target request. Preserve ordinary
+  // references in the object of a task ("检查 Claude 的错误日志").
+  if(/(?:只|仅)?(?:让|交给|发给|委托|派给|指派|交由|通知|安排|联系|转给)@|(?:只|仅|请)给@/.test(compact))return true;
+  if(/\b(?:let|ask|involve|notify) @|\b(?:assign|send|dispatch|forward) (?:this |it |that )?to @/i.test(marked))return true;
+  if(!refs.length&&/^(?:请|麻烦|让|please)?@(?:和|与|及|以及|或|and|or|[、,，&＆+＋])@/i.test(compact))return true;
+  if(!refs.length&&/^(?:请|麻烦|让|please)?@(?:请|先|现在)?(?:查看|检查|复核|处理|核对|执行|审阅|评审|看看|review|check|inspect|verify)/i.test(compact))return true;
+  if(refs.length){
+    const lead=mark(prefix).replace(/\s+/g,'');
+    const rest=mark(text.slice(refs.at(-1).end)).replace(/\s+/g,'');
+    if(/@(?:和|与|跟|及|以及|或|and|or|[、,，&＆+＋])$/i.test(lead)||
+       /^(?:和|与|跟|及|以及|或|and|or|[、,，&＆+＋])@/i.test(rest))return true;
+  }
   if(/(?:待|须|需先|取决于|经|获得)(?:[^，。；,.;!！]{0,30})(?:批准|授权|同意|许可|点头|确认|通知|签字|放行)|方可(?:执行|开始|开工|处理|检查|派发)/.test(zh))return true;
   if(/(?:收回|撤回|作废)(?:这|上|本|刚|请求|指令|命令|派单)|(?:只是|仅为|仅作|纯属|仅供)(?:个|一个)?(?:引用|演示|示范|标题|转述|举例|说明用)|的意思是(?:什么|啥)/.test(zh))return true;
   if(/(?:忽略|跳过|去掉|略过|无需通知|不通知|别通知|排除|不含)@|(?:只|仅)(?:通知|安排|联系|邀请|抄送)|@(?:这次|本次|先|暂时)?(?:除外|不在|例外|跳过|不参加|不算|免了|除名|待命|仅作备选|只是备选)/.test(compact))return true;
@@ -120,16 +138,30 @@ function qualified({refs,task},pins){
   return false;
 }
 
-function conflict(input,group,pins=[]){
+// An explicit single addressee may be asked to evaluate a condition and
+// supply a result in either case. This exception can never grant fan-out,
+// pending consent, or a hand-off. A bare conditional remains ambiguous.
+function taskBranches(task,mixed){
+  if(/授权|批准|审批|许可|获准|签字|同意|通知|发给|交给|委托|转交|派发|派单|待命|开始|开工|动手|等我|我(?:说|确认)|\b(?:i|we|approve\w*|approval|authori[sz]\w*|permission|dispatch|assign|send|wait|consent|start|proceed)\b/i.test(task))return false;
+  // /mixed explicitly assigns verification of the premise to the Lead.
+  // A negative finding is already a defined outcome of that protocol.
+  if(mixed&&/^(?:请)?(?:若|如果)(?:前提|验证|假设|测试|核验|检查)(?:成立|为真|通过|成功)[，,]?(?:就|则)?(?:交付|输出|报告|给出|说明)/.test(task.replace(/\s+/g,'')))return true;
+  const branches=task.split(/否则|\b(?:otherwise|else)\b/i);
+  if(branches.length!==2||branches.some(s=>!s.trim()))return false;
+  return branches.every(s=>/交付|输出|保留|说明|报告|列出|给出|回答|返回|解释|总结|\b(?:deliver|output|explain|report|summari[sz]e|list|show|return|describe)\b/i.test(s));
+}
+
+function conflict(input,group,pins=[],mixed=false){
   const {text,prefix,refs,task}=input;
   const zh=text.replace(/\s+/g,'');
   const en=text.replace(/’/g,"'").replace(/\s+/g,' ');
-  if(withheld(zh,en)||qualified(input,pins))return true;
+  if(withheld(zh,en,!group&&refs.length===1)||qualified(input,pins))return true;
+  if(/^(?:(?:请|先|暂时)?(?:等我|等确认|等批准|除非|仅在|只有当)|(?:until|wait for|only after|unless|provided that)\b)/i.test(task))return true;
+  if(/^(?:请|先|暂时)?(?:若|如果|if\b)/i.test(task)&&
+     (group||refs.length>1||(!mixed&&!refs.length)||!taskBranches(task,mixed)))return true;
   // Qualifiers on the addressee apply even if aliases collapse to one pin.
   if(refs.length){
     if(/不|别|勿|禁止|除外|排除|若|如果|除非|才|再给|等到|请问|\b(?:not|never|unless|if|except|exclude|after|before)\b|n['’]t\b/i.test(prefix))return true;
-    if(/^(?:请|先|暂时)?(?:等我|等确认|等批准|若|如果|除非|仅在|只有当)/.test(task))return true;
-    if(/^(?:until|wait for|only after|if|unless|provided that)\b/i.test(task))return true;
     if(!task&&!text.slice(refs[0].end,refs.at(-1).start).replace(/[@＠][\w.-]+|和|与|[\s、,，]/g,''))return true;
   }
   // A bare name in a dependent hand-off must not turn into a simple
@@ -147,21 +179,21 @@ function conflict(input,group,pins=[]){
   return /\b(?:except|exclude|(?<!read[ -])only|instead|but not|cancel|example|hypothetical|ignore that)\b/i.test(en);
 }
 
-function mentions(line,pins,dispatch=false){
+function mentions(line,pins,dispatch=false,mixed=false){
   const input=scan(line);
   if(input.indirect){check(!dispatch,clarify);return []}
   const names=new Set(input.refs.map(ref=>resolve(ref,pins)));
   check(!names.has(undefined)&&names.size<=2,clarify);
-  check(!conflict(input,names.size>1,pins),clarify);
+  check(!conflict(input,names.size>1,pins,mixed),clarify);
   if(names.size>1)check(independent(input),clarify);
   return [...names];
 }
 
 // Commands have a destination of their own. Never silently discard an
 // incompatible mention, send just the first one, or fall back to the focus.
-function compatible(line,{target,position,pins,group=false}={}){
+function compatible(line,{target,position,pins,group=false,mixed=false}={}){
   const input=scan(line);
-  if(input.indirect||conflict(input,group,pins))return false;
+  if(input.indirect||conflict(input,group,pins,mixed))return false;
   if(!input.refs.length)return true;
   if(group)return false;
   if(position)return input.refs.every(ref=>resolve(ref,pins)===position);

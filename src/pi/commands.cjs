@@ -345,7 +345,7 @@ function clientAddress(r,line,mode){
     (first?[p.target,p.name,p.route].includes(first):p.name===role));
   if(!found.length&&!routes.some(x=>first===x.id||first===x.target))return;
   const pin=found[0];
-  if(found.length!==1||role&&pin.name!==role||!compatible(line,{position:pin.name,pins}))return false;
+  if(found.length!==1||role&&pin.name!==role||!compatible(line,{position:pin.name,pins,mixed:mode==='mixed'}))return false;
   return {position:pin.name,expectRoute:pin.route,prompt:checkedPrompt(line),
     phase:mode==='chat'?'discuss':pin.name.startsWith('review')?'review':'execute',
     ...(mode==='mixed'?{limits:{mixed:true}}:{})};
@@ -381,11 +381,11 @@ async function ask(r,line,confirm,mode,localCommand=false){
   }
   const addressed=/^[@＠](codex|claude|agy|ds)(?:[ \t]+|[:：][ \t]?)([\s\S]+)$/i.exec(line.trimStart());
   const target=addressed?.[1].toLowerCase();
-  if(!target&&/^[@＠][^@＠]*[@＠]/.test(s))return clarify;
+  if(!target&&/^[@＠](?:[^@＠]*[@＠]|[\w.-]+(?:和|与|跟|及|以及|或|[、,，&＆+＋]))/.test(s))return clarify;
   check(target||!/^[@＠/!]/.test(s),'unknown target or command');
   if(!target&&!mode&&!localCommand&&!r.config?.triage&&!/[@＠]/.test(s))
     return '未开启 Kimi 问诊 · 未派发。请用 @目标 原话、/chat、/work、/mixed 或 /summon ask 原话';
-  if(!compatible(s,{target}))return clarify;
+  if(!compatible(s,{target,pins:r.c?.positions?.(),mixed:mode==='mixed'}))return clarify;
   if(!target&&!mode&&!localCommand)return r.config?.triage?intake(r,line,confirm):clarify;
   const prompt=checkedPrompt(addressed?addressed[2]:line);
   if(mode==='work'&&r.config?.levels){
@@ -521,7 +521,7 @@ async function command(r,args,confirm){
       const manualRetry=q.handoff===true&&q.target==='agy'&&q.retry===true&&q.phase==='handoff'&&valid(q.task);
       check(q.uiApproval===undefined&&q.position===undefined&&!q.acceptance&&q.target!=='kimi'&&(!q.handoff||manualRetry),'use final or handoff');
       checkedPrompt(q.prompt);
-      if(!compatible(q.prompt,{target:q.target}))return clarify;
+      if(!compatible(q.prompt,{target:q.target,mixed:q.lead==='mixed'}))return clarify;
       if(q.evidence!==undefined)checkedPrompt(q.evidence);
       if(q.includeMemory===true)await human('确认将该项目中对目标可见的已核记忆附在本次请求中\n'+rest);
       if(q.retry)await human('核实原单未投递后重试 '+q.task+' / '+(q.step??'main')+

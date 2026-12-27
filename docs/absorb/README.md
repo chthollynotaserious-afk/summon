@@ -2,7 +2,7 @@
 
 基线为 claude/summon-ui 的 `30798f90e95e327e0ffca5029d982bbb393fe693`。远端 codex/lean-wish 在 `d0780642`，已包含，双方独有提交数为 1 和 0。初始工作区干净。实现和自动化版本为 `496cececd87302db5a5ed08180dee33b24268e69`，分支 `codex/summon-absorb-02`。未合并 main、部署或外发模型请求。
 
-[运行中接入、换绑和移除本地 CLI](cli-hotplug.md) · [点名派发回归](dispatch-comparison.md)
+[运行中接入、换绑和移除本地 CLI](cli-hotplug.md) · [点名派发回归](dispatch-comparison.md) · [后置限制与撤回](dispatch-follow-up.md) · [缺失点名与条件任务](dispatch-conditions.md)
 
 ## 启动
 
