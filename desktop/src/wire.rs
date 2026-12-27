@@ -63,6 +63,16 @@ pub enum Frame {
         body: String,
         items: Vec<Item>,
     },
+    Update {
+        enabled: bool,
+        available: bool,
+        label: String,
+        next: String,
+        notes: String,
+        token: String,
+        stage: String,
+        progress: i32,
+    },
     Notify {
         event: String,
     },

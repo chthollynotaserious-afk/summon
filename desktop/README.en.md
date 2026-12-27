@@ -1,10 +1,12 @@
-# Summon Desktop v1.1.0-rc.1
+# Summon Desktop v1.1.0-rc.2
 
 [简体中文](README.md) · Pre-release with a Chinese interface. The Windows executables were tested in Wine. Native Windows validation is pending.
 
 Extract the entire ZIP to a trusted folder. Keep the directory layout intact. Windows portable includes Node.js 24.22.3. Windows lite and Linux use Node.js 24 on your PATH. Use x64 and install a Chinese font. Linux needs an X11 or XWayland session, Fontconfig and FreeType. No service or system-wide login is installed.
 
 ## Try the two-ticket exercise
+
+On first launch choose **填入离线示例** to fill in a sample draft. Send and approve it yourself. **跳过** skips the guide. Reopen it with **关于 → 新手引导**, or choose **接入设置** to see CLI setup.
 
 1. Double-click `Summon.exe` or run `./Summon` on Linux. The default offline demo uses a separate ledger in `~/.summon/desktop-demo`. No account, model or network is needed.
 2. Enter `@Lead Total the event budget: 800 + 350 + 120` and press **Ctrl + Enter**. Check the recipient, scope and full text. You can press Esc to reject, then try again and click **同意本次** to approve once.
@@ -22,8 +24,12 @@ The **窗口** menu offers hide, mini window (**Ctrl + M**), quit GUI (**Ctrl + 
 
 Only use `.\Summon.exe --live` or `./Summon --live` when you have reviewed your project configuration and CLI permissions. Set `SUMMON_PI_CONFIG` to the absolute project configuration path in that shell. Use `SUMMON_PI_CLIENTS` for a private, user-approved catalog outside the project. Check the executable, fixed arguments, optional script, per-profile home, scope and cost. The examples in `config/pi.clients.example.json` are disabled. Keep credentials out of these files and use the CLI's own login. Your read-only and billing declarations cannot verify the account.
 
-Run `node scripts/pi-clients.cjs review <catalog>`, then `node scripts/pi-clients.cjs trust <catalog> <reviewed SHA256>` only after inspecting that exact configuration. Portable users can run `.\runtime\node.exe` in place of `node`. Click **刷新** beside **成员** to refresh. Click an idle role to change the tool. Changes to the catalog require review and trust again. Stop the old core before changing startup settings. See the [versioned guide](https://github.com/chthollynotaserious-afk/summon/blob/v1.1.0-rc.1/README.md) for the full steps and cost controls.
+Run `node scripts/pi-clients.cjs review <catalog>`, then `node scripts/pi-clients.cjs trust <catalog> <reviewed SHA256>` only after inspecting that exact configuration. Portable users can run `.\runtime\node.exe` in place of `node`. Click **刷新** beside **成员** to refresh. Click an idle role to change the tool. Changes to the catalog require review and trust again. Stop the old core before changing startup settings. See the [versioned guide](https://github.com/chthollynotaserious-afk/summon/blob/v1.1.0-rc.2/README.md) for the full steps and cost controls.
 
 ## Verify or remove
 
 This unsigned trial includes `MANIFEST.sha256`, `LICENSE` and `licenses/`. Portable also includes `runtime/LICENSE.txt`. Check the archive against the release's SHA256SUMS before running it. To remove it, stop the core and remove the extracted folder. Your ledger and private configuration remain outside the app directory.
+
+## Desktop updates
+
+**更新** checks this repository's Releases at startup and every 12 hours, and stages verified same-package minor releases. Disable it or check manually there. Set SUMMON_DESKTOP_OFFLINE=1 to launch without update traffic. Finish work, close other project cores and save drafts before confirming a restart. Keep all user files outside the application folder. See [updates and recovery](https://github.com/chthollynotaserious-afk/summon/blob/v1.1.0-rc.2/docs/desktop/updates.md).

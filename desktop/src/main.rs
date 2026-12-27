@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod guide;
 mod launcher;
 mod shell;
 #[cfg(windows)]
@@ -94,6 +95,12 @@ fn present(app: &App, s: &View) {
     app.set_paused(s.paused);
     app.set_halted(s.halted);
     app.set_demo(s.demo);
+    app.set_demo_lead(
+        s.demo
+            && s.members
+                .iter()
+                .any(|m| m.key == "lead" && m.route == "demo-codex" && m.enabled && !m.busy),
+    );
     app.set_dark(s.dark);
     app.set_desk(s.desk);
     app.set_cli_error(s.cli_error);
@@ -132,6 +139,23 @@ impl Display {
     fn receive(&mut self, app: &App, frame: Frame) {
         match frame {
             Frame::State(s) => {
+                if s.demo
+                    && matches!(app.get_guide_step(), 1..=3)
+                    && self
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| v.group == s.group && s.jobs.len() > v.jobs.len())
+                    && s.jobs
+                        .first()
+                        .is_some_and(|j| j.origin == app.get_example_text().as_str())
+                {
+                    app.set_guide_step(4);
+                }
+                if self.view.as_ref().is_some_and(|v| v.group != s.group)
+                    && app.get_draft() == app.get_example_text()
+                {
+                    app.set_draft("".into());
+                }
                 present(app, &s);
                 self.view = Some(s)
             }
@@ -200,6 +224,30 @@ impl Display {
                     app.set_modal("detail".into());
                 }
             }
+            Frame::Update {
+                enabled,
+                available,
+                label,
+                next,
+                notes,
+                token,
+                stage,
+                progress,
+            } => {
+                app.set_up_auto(enabled);
+                app.set_up_supported(available);
+                app.set_up_caption(label.into());
+                app.set_up_version(next.into());
+                app.set_up_notes(notes.into());
+                app.set_up_stage(stage.into());
+                app.set_up_progress(progress);
+                if !token.is_empty() && app.get_modal() == "update" {
+                    app.set_modal("upgrade".into());
+                } else if token.is_empty() && app.get_modal() == "upgrade" {
+                    app.set_modal("update".into());
+                }
+                app.set_up_token(token.into());
+            }
             Frame::Show => app.invoke_signal("show".into()),
             Frame::Notify { event } => app.invoke_signal(event.into()),
             Frame::Quit => quit(),
@@ -209,11 +257,18 @@ impl Display {
     fn action(&mut self, app: &App, pipe: &Pipe, action: &str, arg: &str) {
         let group = app.get_group().to_string();
         match action {
+            "guide-finished" => {
+                if guide::remember().is_err() {
+                    app.set_notice("无法保存引导偏好，下次可再跳过。".into());
+                }
+            }
             "exit" => quit(),
             "mini" => app.invoke_signal("mini".into()),
             "hide" => {
                 let _ = app.hide();
             }
+            "update" => pipe.send(json!({"action":"update","op":arg,"group":group,
+                "token":app.get_up_token().as_str()})),
             "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
             "approve" | "reject" => {
                 if let Some(id) = self.confirmation.take() {
@@ -330,10 +385,19 @@ fn shortcuts(app: &App) {
                     && e.physical_key == PhysicalKey::Code(KeyCode::KeyS)
                 {
                     a.invoke_act("send".into(), "STOP".into());
+                } else if e.logical_key == Key::Named(NamedKey::Escape)
+                    && a.get_modal().is_empty()
+                    && a.get_guide_step() > 0
+                {
+                    a.set_guide_step(0);
+                    a.invoke_act("guide-finished".into(), "".into());
                 } else if e.logical_key == Key::Named(NamedKey::Escape) && !a.get_modal().is_empty()
                 {
                     if matches!(a.get_modal().as_str(), "reading" | "file" | "browse") {
                         a.invoke_act("clear".into(), "".into());
+                    }
+                    if a.get_modal() == "upgrade" {
+                        a.invoke_act("update".into(), "cancel".into());
                     }
                     if a.get_modal() == "confirm" {
                         a.invoke_act("reject".into(), "".into());
@@ -351,9 +415,11 @@ fn shortcuts(app: &App) {
     });
 }
 fn main() -> Result<(), slint::PlatformError> {
-    if !std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--attached")
+    let health = std::env::args_os().nth(1).is_some_and(|v| v == "--health");
+    if !health
+        && !std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--attached")
     {
         return launcher::run();
     }
@@ -373,7 +439,16 @@ fn main() -> Result<(), slint::PlatformError> {
         })
         .select()?;
     let app = App::new()?;
+    if health {
+        if std::env::args().nth(2).as_deref() != Some(env!("CARGO_PKG_VERSION")) {
+            std::process::exit(2);
+        }
+        return Ok(());
+    }
     app.set_version(env!("CARGO_PKG_VERSION").into());
+    if guide::first() {
+        app.set_guide_step(1);
+    }
     let shell = shell::Shell::new(&app)?;
     let owner = app.as_weak();
     app.on_signal(move |event| {

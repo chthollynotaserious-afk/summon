@@ -34,10 +34,10 @@ function setup(t){
   Object.assign(process.env,f.env,{SUMMON_ROOM_HOME:home});
   f.approve([f.a,f.b,f.other]);
   const r=runtime(readConfig()),{c}=r;
-  function connect(host=r){
+  function connect(host=r,updates){
     const log=[];
     let stopped=0,seq=0,group;
-    const win=attach(host,evt=>{log.push(evt);if(evt.kind==='state')group=evt.group},()=>{stopped++});
+    const win=attach(host,evt=>{log.push(evt);if(evt.kind==='state')group=evt.group},()=>{stopped++},updates);
     t.after(win.close);
     win.refresh(true);
     const last=kind=>log.findLast(x=>x.kind===kind);
@@ -293,4 +293,25 @@ test('file changes, untrusted paths, rejection, removal and group changes cannot
   assert.equal(w.questions(),count+2);
   assert.equal(f.c.board().jobs.length,0);
   assert.deepEqual([f.a,f.b].map(x=>f.calls(x).length),[0,0]);
+});
+
+test('an installation cannot displace an approval, live process or open receipt',async t=>{
+  const f=setup(t);
+  let idle;
+  const w=f.connect(f.r,{attach(_emit,canInstall){
+    idle=canInstall;return {close(){},invalidate(){}};
+  }});
+  await w.bind('lead',f.a);
+  assert(idle());
+  const q=await w.preview('@Lead 核查 __hold__');
+  assert(!idle());
+  await w.answer(q);
+  await until(()=>f.calls(f.a).length===1);
+  assert(!idle());
+  assert.equal((await settle(f.c,1)).state,'returned');
+  assert(!idle());
+  await w.agree('/summon close 1');
+  assert(idle());
+  w.close();assert(!idle());
+  assert.equal(f.calls(f.a).length,1);
 });

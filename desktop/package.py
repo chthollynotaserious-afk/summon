@@ -29,7 +29,7 @@ CORE = (
 ).split()
 PI = (
     'approval artifact cli cli-adapter client clients cloud commands config control '
-    'demo desktop-drop desktop go local-context memory mentions quota read-text routing '
+    'demo desktop-drop desktop desktop-update update-archive update-install go local-context memory mentions quota read-text routing '
     'runtime ui usage'
 ).split()
 FILES = ['LICENSE', 'plugins/summon/skills/delegate/SKILL.md',
@@ -115,7 +115,38 @@ def portable_node(archive):
                 'runtime/LICENSE.txt':z.read(NODE+'/LICENSE')}
 
 
+VERSION = re.search(r'^version = "([^"]+)"', (DESKTOP/'Cargo.toml').read_text(), re.M)[1]
+PACKAGES = ('Summon-windows-x64-portable.zip','Summon-windows-x64.zip','Summon-linux-x64.zip')
+
+
+def identity(name):
+    return dict(version=VERSION, package=name, schema=1)
+
+
+def release_index(output):
+    # Releases are assembled from the same three deterministic archives.
+    # No signing secret, CI credential or generated index enters the ZIP.
+    files=[]
+    for name in PACKAGES:
+        file=output/name
+        if not file.is_file():
+            return
+        with zipfile.ZipFile(file) as z:
+            if json.loads(z.read('Summon/UPDATE.json'))!=identity(name):
+                raise ValueError('mix of different versions or package types')
+        files.append(dict(name=name,size=file.stat().st_size,sha256=digest(file.read_bytes())))
+    notes=(DESKTOP/'changes.txt').read_text(encoding='utf-8').strip()
+    if not 1<=len(notes)<=2000:
+        raise ValueError('expected concise release notes')
+    data=dict(schema=1,version=VERSION,files=files,notes=notes)
+    body=(json.dumps(data,separators=(',',':'),ensure_ascii=False)+'\n').encode('utf-8')
+    (output/'desktop-update.json').write_bytes(body)
+    print('Summon-Desktop-Tag: v'+VERSION,flush=True)
+    print('Summon-Desktop-SHA256: '+digest(body),flush=True)
+
+
 def write_zip(out,entries):
+    entries['UPDATE.json']=(json.dumps(identity(out.name),separators=(',',':'))+'\n').encode('ascii')
     manifest=''.join(f'{digest(data)}  {name}\n' for name,data in sorted(entries.items()))
     entries['MANIFEST.sha256']=manifest.encode()
     out.parent.mkdir(exist_ok=True,parents=True)
@@ -161,6 +192,8 @@ def main():
     write_zip(output,dict(entries))
     if args.node_zip:
         write_zip(args.output/'Summon-windows-x64-portable.zip',{**entries,**portable_node(args.node_zip)})
+
+    release_index(args.output)
 
 
 if __name__=='__main__':

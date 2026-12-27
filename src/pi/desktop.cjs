@@ -98,7 +98,7 @@ function projection(r,s,group,dark,inputs=new Map()){
     nextDeadline:Math.min(...deadlines.filter(t=>t>Date.now()))};
 }
 
-function attach(runtime,write,shutdown){
+function attach(runtime,write,shutdown,updates){
   const {c,config}=runtime,inputs=new Map();
   const chat=conversations({...runtime,async submit(...args){
     const turn=operation;
@@ -126,6 +126,9 @@ function attach(runtime,write,shutdown){
   let closed=false,last,operation,generation,change,deadline,seen=0,observed,limits;
   const emit=e=>{if(!closed)write(e)};
   const files=require('./desktop-drop.cjs').shelf(emit);
+  const idle=()=>!closed&&!operation&&!s.pending&&!c.board().jobs.some(j=>active(j)||
+    j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted);
+  const channel=updates?.attach(emit,idle,shutdown);
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
   function cancel(){
     chat.cancel(s);
@@ -177,6 +180,11 @@ function attach(runtime,write,shutdown){
     try{
       check(!closed&&Number.isSafeInteger(data.seq)&&data.seq>seen,'忽略重复请求');
       seen=data.seq;
+      if(data.action==='update'){
+        check(channel&&data.group===s.group,'更新不可用');
+        return await channel.request(data.op,data.token);
+      }
+      if(data.action!=='refresh')channel?.invalidate();
       const {action,group,line}=data;
       const stop=action==='send'&&/^(STOP|急停|\/summon\s+stop)$/i.test(String(line).trim());
       if(action==='refresh')return refresh(true);
@@ -234,7 +242,7 @@ function attach(runtime,write,shutdown){
     }
   }
   return {receive,refresh,close(){
-    closed=true;chat.close();files.clear();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;channel?.close();chat.close();files.clear();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance};
