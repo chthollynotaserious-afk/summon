@@ -380,7 +380,7 @@ mod tests {
         );
         assert!(!unknown.known);
         assert_eq!(unknown.title, "My CLI / 默认");
-        assert_eq!(unknown.detail, "Unverified · Reset unknown");
+        assert_eq!(unknown.detail, "Quota and reset time unknown");
     }
 
     #[test]
