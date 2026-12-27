@@ -101,6 +101,25 @@ test('weekly remaining boundary across preview, claim, final permit and fresh re
   assert.ok(c.preview({target:'auto',prompt:'x'}));
   await read(98);assert.ok(c.preview({position:'lead',prompt:'x'}));
 });
+test('a custom weekly floor blocks only below the line in the controller, report and desktop',async t=>{
+  const r=setup('weekly-precision'),{c}=r;
+  const {state}=require('../src/pi/ui.cjs'),{projection}=require('../src/pi/desktop.cjs');
+  t.mock.method(require('../src/pi/autofresh.cjs'),'refresh',async()=>[]);
+  await command(r,'floor 29',yes);
+  const now=Date.now()-100,resetAt=now+3600000;
+  for(const [i,remaining] of [.29,.28999,.29001].entries()){
+    require('../src/pi/quota.cjs').save('codex',r.config.project,'sample',[{id:'weekly',remaining,resetAt}],now+i);
+    const s=state(r),row=projection(r,s,'default',false).quotas.find(q=>q.title==='Codex · 周余量');
+    const report=await command({...r,ui:true},'quota',yes);
+    assert.match(report,/Codex/);
+    const held=i===1;
+    assert.deepEqual({core:s.blockedTargets.includes('codex'),report:report.includes('Codex · 停派'),desktop:row.held},
+      {core:held,report:held,desktop:held});
+    if(held)assert.throws(()=>c.preview({position:'lead',prompt:'x'}),/weekly/);
+    else assert.ok(c.preview({position:'lead',prompt:'x'}));
+  }
+  assert.deepEqual(r.sent,[]);
+});
 test('session exchange, host and origin, rejection, disconnect and one-shot confirmation',async t=>{
   const r=setup('http'),server=await listen(r);
   t.after(()=>server.close());
