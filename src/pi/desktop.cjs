@@ -6,7 +6,8 @@ const path=require('node:path');
 const {root,check,hash,tx}=require('../store.cjs');
 const {conversations,state}=require('./ui.cjs');
 const {active,routeKey}=require('./control.cjs');
-const {text,labels,onceConfigured}=require('./commands.cjs');
+const {belowWeeklyFloor,ttl}=require('./quota.cjs');
+const {text,labels,balanceLabel,onceConfigured}=require('./commands.cjs');
 const {sessionProtocols}=require('./clients.cjs');
 
 // Windows named pipes accept multiple servers. Lock an empty sibling file
@@ -92,12 +93,12 @@ function balances(r,s,profiles){
     for(const w of v.windows){
       const weekly=w.id.endsWith('weekly'),title=name+' · '+windowName(w.id);
       const known=Number.isFinite(w.remaining)&&w.remaining>=0&&w.remaining<=1;
-      const held=Boolean(v.held||known&&(w.remaining===0||weekly&&w.remaining*100<s.floor));
-      const value=known?(v.fresh?'':'上次 ')+(100*w.remaining).toFixed(1)+'%':'未知';
+      const held=Boolean(v.held||known&&(w.remaining===0||weekly&&belowWeeklyFloor(w.remaining,s.floor)));
+      const value=known?(v.fresh?'':'上次 ')+balanceLabel(w,s.floor):'未知';
       quotas.push({title,weekly,held,fresh:known&&v.fresh===true,
         ...(known?{remaining:w.remaining}:{}),tag:value+(held?' 停派':''),
         subtitle:'采于 '+time(v.at)+' · '+resetTime(w.resetAt)});
-      if(v.fresh)deadlines.push(v.at+require('./quota.cjs').ttl(target),w.resetAt);
+      if(v.fresh)deadlines.push(v.at+ttl(target),w.resetAt);
     }
   }
   quotas.sort((a,b)=>Number(b.weekly)-Number(a.weekly));

@@ -7,6 +7,7 @@ const {parseStrictJson:parse}=require('../strict-json.cjs');
 const {check,hash}=require('../store.cjs');
 const usage=require('./usage.cjs'),memory=require('./memory.cjs');
 const wish=require('../wish.cjs');
+const {belowWeeklyFloor}=require('./quota.cjs');
 const {checkLimits,targets,valid,routeKey}=require('./control.cjs');
 const json=x=>JSON.stringify(x,null,2);
 const text=s=>String(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,'�');
@@ -85,7 +86,7 @@ function widget({config,c},width=80,s=c.status()){
     }
   }
   for(const [name,data] of [['AGY',s.agyQuota],['Codex',s.codexQuota],['Claude',s.claudeQuota],['Go',s.goQuota]])if(data)for(const w of data.windows){
-    const balance=data.fresh?(100*w.remaining).toFixed(1)+'%':'UNKNOWN';
+    const balance=data.fresh?balanceLabel(w,s.weeklyFloor??10):'UNKNOWN';
     parts.push(name+' '+w.id.replace(/^gemini-/,'')+' '+balance+(w.resetAt?' ↻'+new Date(w.resetAt).toISOString().slice(5,16)+'Z':''));
   }
   if(s.codexQuota?.held)parts.push('Codex 限制待核 · 未恢复');
@@ -99,15 +100,20 @@ function inbox(r){
   return ['在途 '+s.pending.length+' · 待阅 '+s.unread.length+' · /summon show 编号',
     ...items.map(j=>'#'+j.number+' '+j.target+' '+(labels[j.state]||j.state)+' · '+j.step)].join('\n');
 }
+function balanceLabel(w,line){
+  const pct=(100*w.remaining).toFixed(1);
+  // Keep the display consistent if rounding would hide a stop.
+  return w.id.endsWith('weekly')&&belowWeeklyFloor(w.remaining,line)&&Number(pct)>=line?'<'+line+'%':pct+'%';
+}
 function quotaReport(c){
   const s=c.status(),line=s.weeklyFloor??10,rows=['周余量低于 '+line+'% 时仅暂停对应订阅池'];
   for(const [name,v] of [['Codex',s.codexQuota],['AGY',s.agyQuota],['Claude',s.claudeQuota],['Go（Kimi / DS）',s.goQuota]]){
     if(!v)continue;
-    const held=v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&w.remaining*100<line);
+    const held=v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&belowWeeklyFloor(w.remaining,line));
     rows.push('',name+(held?' · 停派':'')+' · '+(v.fresh?'采于 ':'上次 ')+new Date(v.at).toLocaleString('zh-CN'));
     for(const w of v.windows){
       const label=w.id==='opus-weekly'?'Opus 周':w.id.endsWith('weekly')?'周':w.id==='monthly'?'月':w.id.endsWith('5h')?'5 小时':w.id;
-      rows.push(label+'余量 '+(100*w.remaining).toFixed(1)+'%'+(w.resetAt?' · 重置 '+new Date(w.resetAt).toLocaleString('zh-CN'):''));
+      rows.push(label+'余量 '+balanceLabel(w,line)+(w.resetAt?' · 重置 '+new Date(w.resetAt).toLocaleString('zh-CN'):''));
     }
   }
   return rows.join('\n');
@@ -728,4 +734,4 @@ async function command(r,args,confirm){
     default:throw Error('unknown command · /summon help');
   }
 }
-module.exports={intake,deskSummary,onceConfigured,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};
+module.exports={balanceLabel,intake,deskSummary,onceConfigured,checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};

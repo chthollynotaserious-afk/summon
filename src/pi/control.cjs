@@ -287,7 +287,7 @@ function controller(config){
   function belowFloor(get,target){
     if(demo)return false;
     const line=view(get).weeklyFloor??10;
-    return quota.weeklyRemaining(get,project,target)*100<line;
+    return quota.belowWeeklyFloor(quota.weeklyRemaining(get,project,target),line);
   }
   // Execute the same reducer up to reservation. Throwing closes the SQLite
   // transaction without committing a ticket, seat grant or budget charge.

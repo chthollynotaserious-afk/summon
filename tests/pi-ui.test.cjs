@@ -115,7 +115,11 @@ test('a custom weekly floor blocks only below the line in the controller, report
     const held=i===1;
     assert.deepEqual({core:s.blockedTargets.includes('codex'),report:report.includes('Codex · 停派'),desktop:row.held},
       {core:held,report:held,desktop:held});
-    if(held)assert.throws(()=>c.preview({position:'lead',prompt:'x'}),/weekly/);
+    if(held){
+      assert.equal(row.tag,(row.fresh?'':'上次 ')+'<29% 停派');
+      assert.match(report,/周余量 <29%/);
+      assert.throws(()=>c.preview({position:'lead',prompt:'x'}),/weekly/);
+    }
     else assert.ok(c.preview({position:'lead',prompt:'x'}));
   }
   assert.deepEqual(r.sent,[]);
