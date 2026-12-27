@@ -8,6 +8,8 @@
 
 **0.9.0-rc.1 is feature-frozen.** During the observation period, maintenance focuses on problems found in real use. Remote and mobile controls stay with your IDE.
 
+The development branch has an optional [native desktop client](desktop/README.md) with a separate local controller. Closing the GUI leaves approved jobs running. See the [offline trial](desktop/TRIAL.md) and [build and test evidence](docs/desktop/README.md). The CLI and MCP server run independently of the GUI.
+
 ## Cloud collaboration and reliability
 
 **Development preview · [`37d532c`](https://github.com/chthollynotaserious-afk/summon/tree/37d532c59111d57c2b2eb2853b2bc9472241544b)** adds cloud routing for Claude, AGY and Codex, checks pinned commits in running GitHub Codespaces, and shows tracked jobs in a three-column local dashboard. These changes are separate from the 0.9.0-rc.1 installation below.

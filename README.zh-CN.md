@@ -8,7 +8,7 @@
 
 **0.9.0-rc.1 · 功能冻结，进入稳定性观察期。** 接下来根据实际使用中发现的问题修复。远程和移动端管理交给 IDE。
 
-[Pi 群聊与黑白主题](docs/absorb/README.md) · [本地 CLI 热插拔和离线试用](docs/absorb/cli-hotplug.md)
+[原生桌面试用](desktop/TRIAL.md) · [桌面构建与实测](docs/desktop/README.md) · [Pi 群聊与黑白主题](docs/absorb/README.md) · [本地 CLI 热插拔和离线试用](docs/absorb/cli-hotplug.md)
 
 ## 云端协作成果与稳定性
 
