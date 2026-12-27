@@ -33,6 +33,7 @@ export component Clients inherits VerticalLayout {
     in property <string> body;
     in property <string> id;
     in property <bool> editable;
+    in property <bool> show-help;
     in property <[Row]> entries;
     in property <[string]> protocols;
     private property <bool> native: root.draft.protocol != "text" && root.draft.protocol != "json-v1";
@@ -56,7 +57,7 @@ export component Clients inherits VerticalLayout {
             text: root.draft.folder;
             edited(t) => { root.draft.folder = t; }
         }
-        if root.height > 300px: Rectangle {
+        if root.show-help: Rectangle {
             background: Ink.panel;
             border-radius: 10px;
             VerticalLayout {

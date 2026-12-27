@@ -247,6 +247,15 @@ test('Claude classifier contract only accepts bounded decisions; no fallback on 
   }
   assert.ok(!c.preferences().paused);
   c.positions('lead','A');
+  for(const action of ['chat','clarify']){
+    const n=received.length;
+    next=JSON.stringify({action,reply:'是窗边那只橘猫吗？'});
+    assert.equal(await ask(r,'猫呢',yes),'是窗边那只橘猫吗？');
+    assert.equal(received.length,n+1);assert.equal(received.at(-1).position,'triage');
+  }
+  next='{"action":"dispatch","reply":"不要执行"}';
+  assert.match(await ask(r,'hello',yes),/未转交/);
+  assert.equal(received.at(-1).position,'triage');
   next='{"action":"chat"}';
   await ask(r,'chat?',yes);
   const chat=received.at(-1);

@@ -167,6 +167,7 @@ function sharedTask(task){
     const clause=part.trim().replace(/\s+/g,' ');
     const zh=clause.replace(/\s+/g,'');
     return !clause||zh===data||/^(?:只读|仅读)$/.test(zh)||more.test(zh)||
+      /^(?:只|仅)(?:回复|回答|输出)(?:数字|结果|结论|答案|\uFFFC(?:或\uFFFC)?)$/.test(zh)||
       negativeTask.test(zh)&&operation.test(zh.replace(negativeTask,''))||outputEn.test(clause)||constraintEn.test(clause);
   });
 }

@@ -6,7 +6,7 @@ export global Ink {
     out property <color> hover: dark ? #343435 : #e7e7e5;
     out property <color> rule: dark ? #39393b : #e4e4e1;
     out property <color> text: dark ? #f5f5f3 : #181819;
-    out property <color> mute: dark ? #b3b3b6 : #68686b;
+    out property <color> mute: dark ? #d0d0d3 : #525257;
     out property <color> alert: dark ? #ff7975 : #c23832;
 }
 
@@ -14,6 +14,7 @@ export struct Row {
     key: string,
     title: string,
     initial: string,
+    provider: string,
     subtitle: string,
     origin: string,
     body: string,
@@ -32,7 +33,7 @@ export component Label inherits Text {
 }
 export component Small inherits Label {
     color: Ink.mute;
-    font-size: 12px;
+    font-size: 14px;
 }
 export component Rule inherits Rectangle {
     height: 1px;
@@ -93,7 +94,7 @@ export component Action inherits Hit {
     }
     caption := Text {
         text: root.label;
-        font-size: root.small ? 12px : 14px;
+        font-size: root.small ? 14px : 16px;
         font-weight: root.primary || root.danger ? 600 : 450;
         color: root.danger ? #fff : root.primary ? Ink.paper : Ink.text;
         horizontal-alignment: center;
@@ -123,6 +124,15 @@ export component Badge inherits Rectangle {
 
 export component Avatar inherits Rectangle {
     in property <string> letter;
+    in property <string> provider;
+    private property <image> empty;
+    private property <image> icon:
+        provider == "codex" ? @image-url("../../ui/logos/codex.svg") :
+        provider == "agy" ? @image-url("../../ui/logos/gemini.svg") :
+        provider == "claude" ? @image-url("../../ui/logos/claude.svg") :
+        provider == "ds" ? @image-url("../../ui/logos/deepseek.svg") :
+        provider == "kimi" ? @image-url("../../ui/logos/kimi.svg") :
+        empty;
     in property <bool> solid: true;
     width: 33px;
     min-height: 33px;
@@ -132,9 +142,15 @@ export component Avatar inherits Rectangle {
         width: 33px;
         height: 33px;
         border-radius: 10px;
-        background: root.solid ? Ink.text : Ink.dim;
+        background: root.icon.width > 0 ? #fafafa : root.solid ? Ink.text : Ink.dim;
     }
-    Label {
+    if root.icon.width > 0: Image {
+        source: root.icon;
+        width: 23px; height: 23px;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        image-fit: contain;
+    }
+    if root.icon.width == 0: Label {
         text: root.letter;
         font-size: 16px;
         font-weight: 700;
@@ -152,7 +168,7 @@ export component Member inherits Hit {
         padding-left: 8px;
         padding-right: 8px;
         spacing: 11px;
-        Avatar { letter: root.info.initial; solid: root.info.enabled; }
+        Avatar { provider: root.info.provider; letter: root.info.initial; solid: root.info.enabled; }
         VerticalLayout {
             alignment: center;
             spacing: 3px;
@@ -207,7 +223,7 @@ export component Message inherits Hit {
         padding-top: 14px;
         spacing: 12px;
         VerticalLayout {
-            Avatar { letter: root.info.initial; height: 33px; }
+            Avatar { provider: root.info.provider; letter: root.info.initial; height: 33px; }
             Rectangle {}
         }
         content := VerticalLayout {
@@ -216,7 +232,7 @@ export component Message inherits Hit {
             HorizontalLayout {
                 height: 22px;
                 spacing: 11px;
-                Label { text: root.info.title; font-weight: 650; font-size: 15px; }
+                Label { text: root.info.title; font-weight: 650; font-size: 16px; }
                 Small { text: root.info.subtitle; horizontal-stretch: 1; }
                 Small { text: root.info.stamp; }
             }
@@ -224,7 +240,7 @@ export component Message inherits Hit {
                 text: root.info.body == "" ? (root.info.busy ? "已记录原单，等待回执。" : root.info.tag) : root.info.body;
                 wrap: word-wrap;
                 color: Ink.text;
-                font-size: 15px;
+                font-size: 16px;
                 max-height: 114px;
                 overflow: elide;
             }

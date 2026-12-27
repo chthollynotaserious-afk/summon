@@ -328,10 +328,10 @@ def weekly(used):
     # Synthetic quota metadata in the same temporary project. Never use the
     # platform's quota reader, an installed provider or a real user's home.
     js="""const q=require('./src/pi/quota.cjs'),config=require('./src/pi/config.cjs').readConfig();
-    q.updateCodex(config.project,async()=>({primary:{windowDurationMins:10080,
-    usedPercent:Number(process.argv[1]),resetsAt:Math.floor(Date.now()/1000)+900}}));"""
+    q.save(process.argv[2],config.project,'synthetic',[{id:'weekly',
+    remaining:(100-Number(process.argv[1]))/100,resetAt:Date.now()+900000}],Date.now());"""
     exe=[loader,WIN] if WIN else ['node']
-    sp.run([*exe,'-e',js,str(used)],cwd=APP,env=env,check=True,timeout=15,stdout=sp.DEVNULL)
+    sp.run([*exe,'-e',js,str(used),data['a']],cwd=APP,env=env,check=True,timeout=15,stdout=sp.DEVNULL)
     time.sleep(.55)
 
 

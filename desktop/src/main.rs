@@ -14,12 +14,13 @@ use wire::{Frame, Item, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Row } from "ui/app.slint";
+    export { App, Row, ClientDraft } from "ui/app.slint";
 }
 
 fn row(item: &Item) -> Row {
     Row {
         key: item.key.as_str().into(),
+        provider: item.provider.as_str().into(),
         title: item.title.as_str().into(),
         initial: item.title.chars().next().unwrap_or('?').to_string().into(),
         subtitle: item.subtitle.as_str().into(),
@@ -92,7 +93,9 @@ fn present(app: &App, s: &View) {
     app.set_quick_seats(rows(s.members.iter().take(3)));
     app.set_groups(rows(&s.groups));
     app.set_jobs(rows(&s.jobs));
-    app.set_recent(rows(s.jobs.iter().take(4)));
+    let pending = s.jobs.iter().filter(|j| j.pending);
+    app.set_pending_count(pending.clone().count() as i32);
+    app.set_recent(rows(pending.take(4)));
     app.set_messages(rows(s.jobs.iter().take(24).rev()));
     app.set_quotas(rows(&s.quotas));
     app.set_paused(s.paused);
@@ -106,6 +109,8 @@ fn present(app: &App, s: &View) {
     );
     app.set_dark(s.dark);
     app.set_desk(s.desk);
+    app.set_can_verify(s.can_verify);
+    app.set_access(s.access.as_str().into());
     app.set_cli_error(s.cli_error);
     app.set_floor(s.floor.to_string().into());
     app.set_running(s.running);
@@ -181,12 +186,58 @@ impl Display {
                 app.set_modal("confirm".into());
                 app.invoke_signal("approval".into());
             }
+            Frame::RestoreDraft { group, text } => {
+                if app.get_group().as_str() == group && app.get_draft().is_empty() {
+                    app.set_draft(text.into());
+                    app.invoke_focus_input();
+                }
+            }
             Frame::Cancel => {
                 self.confirmation = None;
                 app.set_question("".into());
                 app.set_preview("".into());
                 if app.get_modal() == "confirm" {
                     app.set_modal("".into());
+                }
+            }
+            Frame::Catalog {
+                stage,
+                info,
+                items,
+                body,
+                id,
+                project,
+                folder,
+                editable,
+            } => {
+                if matches!(stage.as_str(), "list" | "project" | "clear") {
+                    app.set_client_form(ClientDraft {
+                        protocol: "text".into(),
+                        profile: "default".into(),
+                        tier: "1".into(),
+                        timeout: "90".into(),
+                        ..Default::default()
+                    });
+                } else if stage == "review" {
+                    let mut draft = app.get_client_form();
+                    draft.read_only = false;
+                    draft.subscription = false;
+                    app.set_client_form(draft);
+                }
+                app.set_client_stage(stage.as_str().into());
+                app.set_client_info(info.into());
+                app.set_client_items(rows(&items));
+                app.set_client_body(body.into());
+                app.set_client_id(id.into());
+                app.set_client_project(project.into());
+                app.set_client_folder(folder.into());
+                app.set_client_editable(editable);
+                if stage == "clear" {
+                    if app.get_modal() == "clients" {
+                        app.set_modal("".into());
+                    }
+                } else if self.confirmation.is_none() {
+                    app.set_modal("clients".into());
                 }
             }
             Frame::Sessions { stage, info, items } => {
@@ -322,6 +373,7 @@ impl Display {
             }
             "update" => pipe.send(json!({"action":"update","op":arg,"group":group,
                 "token":app.get_up_token().as_str()})),
+            "access" => pipe.send(json!({"action":"access","id":arg,"group":group})),
             "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
             "approve" | "reject" => {
                 if let Some(id) = self.confirmation.take() {
@@ -329,6 +381,35 @@ impl Display {
                         json!({"action":"answer","yes":action=="approve","group":group,"id":id}),
                     );
                 }
+            }
+            op if op.starts_with("cli-") => {
+                let d = app.get_client_form();
+                let op = &op[4..];
+                let mut req = json!({"action":"catalog","op":op,"group":group,"id":arg});
+                match op {
+                    "project" | "scan" => req["folder"] = json!(arg),
+                    "approve" => {
+                        req["readOnly"] = json!(d.read_only);
+                        req["noOverage"] = json!(d.subscription);
+                    }
+                    "prepare" => {
+                        let roles = [(d.lead, "lead"), (d.work, "work"), (d.review, "review")]
+                            .into_iter()
+                            .filter_map(|(on, id)| on.then_some(id))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        req["form"] = json!({
+                            "label":d.label.as_str(),"profile":d.profile.as_str(),
+                            "executable":d.executable.as_str(),"script":d.script.as_str(),
+                            "home":d.home.as_str(),"protocol":d.protocol.as_str(),
+                            "model":d.model.as_str(),"effort":d.effort.as_str(),
+                            "sessionRoot":d.session_root.as_str(),"args":d.args.as_str(),
+                            "tier":d.tier.as_str(),"timeout":d.timeout.as_str(),"roles":roles
+                        });
+                    }
+                    _ => {}
+                }
+                pipe.send(req);
             }
             op if op.starts_with("sess-") => {
                 pipe.send(json!({"action":"sessions","op":&op[5..],"group":group,"id":arg}));
@@ -415,6 +496,21 @@ fn shortcuts(app: &App) {
                 fit_display(&a);
             }
             WindowEvent::DroppedFile(path)
+                if a.get_modal() == "clients"
+                    && matches!(a.get_client_stage().as_str(), "project" | "scan") =>
+            {
+                if let Some(local) = path.to_str() {
+                    let mut d = a.get_client_form();
+                    if a.get_client_stage() == "project" {
+                        d.folder = local.into();
+                    } else {
+                        d.scan_dir = local.into();
+                    }
+                    a.set_client_form(d);
+                }
+                return EventResult::PreventDefault;
+            }
+            WindowEvent::DroppedFile(path)
                 if a.get_modal() == "library"
                     && matches!(a.get_library_stage().as_str(), "root" | "sources") =>
             {
@@ -482,6 +578,8 @@ fn shortcuts(app: &App) {
                     }
                     if a.get_modal() == "upgrade" {
                         a.invoke_act("update".into(), "cancel".into());
+                    } else if a.get_modal() == "clients" {
+                        a.invoke_act("cli-dismiss".into(), "".into());
                     } else if a.get_modal() == "sessions" {
                         a.invoke_act("sess-dismiss".into(), "".into());
                     } else if a.get_modal() == "library" {
@@ -570,3 +668,6 @@ fn main() -> Result<(), slint::PlatformError> {
     pipe.send(json!({"action":"ready"}));
     slint::run_event_loop_until_quit()
 }
+
+#[cfg(test)]
+mod catalog_tests;

@@ -186,7 +186,7 @@ test('metadata hooks that update the ledger without returning a snapshot remain 
   let calls=0;
   t.mock.method(q,'update',async()=>{calls++});
   assert.match(await command(runtime(cfg),'quota agy'),/IDE/);
-  await assert.rejects(command(runtime({...cfg,demo:true}),'quota agy'),/only AGY/);
+  await assert.rejects(command(runtime({...cfg,demo:true}),'quota agy'),/demo/);
   assert.equal(calls,1);
   t.mock.method(q,'updateCodex',async()=>({ignored:'expired'}));
   assert.match(await command(runtime(cfg),'quota codex'),/过期/);

@@ -65,7 +65,7 @@ test('project quota windows use conservative ties and mark superseded observatio
   assert.equal(c.status().agyQuota.windows[0].remaining,0);assert.equal(state(c).state,'exhausted');
   assert.ok(!widget({c,config:{demo:false}}).join(' ').includes('100.0%'));
   await quota.update('B',fetch(.8),t+50);
-  assert.equal(c.status().agyQuota.fresh,false);assert.equal(state(c).state,'idle');
+  assert.equal(c.status().agyQuota.fresh,false);assert.equal(state(c).state,'exhausted'); // A still has a low weekly reading
   assert.ok(!widget({c,config:{demo:false}}).join(' ').includes('0.0%'));
   assert.equal(quota.snapshot('other'),null);
   await quota.update('A',fetch(.6),t+90);await quota.update('B',fetch(0),t+90);

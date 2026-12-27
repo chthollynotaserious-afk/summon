@@ -223,6 +223,11 @@ test('one approved excerpt reaches only the named role, no echo, late receipt or
   for(const bad of ['交给两人','@Lead 和 @Claude 各自检查','@Lead 先查，失败才交给 @Claude','/summon status'])
     await assert.rejects(run(await select(),yes,bad));
   await assert.rejects(run(await select(),async()=>false));
+  let asked=0;
+  await assert.rejects(execute(r,'default','@Lead 请核对',async()=>{asked++;return false},()=>true,
+    {material:await select(),privateContext:true,access:'full'}),/已拒绝引用/);
+  assert.equal(asked,1);
+  assert.equal(calls.length,0);
   await assert.rejects(run(await select(),async()=>{source.revoke(key);return true}));
   await assert.rejects(run(await select(),async()=>{fs.appendFileSync(note,'\nnew line');return true}));
   assert.equal(calls.length,0);

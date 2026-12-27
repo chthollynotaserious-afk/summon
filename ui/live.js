@@ -13,8 +13,8 @@ $('#chat').before(title);
 const detail=el('details'),body=el('pre');
 detail.append(el('summary','查看发送全文与材料'),body);
 $('#confirm pre').after(detail);
-const role=name=>({triage:'Desk',lead:'Lead',work:'Work'})[name]||name;
-const phase=value=>({idle:'空闲',busy:'占用中',running:'执行中',unavailable:'不可用',reserved:'已预留',
+const role=name=>({triage:'Kimi',lead:'Lead',work:'Work'})[name]||name;
+const phase=value=>({exhausted:'额度停派',idle:'空闲',busy:'占用中',running:'执行中',unavailable:'不可用',reserved:'已预留',
   offline:'离线',waiting:'待回执',manual:'人工接管',stale:'旧版本',returned:'已返回',
   failed:'失败',blocked:'已阻止',unknown:'结果不明',cancelled:'已取消',expired:'已到期',revoked:'已撤销'})[value]||value;
 const avatar=target=>{
@@ -109,8 +109,8 @@ const pct=n=>(n*100).toFixed(1)+'%';
 const time=n=>new Date(n).toLocaleString();
 function render(){
   const s=state;
-  $('header small').textContent=(s.demo?'Pi 离线演示':'Pi 本机账本')+' · '+s.project+(s.paused?' · 已暂停新派发':'')+(s.halted?' · 周余量低于停工线，请更新周读数':'');
-  $('#deskSw').textContent=s.desk?'Desk 已开':'Desk 未开';$('#deskSw').disabled=true;
+  $('header small').textContent=(s.demo?'Pi 离线演示':'Pi 本机账本')+' · '+s.project+(s.paused?' · 已暂停新派发':'')+(s.blockedTargets?.length?' · 额度停派 '+s.blockedTargets.join('、'):'');
+  $('#deskSw').textContent=s.desk?'Kimi 已开':'Kimi 未开';$('#deskSw').disabled=true;
   $('#pauseBtn').textContent=s.paused?'恢复':'暂停';
   const group=s.groups.find(g=>g.id===s.group);
   title.replaceChildren(el('strong',group.name),el('small','项目共享 '+s.team.length+' 个岗位'));
@@ -146,14 +146,15 @@ function render(){
   for(const [target,q] of Object.entries(s.quota)){
     const box=el('div','','card');
     const line=el('div','','line');
-    line.append(avatar(target),el('b',target==='agy'?'AGY':'Codex'),el('small',q?time(q.at)+(q.fresh?'':' · 已过期或受限'):'读不到'),
+    line.append(avatar(target),el('b',({agy:'AGY',codex:'Codex',claude:'Claude',go:'Go'})[target]),el('small',q?time(q.at)+(q.fresh?'':' · 已过期或受限'):'读不到'),
       button('刷新',()=>cmd('quota '+target),s.demo));
     box.append(line);
-    for(const w of q?.windows||[])box.append(el('div',w.id+' · 剩 '+pct(w.remaining)+' · 已用 '+pct(1-w.remaining)+' · 重置 '+time(w.resetAt)));
+    for(const w of q?.windows||[])box.append(el('div',w.id+' · 剩 '+pct(w.remaining)+' · 已用 '+pct(1-w.remaining)+(w.resetAt?' · 重置 '+time(w.resetAt):'')));
     quota.append(box);
   }
   const pools=el('div','','pools');
   for(const r of s.routes){
+    if(s.quota[r.pool])continue;
     const q=r.quota;
     pools.append(el('div',r.id+' · 池 '+r.pool+' · '+phase(r.state)+' · '+(q?.fresh?'可用 '+q.available+' / '+q.limit+' · '+time(q.observedAt):'余量读不到'),'card'));
   }
@@ -320,7 +321,7 @@ function lookup(source,view){
         row.append(el('small','第 '+item.number+' 行'),el('p',item.value),button('选择片段',()=>{
           const recipient=el('select'),task=el('input');
           recipient.add(new Option('选择一个空闲岗位',''));
-          for(const p of state.team)if(p.state==='idle'&&p.name!=='triage')
+          for(const p of state.team)if(p.state==='idle'&&!state.blockedTargets?.includes(p.target)&&p.name!=='triage')
             recipient.add(new Option(p.name+' · '+p.route+' · '+p.target,p.name));
           task.placeholder='本次任务';task.maxLength=6000;
           const next=button('预览派发',()=>{

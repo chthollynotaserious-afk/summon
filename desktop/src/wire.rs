@@ -10,6 +10,7 @@ use std::thread;
 #[serde(default)]
 pub struct Item {
     pub key: String,
+    pub provider: String,
     pub title: String,
     pub subtitle: String,
     pub origin: String,
@@ -19,6 +20,7 @@ pub struct Item {
     pub route: String,
     pub enabled: bool,
     pub busy: bool,
+    pub pending: bool,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +41,10 @@ pub struct View {
     pub demo: bool,
     pub dark: bool,
     pub desk: bool,
+    #[serde(default)]
+    pub can_verify: bool,
+    #[serde(default)]
+    pub access: String,
     pub cli_error: bool,
     pub running: i32,
     pub unresolved: i32,
@@ -59,6 +65,16 @@ pub enum Frame {
         title: String,
         body: String,
         panel: bool,
+    },
+    Catalog {
+        stage: String,
+        info: String,
+        items: Vec<Item>,
+        body: String,
+        id: String,
+        project: String,
+        folder: String,
+        editable: bool,
     },
     Sessions {
         stage: String,
@@ -102,6 +118,7 @@ pub enum Frame {
     Notify {
         event: String,
     },
+    RestoreDraft { group: String, text: String },
     Cancel,
     Show,
     Quit,
@@ -147,5 +164,13 @@ impl Pipe {
             let _ = slint::quit_event_loop();
         });
         Self(tx)
+    }
+}
+
+#[cfg(test)]
+impl Pipe {
+    pub fn capture() -> (Self, mpsc::Receiver<Value>) {
+        let (tx, rx) = mpsc::channel();
+        (Self(tx), rx)
     }
 }

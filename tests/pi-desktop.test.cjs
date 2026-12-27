@@ -105,6 +105,8 @@ test('native disconnect never replays a question, validated receipt belongs to t
   await v.act('switch',{group});
   await v.agree('/summon close 1');
   await v.bind('lead',f.b,'plus');
+  assert.equal(v.view().members[0].provider,f.b.id);
+  assert.equal(v.view().jobs[0].provider,f.a.id);
   assert.match(v.view().members[0].body,/stone-v2.*high/);
   await v.agree('@Lead 核实第二项');
   assert.equal((await settle(f.c,2)).state,'returned');
@@ -186,19 +188,20 @@ test('interjection explicitly asks for one new independent ticket and STOP bypas
   assert.match(w.view().jobs[1].body,/待核实/);
 });
 
-test('native quota notice contains no body or identifier, low weekly balance blocks an already previewed turn',async t=>{
+test('native quota notice contains no body or identifier, low Codex balance leaves independent CLI available',async t=>{
   const f=setup(t),w=f.connect();
   await w.bind('lead',f.a);
   const q=await w.preview('@Lead 不能出现在通知中的文字');
   await require('../src/pi/quota.cjs').updateCodex(f.project,async()=>({
     primary:{windowDurationMins:10080,usedPercent:90.1,resetsAt:Math.floor(Date.now()/1000)+600},
   }));
-  await until(()=>w.view().halted);
+  await until(()=>w.view().quotas.some(q=>q.tag.includes('停派')));
+  assert.equal(w.view().halted,false);
   assert.equal(w.view().floor,10);
   assert.deepEqual(w.last('notify'),{kind:'notify',event:'quota'});
   await w.answer(q);
-  assert.equal(f.c.board().jobs.length,0);
-  assert.equal(f.calls(f.a).length,0);
+  await until(()=>f.calls(f.a).length===1);
+  await settle(f.c,1);
 });
 
 test('native directory picker only reads the chosen file, never follows links or treats a citation as a command',async t=>{
@@ -314,4 +317,74 @@ test('an installation cannot displace an approval, live process or open receipt'
   assert(idle());
   w.close();assert(!idle());
   assert.equal(f.calls(f.a).length,1);
+});
+
+test('permissions persist per project, cancellation restores unsent text, full mode retains STOP and file boundaries',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);
+  assert.equal(w.view().access,'ask');
+  const draft='@Lead 草稿';
+  await w.answer(await w.preview(draft),false);
+  assert.equal(w.last('restoreDraft').text,draft);
+  assert.equal(f.c.board().jobs.length,0);
+  await w.act('access',{id:'kimi'});
+  await w.answer(await w.preview('@Lead 独立确认'),false);
+  await w.act('access',{id:'smart'});
+  const before=w.questions();
+  await w.send('@Lead 智能确认');
+  assert.equal(w.questions(),before);
+  assert.equal((await settle(f.c,1)).state,'returned');
+  f.c.closePosition(f.c.job('#1').id);
+  await w.act('access',{id:'full'});
+  w.close();
+  const v=f.connect();
+  assert.equal(v.view().access,'full');
+  await v.send('STOP');
+  assert.ok(f.c.status().paused);
+  await v.send('@Lead 暂停时不发');
+  assert.equal(f.c.board().jobs.length,1);
+  await v.agree('/summon resume');
+  assert.equal(f.c.status().paused,false);
+  await v.act('access',{id:'invalid'});
+  assert.equal(v.view().access,'full');
+  await v.send('@Lead 不再弹窗');
+  assert.equal(f.c.board().jobs.length,2,v.last('note')?.body);
+  assert.equal((await settle(f.c,2)).state,'returned');
+  assert.equal(v.questions(),1);
+});
+test('one request to two members has one bubble and accepts a short answer constraint',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);
+  await w.bind('review',f.b);
+  const line='@Lead 和 @Review 各自核对 19 + 23 = 42，只回复“正确”或“错误”。';
+  await w.agree(line);
+  assert.deepEqual(w.view().jobs.map(j=>j.origin).filter(Boolean),[line]);
+  assert.equal(w.view().jobs.length,2);
+  await settle(f.c,1);await settle(f.c,2);
+  await w.send('/summon show 1');
+  assert.equal(w.last('note').title,'任务详情');
+  assert.match(w.last('note').body,/释放岗位[\s\S]*任务记录/);
+  assert.equal(w.view().jobs.filter(j=>j.pending).length,2);
+  await w.agree('/summon close 1');
+  assert.equal(w.view().jobs.filter(j=>j.pending).length,1);
+  assert.equal(w.view().jobs.length,2);
+});
+test('desktop revision uses a checked original and one consent',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('work',f.a);
+  await w.agree('@Work 修改语气');
+  await settle(f.c,1);
+  const count=w.questions();
+  const q=await w.preview('/summon revise #1');
+  assert.match(q.message,/旧版本将失效/);
+  assert.match(q.details,/@Work 修改语气/);
+  await w.answer(q);
+  assert.equal(w.questions(),count+1);
+  await settle(f.c,2);
+  assert.equal(f.c.job('#1').state,'stale');
+});
+test('chat bubble removes simple math markup while retaining code',()=>{
+  const {bubble}=require('../src/pi/desktop.cjs');
+  assert.equal(bubble('**答案** \\(3 \\times 7 = 21\\)'),'答案 3 × 7 = 21');
+  assert.equal(bubble('`**保留**`'),'`**保留**`');
 });

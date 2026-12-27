@@ -54,6 +54,7 @@ test('asynchronous permission, mixed message, other model and backwards stream f
 });
 
 test('isolated Go profiles omit steps for Kimi and retain the DS single step',async()=>{
+  let pinned=false;
   const exec=async(args,{cwd,env})=>{
     const fs=require('node:fs'),path=require('node:path');
     const isolated=env.XDG_CONFIG_HOME===cwd&&env.OPENCODE_DISABLE_PROJECT_CONFIG==='1'&&
@@ -61,7 +62,7 @@ test('isolated Go profiles omit steps for Kimi and retain the DS single step',as
     const profile=JSON.parse(fs.readFileSync(path.join(cwd,'opencode','opencode.json'),'utf8'));
     const name=args[args.indexOf('--agent')+1],agent=profile.agents[name];
     const selected=args[args.indexOf('--model')+1];
-    const valid=agent?.model===kimi.model?!Object.hasOwn(agent,'steps'):agent?.model===ds.model&&agent.steps===1;
+    const valid=agent?.model===kimi.model?!Object.hasOwn(agent,'steps'):agent?.model===ds.model&&(pinned?!Object.hasOwn(agent,'steps')&&agent.prompt.includes('正文'):agent.steps===1);
     if(isolated&&valid&&selected.split('#')[0]===agent.model&&!profile.warming&&!profile.compaction.auto&&
       ['summary','title','compaction'].every(n=>profile.agents[n].disabled===true)&&
       ['tool.use','plugin.use','skill.use','mcp.use','websearch.use','integration.connect'].every(action=>
@@ -74,6 +75,11 @@ test('isolated Go profiles omit steps for Kimi and retain the DS single step',as
   assert.equal((await go.send(kimi,run,exec)).state,'returned');
   assert.equal((await go.send({...kimi,effort:'high'},{...run,phase:'plan',triage:true,acceptance:false},exec)).state,'returned');
   assert.equal((await go.send({...ds,effort:'low'},{...run,phase:'execute',acceptance:false},exec)).state,'returned');
+  const old=process.env.SUMMON_DS_DEFAULT_STEPS;
+  try{
+    pinned=true;process.env.SUMMON_DS_DEFAULT_STEPS='1';
+    assert.equal((await go.send({...ds,effort:'low'},{...run,phase:'execute',acceptance:false},exec)).state,'returned');
+  }finally{if(old===undefined)delete process.env.SUMMON_DS_DEFAULT_STEPS;else process.env.SUMMON_DS_DEFAULT_STEPS=old}
 });
 
 test('unsettled Go reply keeps one unambiguous session reference without retaining raw error or retrying',async()=>{

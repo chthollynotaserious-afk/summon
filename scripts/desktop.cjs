@@ -160,6 +160,7 @@ function service(config,reply){
       });
       if(managed)require('../src/pi/desktop-project.cjs').initialize(config,managed);
       r=runtime(config);
+      require('../src/pi/autofresh.cjs').start(config);
       if(demo&&!r.c.positions().length){
         r.c.positions('lead','demo-codex');
         r.c.positions('review','demo-claude');

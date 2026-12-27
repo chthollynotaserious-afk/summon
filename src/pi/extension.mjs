@@ -72,7 +72,9 @@ export default function summon(pi){
   function repaint(){
     try{refresh()}catch(e){error(e)}
   }
+  let stopQuota;
   function close(){
+    stopQuota?.();stopQuota=undefined;
     web?.then(s=>s.close(),()=>{});web=undefined;
     alive=false;watcher?.close();clearInterval(timer);clearTimeout(refreshTimer);
     known.clear();display.clear();stamp=undefined;instance=undefined;
@@ -81,6 +83,7 @@ export default function summon(pi){
     close();alive=true;ctx=context;
     try{
       instance=runtime(readConfig());refresh(true);
+      stopQuota=load('./autofresh.cjs').start(instance.config);
       instance.recover().then(repaint).catch(error);
       watcher=fs.watch(root,{persistent:false},(_,name)=>{
         if(!name||name.startsWith('room.sqlite')){
