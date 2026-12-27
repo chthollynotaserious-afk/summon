@@ -1,0 +1,182 @@
+'use strict';
+const {spawn}=require('node:child_process');
+const path=require('node:path');
+const {setTimeout:delay}=require('node:timers/promises');
+const bg=require('../background.cjs');
+const {hash,root,check}=require('../store.cjs');
+const {controller,digestText,routeKey,lookupKey,active}=require('./control.cjs');
+const cloud=require('./cloud.cjs'),go=require('./go.cjs');
+const {systemEnv}=require('../summon.cjs');
+const {poolPolicy}=require('./routing.cjs');
+
+// No resident process. The only payload sent to a hidden worker is a single
+// reserved text turn and its selected route, on a private pipe.
+function launch(payload){
+  return new Promise(resolve=>{
+    const env={...systemEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
+    for(const key of ['CODEX_HOME','CODEX_CLI','SUMMON_LOCAL_CONFIG','SUMMON_PI_OPENCODE'])
+      if(process.env[key])env[key]=path.resolve(process.env[key]);
+    const child=spawn(process.execPath,[__filename,'worker'],{env,cwd:__dirname,
+      windowsHide:true,detached:true,stdio:['pipe','ignore','ignore']});
+    child.on('error',()=>resolve(false));child.stdin.on('error',()=>resolve(false));
+    child.stdin.end(JSON.stringify(payload),err=>{child.unref();resolve(!err)});
+  });
+}
+async function localRead(c,j){
+  const ref={...j.local,id:j.id};
+  const s=await bg.run('status',ref);
+  const t=s.turns.find(t=>t.id===j.id);
+  if(!t||['running','queued'].includes(t.state))return null;
+  if(t.state==='returned'){
+    const r=await bg.run('result',{...ref,authorized:true});
+    if(r.state==='returned')return c.receive(j.id,{...r,source:'linux-cli',completedAt:Date.parse(t.finished)});
+  }
+  // An unconfirmed CLI exit need not mean zero usage. Keep the original
+  // turn's counters for a future terminal observation, never its partial text.
+  const tokens=t.tokens;
+  const noStart=t.local==='not_started'&&!Object.values(tokens||{}).some(n=>n>0);
+  return c.receive(j.id,noStart?{state:'blocked',reason:'not_started'}:
+    {state:'unknown',reason:'verify_linux_worker',source:'linux-cli',tokens,provider:t.provider});
+}
+async function openLocal(route,j){
+  const fs=require('node:fs');
+  check(routeKey(route)===j.routeHash,'invalid local material binding');
+  const files=j.materials.map(({name,sha256})=>{
+    const m=route.materials.find(x=>x.name===name);
+    check(m.upload===true&&m.sha256===sha256&&path.isAbsolute(m.file)&&
+      /\.(txt|md|js|cjs|mjs|py|ts|diff|patch)$/.test(m.file),'invalid local material');
+    const s=fs.lstatSync(m.file);
+    check(s.isFile()&&s.nlink===1&&s.size<=64000&&hash(fs.readFileSync(m.file))===sha256,'material changed');
+    return {file:m.file};
+  });
+  const ref=await bg.run('open',{authorized:true,budget:1,files});
+  check(ref.manifest.length===j.materials.length&&ref.manifest.every((m,i)=>m.sha256===j.materials[i].sha256),'frozen material mismatch');
+  return ref;
+}
+async function worker({project,id,prompt,route,poolPolicy:policy=[],demo}){
+  const c=controller({project,routes:[route,...policy],demo});
+  const j=c.job(id);
+  check(routeKey(route)===j.routeHash&&j.material===digestText(prompt,j.materials),'binding changed');
+  if(j.target==='kimi'&&j.position!=='triage')check(j.acceptance&&j.previewDigest===j.material,'unverified final preview');
+  if(!c.claim(id))return;
+  const permit=()=>c.permit(id);
+  const q={id,prompt,permit,preflight:()=>{c.checkBinding(id);return true},phase:j.phase,acceptance:j.acceptance,triage:j.position==='triage'};
+  try{
+    if(demo){
+      check(route.model==='offline'&&permit());
+      await delay(900);
+      return c.receive(id,{state:'returned',output:'[DEMO '+route.target+'] '+prompt,source:'demo'});
+    }
+    if(route.location==='linux'){
+      check(process.platform==='linux'&&route.authorized&&route.noExtraCost&&route.billing==='subscription');
+      const ref=await openLocal(route,j);
+      c.bindRoom(id,ref);
+      if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
+      const sent=await bg.run('send',{...ref,id,authorized:true,target:j.target,model:j.model,effort:j.effort,
+        mode:'raw',prompt,include:ref.manifest.map(m=>m.name),credits_off_confirmed:route.creditsOff});
+      if(sent.state!=='queued')return c.receive(id,{state:'unknown',reason:'verify_local_room'});
+      // Bounded ledger-only observation. A later /summon check can also recover it.
+      for(let i=0;i<320;i++){
+        await delay(1000);
+        if(!active(c.job(id))||await localRead(c,c.job(id)))return;
+      }
+      return c.receive(id,{state:'unknown',reason:'inspect_local_room'});
+    }
+    const adapter=route.location==='local'?go:cloud;
+    // The dispatched worker owns its child. Never kill a PID read from disk.
+    let timer,result;
+    if(adapter===go){
+      const stop=new AbortController();
+      q.signal=stop.signal;
+      timer=setInterval(()=>{
+        try{if(c.job(id).stopRequested)stop.abort()}catch{stop.abort()}
+      },300);
+    }
+    try{
+      if(route.location==='local'&&j.target==='agy'){
+        check(route.localLead&&route.noExtraCost&&j.position?.split('.')[0]==='lead'&&
+          route.model==='gemini-4-neon-'+route.effort&&!route.remote,'invalid local Lead');
+        if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
+        const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,
+          authorized:true,disposable:true,mode:'raw',prompt},q.signal);
+        const valid=a.state==='returned'&&(!a.provider?.model||a.provider.model===j.model)&&
+          (!a.provider?.effort||a.provider.effort===j.effort);
+        return c.receive(id,{...a,state:valid?'returned':'unknown',source:'agy-local',
+          ...(!valid?{reason:'inspect_original_lead'}:{})});
+      }
+      result=await adapter.send(route,q);
+    }finally{clearInterval(timer)}
+    return c.receive(id,{...result,source:route.location==='local'?'opencode':'official-cloud'});
+  }catch{
+    const latest=c.job(id);
+    if(active(latest))c.receive(id,{state:latest.dispatched?'unknown':'blocked',reason:'check_original'});
+  }
+}
+function runtime(config){
+  const {project,routes,demo}=config,c=controller(config);
+  function bound(j,lookup=false){
+    const r=routes.find(r=>r.online===true&&(routeKey(r)===j.routeHash||
+      lookup&&j.lookupHash&&lookupKey(r)===j.lookupHash));
+    check(r,'original route unavailable');
+    return r;
+  }
+  async function submit(request,prior){
+    if(request.target==='kimi')check(request.acceptance===true&&typeof request.prompt==='string'&&
+      request.step==='final-'+request.candidate&&request.previewDigest===hash(request.prompt),'unverified final preview');
+    const j=c.reserve({...request,viaPi:true},prior),route=bound(j);
+    const {id,prompt}=j;
+    if(route.manual){
+      check(j.target==='agy'&&request.handoff===true&&c.claim(id),'manual approval required');
+      let argv;
+      try{argv=cloud.agyHandoff(route)}catch{return c.receive(id,{state:'blocked',reason:'invalid_handoff'})}
+      if(!c.permit(id))return c.receive(id,{state:'blocked',reason:'not_permitted'});
+      return {id,task:j.task,state:'waiting',argv,prompt,manual:true};
+    }
+    const queued=await launch({id,project,prompt,route,poolPolicy:poolPolicy(routes,route),demo}).catch(()=>false);
+    if(!queued&&c.claim(id))c.receive(id,{state:'blocked',reason:'launch_failed'});
+    return {id,number:j.number,task:j.task,step:j.step,...(j.position?{position:j.position,route:j.route,effort:j.effort}:{}),target:j.target,state:c.job(id).state,location:j.location};
+  }
+  async function inspect(id){
+    const j=c.job(id);
+    if(!active(j)||demo)return j;
+    c.checkBinding(j.id);
+    if(j.local)return (await localRead(c,j))||j;
+    if(!j.manual&&j.location==='cloud'&&j.remoteId){
+      const r=await cloud.inspect(bound(j,true),j.remoteId);
+      return c.receive(j.id,r);
+    }
+    return j;
+  }
+  function manual(id,raw){
+    const j=c.job(id);
+    check(j.manual&&j.target==='agy'&&j.remoteId&&['waiting','returned','stale'].includes(j.state),'no manual task');
+    c.checkBinding(j.id);
+    let frozen=j.manualIdentity;
+    if(!frozen){
+      // RC1 did not persist an inbound snapshot. Match its original, pinned
+      // destination even if the route has since been disabled or expired.
+      const r=routes.find(r=>r.id===j.route&&routeKey(r)===j.routeHash);
+      check(r?.manual&&r.remote?.conversation===j.remoteId,'original route unavailable');
+      frozen={projectHash:hash(r.remote.project),conversation:j.remoteId,model:j.model,effort:j.effort};
+    }
+    const receipt=cloud.agyReceipt(null,raw,{confirmed:true,id:j.id,frozen});
+    if(j.state!=='waiting')check(j.digest===hash(receipt.output),'receipt already closed');
+    return c.receive(j.id,{...receipt,source:'manual'});
+  }
+  async function recover(){
+    if(demo)return [];
+    const pending=c.status().pending.map(s=>c.job(s.id)).filter(j=>j.local||
+      (j.target==='codex'&&j.location==='cloud'&&j.remoteId));
+    // One bounded startup pass only. Reopening the host is not consent to resubmit.
+    return Promise.allSettled(pending.slice(0,4).map(j=>inspect(j.id)));
+  }
+  return {c,config,submit,inspect,manual,recover};
+}
+module.exports={runtime,worker,openLocal};
+if(require.main===module&&process.argv[2]==='worker'){
+  (async()=>{
+    let input='';process.stdin.setEncoding('utf8');
+    for await(const part of process.stdin){input+=part;check(input.length<=256*1024)}
+    await worker(JSON.parse(input));
+  })().catch(()=>{process.exitCode=1});
+}

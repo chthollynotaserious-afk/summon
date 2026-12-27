@@ -1,0 +1,42 @@
+{
+  "project": "replace-with-stable-project-id",
+  "budget": 8,
+  "routes": [
+    {
+      "id": "codex-cloud", "target": "codex", "location": "cloud",
+      "model": "replace-model", "effort": "medium", "tools": ["text"],
+      "authorized": false, "billing": "unknown", "online": false, "readOnlyVerified": false,
+      "remote": {"verified": false, "environment": "replace-env", "branch": "main",
+        "model": "replace-model", "effort": "medium"}
+    },
+    {
+      "id": "claude-cloud", "target": "claude", "location": "cloud",
+      "model": "opus", "effort": "medium", "tools": ["text"],
+      "authorized": false, "billing": "unknown", "online": false, "readOnlyVerified": false,
+      "remote": {"verified": false, "session": "replace-session", "model": "opus", "effort": "medium"}
+    },
+    {
+      "id": "agy-remote", "target": "agy", "location": "cloud", "manual": true,
+      "model": "gemini-4-neon-low", "effort": "low", "tools": ["text"],
+      "authorized": false, "billing": "unknown", "online": false, "readOnlyVerified": false,
+      "remote": {"verified": false, "project": "replace-project", "conversation": "replace-conversation"}
+    },
+    {
+      "id": "agy-linux", "target": "agy", "location": "linux",
+      "model": "gemini-4-neon-low", "effort": "low", "tools": ["text"],
+      "authorized": false, "billing": "unknown", "online": false, "readOnlyVerified": false
+    },
+    {
+      "id": "ds-go", "target": "ds", "location": "local", "pool": "go",
+      "model": "opencode-go/deepseek-v4.1-flash", "effort": "default", "tools": ["text"],
+      "authorized": false, "billing": "unknown", "online": false, "readOnlyVerified": false,
+      "pinnedOnly": false
+    },
+    {
+      "id": "kimi-final", "target": "kimi", "location": "local", "pool": "go",
+      "model": "opencode-go/kimi-k3.2-flash", "effort": "default", "tools": ["text"],
+      "authorized": false, "billing": "unknown", "online": false, "readOnlyVerified": false,
+      "pinnedOnly": false
+    }
+  ]
+}
