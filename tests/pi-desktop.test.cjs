@@ -561,6 +561,7 @@ test('member suggestions use the actual seat, quota and pause state without prob
   assert.equal(member('lead').mentionable,false);
   await w.agree('/summon resume');
   assert.equal(member('lead').mentionable,true);
+  const pending=await w.preview('@Lead 确认前额度变化');
   require('../src/pi/quota.cjs').save(f.a.id,f.project,'synthetic',
     [{id:'weekly',remaining:.08,resetAt:Date.now()+100000}],Date.now());
   await w.act('refresh');
@@ -570,6 +571,8 @@ test('member suggestions use the actual seat, quota and pause state without prob
   assert.equal(pool('blue').tag,'未知 · 停派');
   assert.equal(pool('blue').remaining,undefined);
   assert.equal(pool('green').tag,'未知');
+  await w.answer(pending);
+  assert.match(w.last('note').body,/lead · .*周余量低于停派线/);
   assert.equal(member('review').mentionable,true);
   assert.deepEqual(f.c.board().jobs,[]);
   assert.deepEqual([f.a,f.b,f.other].map(x=>f.calls(x).length),[0,0,0]);

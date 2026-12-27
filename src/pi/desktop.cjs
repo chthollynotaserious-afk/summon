@@ -34,7 +34,7 @@ const clip=(s,n)=>s.length<=n?s:s.slice(0,n).toWellFormed()+'…';
 const role=x=>x==='triage'?'Kimi':x[0].toUpperCase()+x.slice(1);
 const time=t=>Number.isSafeInteger(t)?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
 function friendly(reason=''){
-  const low=/weekly quota below stop line: (\w+)/.exec(reason);
+  const low=/weekly quota below stop line: ([\w-]+)/.exec(reason);
   if(low)return low[1].toUpperCase()+' 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。';
   const messages=new Map([
     ['original revision unavailable','这条记录不支持原单重做。需要修改时，请另发一条新消息。'],
@@ -400,8 +400,14 @@ function attach(runtime,write,shutdown,updates,launchProject){
         else if(/^\/summon (pause|resume)\b/.test(turn.line))note('控制状态已更新','不会重新发送原任务。');
         else if(reply.result?.startsWith?.('未转交 · '))note('未转交',reply.result);
         else if(turn.tickets.length===1&&c.board().jobs.some(j=>'#'+j.number===turn.tickets[0]&&j.position==='triage'))note('Kimi',reply.result);
-        else if(turn.tickets.length)note('工单已登记 '+turn.tickets.join('、'),'请查看各收件人的实际状态。\n'+reply.result);
-        else note('处理结果',reply.result||'请查看任务列表。');
+        else {
+          // A per-recipient refusal after approval is a settled result.
+          // Keep every recipient, including any already registered tickets.
+          const summary=reply.result?.replace?.(/^([\w.-]+ · )(weekly quota below stop line: [\w-]+)$/gm,
+            (_,name,reason)=>name+friendly(reason))||reply.result;
+          if(turn.tickets.length)note('工单已登记 '+turn.tickets.join('、'),'请查看各收件人的实际状态。\n'+summary);
+          else note('处理结果',summary||'请查看任务列表。');
+        }
       }
       refresh();
     }catch(e){
