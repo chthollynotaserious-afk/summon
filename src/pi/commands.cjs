@@ -10,6 +10,7 @@ const text=s=>String(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066
 const split=s=>{const m=/^(\S+)(?:\s+([\s\S]*))?$/.exec(s.trimStart());return m?[m[1],m[2]||'']:['','']};
 const normal=t=>targets.includes(t)&&t!=='kimi';
 const help=[
+  '/summon ui 本机群聊 · STOP 急停 · /summon floor <周剩余百分比>',
   '/summon once 单次只读任务',
   '/summon slot grant <路线> next|#主单号|ISO时间|manual · slot revoke work.<目标>',
   '/summon slot [set <岗位> <路线> | drop <岗位>] · run <岗位> 原话 · join <主单号> <岗位> 原话 · close <单号>',
@@ -103,8 +104,8 @@ function status(r){
       '锁版本='+s.leases[x.target].epoch,x.bindingVersion!==undefined?'绑定版本='+x.bindingVersion:'',cfg.manual?'仅手工':''].join(' ');
   });
   const jobs=[...new Map([...s.pending,...s.recent].map(j=>[j.id,j])).values()];
-  return [...widget(r,80,s),...info,...(s.codexQuota?[s.codexQuota.source+' · '+new Date(s.codexQuota.at).toISOString()+' · '+(s.codexQuota.fresh?'fresh':'stale')]:[]),...(s.agyQuota?[s.agyQuota.source+' · '+new Date(s.agyQuota.at).toISOString()+' · '+(s.agyQuota.fresh?'fresh':'stale')]:[]),'IDE 自动识别 UNKNOWN · 空闲仅指本账本 · 跨机同步 UNKNOWN',
-    ...jobs.map(j=>['#'+j.number,j.id,j.task+'@'+j.version,j.step+'#'+j.attempt,j.phase,j.target,j.state,j.reason,
+  return [...widget(r,80,s),'周剩余停工线 '+(s.weeklyFloor??10)+'%',...info,...(s.codexQuota?[s.codexQuota.source+' · '+new Date(s.codexQuota.at).toISOString()+' · '+(s.codexQuota.fresh?'fresh':'stale')]:[]),...(s.agyQuota?[s.agyQuota.source+' · '+new Date(s.agyQuota.at).toISOString()+' · '+(s.agyQuota.fresh?'fresh':'stale')]:[]),'IDE 自动识别 UNKNOWN · 空闲仅指本账本 · 跨机同步 UNKNOWN',
+    ...jobs.map(j=>['#'+j.number,j.id,j.task+'@'+j.version,j.step+'#'+j.attempt,j.phase,j.target,j.state,j.reason,j.group?'group='+j.group:'',
       j.countDispute?'用量待核':j.meterGap?'计数待核':''].filter(Boolean).join(' '))].join('\n');
 }
 const named=(target,prompt)=>({prompt,target,...(target==='ds'?{location:'local',reason:'local-cli',general:true}:{})});
@@ -114,7 +115,7 @@ function checkedPrompt(p){
   return p;
 }
 function show(j){
-  return [j.position?'岗位 '+j.position+' · 路线 '+j.route+(j.closed?' · 已结束':''):'',j.target+' · '+j.state+' · '+j.id+' · '+j.task+'@'+j.version+' · '+j.step+'#'+j.attempt,
+  return [j.group?'群 '+j.group:'',j.position?'岗位 '+j.position+' · 路线 '+j.route+(j.closed?' · 已结束':''):'',j.target+' · '+j.state+' · '+j.id+' · '+j.task+'@'+j.version+' · '+j.step+'#'+j.attempt,
     '请求 '+j.model+' / '+j.effort+' · 实际 '+(j.provider?.model||'UNKNOWN')+(j.reportedModel?' · 人工报告 '+j.reportedModel:'')+' · '+j.location+
       ' · 原单 '+(j.remoteId||j.local?.room||'UNKNOWN')+' · '+(j.source||'UNKNOWN'),
     !j.lead&&(j.staged||j.reviewHistory)?(wish.acceptance(j)||'候选未验收'):'',
@@ -323,6 +324,7 @@ async function intake(r,line,confirm){
 // needs the configured desk; a failed classification never uses the focus.
 async function ask(r,line,confirm,mode,localCommand=false){
   const s=line.trim();
+  if(/^(STOP|急停|\/summon\s+stop)$/i.test(s))return command(r,'stop',confirm);
   if(!mode){
     const quick={急停:'stop',状态:'status',查看状态:'status',暂停:'pause',恢复:'resume',自动路由:'auto',用量:'usage'};
     if(Object.hasOwn(quick,s))return command(r,quick[s],confirm);
@@ -382,6 +384,7 @@ async function command(r,args,confirm){
     case 'session':
       check(rest==='new','expected session new');
       await human('开启新前台统计会话，保留原单与预算');return c.resetWindow(true);
+    case 'floor':check(/^\d+(?:\.\d+)?$/.test(rest),'expected weekly remaining percent');return '周剩余停工线 '+c.weeklyFloor(Number(rest))+'%';
     case 'quota':{
       check(['agy','codex'].includes(rest)&&!config.demo,'only AGY and Codex metadata supported');
       const reading=await require('./quota.cjs')[rest==='agy'?'update':'updateCodex'](config.project);
@@ -439,7 +442,7 @@ async function command(r,args,confirm){
     case 'submit':{
       const q=parse(rest);
       const manualRetry=q.handoff===true&&q.target==='agy'&&q.retry===true&&q.phase==='handoff'&&valid(q.task);
-      check(q.position===undefined&&!q.acceptance&&q.target!=='kimi'&&(!q.handoff||manualRetry),'use final or handoff');
+      check(q.uiApproval===undefined&&q.position===undefined&&!q.acceptance&&q.target!=='kimi'&&(!q.handoff||manualRetry),'use final or handoff');
       checkedPrompt(q.prompt);
       if(q.evidence!==undefined)checkedPrompt(q.evidence);
       if(q.includeMemory===true)await human('确认将该项目中对目标可见的已核记忆附在本次请求中\n'+rest);
@@ -561,4 +564,4 @@ async function command(r,args,confirm){
     default:throw Error('unknown command · /summon help');
   }
 }
-module.exports={command,ask,footer,labels,widget,usageQuery,show,text};
+module.exports={checkedPrompt,command,ask,footer,labels,widget,usageQuery,show,text};

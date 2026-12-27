@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Summon UI v2</title>
 <style>
-:root{color-scheme:light dark;--bg:#f2f3f5;--panel:#fff;--ink:#1d1f23;--dim:#6f7682;--line:#e0e3e8;--mine:#cfe4ff;--ac:#2f6fed;--ok:#1a8a55;--warn:#b07a10;--bad:#c93c3c}
-@media (prefers-color-scheme:dark){:root{--bg:#16171a;--panel:#202226;--ink:#e8e9ec;--dim:#959aa4;--line:#33363c;--mine:#1f3a66;--ac:#6c9bff;--ok:#4cc38a;--warn:#e0b23a;--bad:#ff7b72}}
+:root{color-scheme:light;--bg:#f2f3f5;--panel:#fff;--ink:#1d1f23;--dim:#6f7682;--line:#e0e3e8;--mine:#cfe4ff;--ac:#2f6fed;--ok:#1a8a55;--warn:#b07a10;--bad:#c93c3c}
+:root[data-theme=dark]{color-scheme:dark;--bg:#16171a;--panel:#202226;--ink:#e8e9ec;--dim:#959aa4;--line:#33363c;--mine:#1f3a66;--ac:#6c9bff;--ok:#4cc38a;--warn:#e0b23a;--bad:#ff7b72}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -55,14 +55,85 @@ nav #newg{border:1px dashed var(--line);justify-content:center;color:var(--dim)}
 #grp{width:min(360px,94vw)}#grp::backdrop{background:#0008}#grp label{display:flex;gap:8px;margin:6px 0}#grp input[type=text]{width:100%}
 #demo button{font-size:12px;padding:3px 8px;margin:0 4px 4px 0}
 @media (max-width:760px){main{flex-direction:column}nav{width:auto;display:flex;gap:4px;border-right:0;border-bottom:1px solid var(--line);padding:6px}nav button{width:auto;flex:none;margin:0}aside{width:auto;max-height:46vh;border-left:0;border-top:1px solid var(--line)}.m{max-width:100%}}
+#confirm{min-height:0;overflow:auto;overflow-wrap:anywhere}#confirm pre,.card,.bub{overflow-wrap:anywhere;min-width:0}#chat{min-height:0} @media(max-width:760px){section:has(#confirm[style*="block"]) + aside{max-height:18vh}#confirm pre{max-height:23vh}}
+/* Same palette and controls in the prototype and Pi. */
+body{height:100dvh}
+button:not(:disabled):hover{background-color:var(--bg);border-color:var(--dim)}
+button.pri:not(:disabled):hover{background-color:var(--ac);filter:brightness(.94)}
+:is(input,select,button,summary):focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+summary{cursor:pointer;color:var(--ac)}
+small,.muted{color:var(--dim);font-size:12px}
+.ok,.card .ok{color:var(--ok)}
+.live header{padding:10px 16px}
+.live header b{letter-spacing:-.4px;font-size:18px}
+.live #deskSw{border:0;opacity:1;color:var(--dim);padding:4px}
+.live nav h3{padding-left:10px;margin:6px 0 10px}
+.live nav button{font-size:13px;padding:8px;overflow-wrap:anywhere}
+.live nav button.on{color:var(--ac);font-weight:600;border-color:transparent;background:color-mix(in srgb,var(--ac) 9%,transparent)}
+.live nav button:last-child{color:var(--dim)}
+.room-title,.line{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.room-title{padding:13px 18px;border-bottom:1px solid var(--line);background:var(--panel);overflow-wrap:anywhere}
+.room-title small{flex:none}
+.live #chat{padding:16px 20px}
+.live .history{display:flex;align-items:center;flex-direction:column;gap:7px;margin:4px auto 18px}
+.live .history button{font-size:12px;background:var(--panel);color:var(--dim)}
+.live .m{margin-bottom:14px}
+.live .bub{padding:10px 14px;border-radius:12px;line-height:1.65}
+.live .bub details div{padding-top:10px}
+.live form.in{padding:14px 16px}
+.live form.in input{padding:8px 12px}
+.live #confirm{padding:12px 16px;border-top:1px solid var(--line)}
+.live #confirm p{font-weight:600;font-size:13px}
+.live #confirm pre{font:inherit;font-size:13px;line-height:1.8;padding:8px 12px}
+.live #confirm details{margin:0 0 10px;font-size:12px}
+.live aside{padding:14px}
+.live aside h3{margin:18px 0 8px;font-size:13px}
+.live #stop{background:color-mix(in srgb,var(--bad) 5%,transparent);border-color:color-mix(in srgb,var(--bad) 36%,transparent)}
+.live .card{padding:10px 12px;margin:6px 0}
+.live .card b{font-size:13px}
+.live .av{background:#fff;border:1px solid var(--line)}
+.live .av img.logo{width:64%;height:64%;object-fit:contain}
+.live .seat button,.live .line button{border:0;padding:0;color:var(--ac);font-weight:600}
+.live #quota button,.live .task button,.live #need button{font-size:12px;padding:4px 8px}
+.live .task button,.live #need button,.live #quota>button,.live #set>button{margin:5px 5px 0 0}
+.live .task small{margin:3px 0}
+.live #quota .line small{margin-right:auto}
+.live #quota .av{width:26px;height:26px}
+.live .pools{margin-top:10px}
+.live .pools .card{font-size:12px;color:var(--dim);padding:4px 0;margin:0;border:0}
+.live #set h3{margin:16px 0 10px}
+.live #set .row select{flex:1;min-width:0}
+.live #set .row b{overflow-wrap:anywhere}
+.live #set hr{border:none;border-top:1px solid var(--line);margin:16px 0 8px}
+@media(max-width:760px){
+ .live header{gap:6px;padding:8px 10px}
+ .live header b{font-size:16px}
+ .live header small{order:5;flex-basis:100%;font-size:11px}
+ .live nav h3,.room-title{display:none}
+ .live nav button{padding:5px 8px}
+ .live aside,.live #chat,.live form.in,.live #confirm{padding:10px}
+ .live form.in{gap:6px}
+ .live form.in button{font-size:13px;padding:5px 8px}
+ .live #confirm pre{max-height:17vh}
+ .live #chat{padding-top:5px}
+ .live #chat .history{margin-bottom:8px}
+ .live .m{margin-bottom:6px}
+ .live .bub{padding:6px 10px}
+}
+#theme{display:grid;place-items:center;width:33px;height:33px;padding:0}
+[data-theme=dark] #theme svg{transform:rotate(180deg)}
+[data-theme=dark] button.pri{color:#101725}
+@media(max-width:760px){header small{order:5;flex-basis:100%;font-size:11px}}
 </style>
 </head>
 <body>
 <header>
  <b>Summon</b><small>设计原型 · 全是模拟数据，不接模型和账本</small>
  <span class="sp"></span>
+ <button id="theme" type="button" aria-label="切换黑白主题"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z"/></svg></button>
  <button id="deskSw"></button><button id="pauseBtn"></button><button id="open">设置</button>
 </header>
+<script src="theme.js"></script>
 <dialog id="set">
  <h3 style="margin-top:0">换人（只能换空着的）</h3><div id="rows"></div>
  <div class="row"><select id="addPos"><option>lead.b</option><option>review.a</option><option>review.b</option><option>work.dev</option></select><select id="addRoute"></select><button type="button" id="addBtn">加人</button></div>
@@ -143,10 +214,19 @@ function say(pos,html,cmd){
  add('',p?`<div class="av" data-pos="${p.name}" data-route="${p.route}">${posLabel(p.name).slice(0,2)}${pic(p.route)}</div>`:'<div class="av">S</div>',
   p?posLabel(p.name)+' · '+r.model:'Summon',link(html)+(cmd?`<div class="cmd">→ ${esc(cmd)}</div>`:''));
 }
+let revision=0;
+function invalidate(){
+ revision++;
+ if($('#confirm').style.display==='block'){
+  $('#confirm').style.display='none';say(null,'团队、群或控制状态已变，确认作废，请重新提交。');
+ }
+}
 function ask(title,body,yes,no){
+ const pin=++revision,expires=Date.now()+60000;
+
  const c=$('#confirm');c.style.display='block';c.querySelector('p').textContent=title;c.querySelector('pre').textContent=body;
- $('#yes').onclick=()=>{c.style.display='none';yes();draw()};
- $('#no').onclick=()=>{c.style.display='none';(no||(()=>say(null,'好，什么都没发。')))();draw()};
+ $('#yes').onclick=()=>{if(pin!==revision||Date.now()>=expires)return invalidate();revision++;c.style.display='none';yes();draw()};
+ $('#no').onclick=()=>{revision++;c.style.display='none';(no||(()=>say(null,'好，什么都没发。')))();draw()};
 }
 
 /* ---------- actions: each one maps to an existing command ---------- */
@@ -169,17 +249,18 @@ function finish(j){
  j.output=j.discuss?'（示例）Lead 的直接回答。讨论不需要通过。':'（示例）结果和证据。做完不等于通过。';
  say(j.pos,`#${j.number} ${j.discuss?'回答好了。':'做完了'+(j.onDone?'。':'，等你看。')}`);if(j.onDone)j.onDone(j);to=null;draw();
 }
-function setPause(v,why){
+function setPause(v,why){invalidate();
  paused=v;say(null,v?(why||'已暂停派发。正在做的会继续做完。'):'已恢复派发。停住的不会自动重发。',v?'/summon pause':'/summon resume');draw();
 }
 function emergency(){
+ invalidate();
  paused=true;const run=jobs.filter(j=>j.state==='running');
  run.forEach(j=>{clearTimeout(j.timer);j.state=j.route==='ds'||j.route==='kimi'?'unknown':j.state;if(j.state==='running')j.timer=setTimeout(()=>finish(j),2600)});
  say(null,'STOP：不再派新任务，并尝试中断本机正在跑的。云端那边可能停不下来，先查状态。','/summon stop');draw();
 }
 function send(text){
  const s=text.trim();mine(s);
- const quick={急停:emergency,暂停:()=>setPause(true),恢复:()=>askResume(),状态:status,查看状态:status};
+ const quick={STOP:emergency,急停:emergency,暂停:()=>setPause(true),恢复:()=>askResume(),状态:status,查看状态:status};
  if(quick[s])return quick[s]();
  let m;
  if(m=s.match(/^\/summon\s+(status|stop|pause|resume)$/))return ({status,stop:emergency,pause:()=>setPause(true),resume:askResume})[m[1]]();
@@ -228,7 +309,7 @@ function act(kind,n){
 }
 
 /* ---------- groups ---------- */
-function openGroup(g){
+function openGroup(g){invalidate();
  // a pending question never follows you into another group
  if($('#confirm').style.display==='block'){$('#confirm').style.display='none';say(null,'切换了群，刚才那条没发。')}
  G=g;$('#who').close();$('#chat').replaceChildren(g.log);$('#chat').scrollTop=1e9;draw();
@@ -338,13 +419,13 @@ document.addEventListener('click',e=>{
  if(t.dataset.go){w.close();return show(+t.dataset.go)}
  if(t.dataset.act)return act(t.dataset.act,+t.dataset.n);
  if(t.dataset.demo)return DEMOS[t.dataset.demo]();
- if(t.dataset.drop){const n=t.dataset.drop;positions=positions.filter(p=>p.name!==n);groups.forEach(g=>g.members=g.members.filter(m=>m!==n));say(null,posLabel(n)+' 已移除。','/summon slot drop '+n);return draw()}
+ if(t.dataset.drop){invalidate();const n=t.dataset.drop;positions=positions.filter(p=>p.name!==n);groups.forEach(g=>g.members=g.members.filter(m=>m!==n));say(null,posLabel(n)+' 已移除。','/summon slot drop '+n);return draw()}
 });
-document.addEventListener('change',e=>{const n=e.target.dataset.slot;if(n){const p=positions.find(x=>x.name===n);p.route=e.target.value;say(null,`${posLabel(n)} 换成 ${ROUTES[p.route].model}。`,`/summon slot set ${n} ${p.route}`);draw()}});
-$('#addBtn').onclick=()=>{const n=$('#addPos').value,r=$('#addRoute').value;const had=positions.find(p=>p.name===n);if(had){if(inGroup(G,had))return say(null,posLabel(n)+' 这个位置已经有人了。');G.members.push(n);say(null,`${posLabel(n)} 进了本群。`);return draw()}positions.push({name:n,route:r});G.members.push(n);say(null,`加了 ${posLabel(n)}：${ROUTES[r].model}。加人不会自动派活。`,`/summon slot set ${n} ${r}`);draw()};
+document.addEventListener('change',e=>{const n=e.target.dataset.slot;if(n){invalidate();const p=positions.find(x=>x.name===n);p.route=e.target.value;say(null,`${posLabel(n)} 换成 ${ROUTES[p.route].model}。`,`/summon slot set ${n} ${p.route}`);draw()}});
+$('#addBtn').onclick=()=>{invalidate();const n=$('#addPos').value,r=$('#addRoute').value;const had=positions.find(p=>p.name===n);if(had){if(inGroup(G,had))return say(null,posLabel(n)+' 这个位置已经有人了。');G.members.push(n);say(null,`${posLabel(n)} 进了本群。`);return draw()}positions.push({name:n,route:r});G.members.push(n);say(null,`加了 ${posLabel(n)}：${ROUTES[r].model}。加人不会自动派活。`,`/summon slot set ${n} ${r}`);draw()};
 $('#addPos').onchange=drawSettings;
 $('#open').onclick=()=>{$('#set').showModal();drawSettings()};
-$('#deskSw').onclick=()=>{deskOn=!deskOn;say(null,deskOn?'Desk 开了（原型开关；真实版由配置决定）。':'Desk 关了：随口说的话不会发出去。');draw()};
+$('#deskSw').onclick=()=>{invalidate();deskOn=!deskOn;say(null,deskOn?'Desk 开了（原型开关；真实版由配置决定）。':'Desk 关了：随口说的话不会发出去。');draw()};
 $('#pauseBtn').onclick=()=>paused?askResume():setPause(true);
 $('#stop').onclick=emergency;
 $('#once').onclick=()=>{once();draw()};

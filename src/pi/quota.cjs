@@ -32,6 +32,13 @@ function current(get,project,now=Date.now(),target='agy'){
   return {...r,fresh:latest&&!held&&r.windows.length>0&&timely(r.at,r.windows,now),
     ...(held?{held:true}:{}),exhausted:empty||held};
 }
+// A later five-hour-only observation must not clear a weekly stop.
+// Preserve the last comparable fraction independently of display freshness.
+const weeklyKey=(project,target)=>key(project,target)+':last-week';
+function weeklyRemaining(get,project,target){
+  const last=get(weeklyKey(project,target));
+  return last?.remaining??get(key(project,target))?.windows.find(w=>w.id.endsWith('weekly'))?.remaining;
+}
 function snapshot(project,now){
   if(!fs.existsSync(path.join(root,'room.sqlite')))return null;
   return tx(get=>current(get,project,now),true);
@@ -104,7 +111,12 @@ function save(target,project,source,windows,now,signals=[]){
       windows=[...prior.values()];
     }
     put(shared,combineGate(get(shared),db,shared,windows,signals,now,arrived));
-    if(!old||old.at<=now)put(local,{source,at:now,windows});
+    if(!old||old.at<=now){
+      const week=windows.find(w=>w.id.endsWith('weekly'));
+      const prior=weeklyRemaining(get,project,target);
+      if(week||prior!==undefined)put(weeklyKey(project,target),{remaining:week?.remaining??prior});
+      put(local,{source,at:now,windows});
+    }
     return current(get,project,arrived,target);
   });
 }
@@ -166,7 +178,7 @@ async function updateCodex(project,exec=codexLimits,now=Date.now()){
   check(windows.length||signals.some(([,empty])=>empty),'no windows');
   return save('codex',project,'codex account/rateLimits/read',windows,now,signals);
 }
-module.exports={snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
+module.exports={weeklyRemaining,snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
 
 // One anonymous subscription constraint per canonical pool in this ledger.
 // Persist observations separately from a tentative reservation: a rejected

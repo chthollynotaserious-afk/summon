@@ -15,13 +15,18 @@ fs.writeFileSync(fixture,String.raw`
   const exists=fs.existsSync;
   fs.existsSync=p=>String(p).endsWith('cli.js')||exists(p);
   cp.spawnSync=(cmd,args,opts)=>{
-    if(opts.env.SUMMON_PI_ENABLE==='PRIVATE_MARKER')console.log('started-live');
+    if(opts.env.SUMMON_PI_ENABLE==='PRIVATE_MARKER'){
+      if(opts.env.SUMMON_PI_LEVELS!=='{}'||opts.env.SUMMON_PI_LOCAL_AGY!=='private'||opts.env.SUMMON_PI_TRIAGE!=='private')throw Error();
+      console.log('started-live');
+    }
+    else if(opts.env.SUMMON_PI_LEVELS||opts.env.SUMMON_PI_LOCAL_AGY||opts.env.SUMMON_PI_TRIAGE)throw Error();
     else console.log('started-demo');
     return {status:0};
   };`);
 function run(...args){
   const p=spawnSync(process.execPath,['-r',fixture,script,...args],{cwd:dir,timeout:5000,encoding:'utf8',
     env:{...process.env,SUMMON_ROOM_HOME:home,SUMMON_PI_CONFIG:config,SUMMON_PI_ENABLE:'PRIVATE_MARKER',
+      SUMMON_PI_LEVELS:'{}',SUMMON_PI_LOCAL_AGY:'private',SUMMON_PI_TRIAGE:'private',
       HOME:dir,USERPROFILE:dir,PI_OFFLINE:'1'}});
   assert.doesNotMatch(p.stdout+p.stderr,/PRIVATE_|node:internal|\.cjs:\d+/);
   return p;

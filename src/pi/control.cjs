@@ -35,7 +35,7 @@ const sessionKey=r=>hash(JSON.stringify([r.target,r.remote?.session||r.remote?.c
   (r.remote?.environment?[r.remote.environment,r.remote.branch]:r.id)]));
 const rows=db=>db.prepare("SELECT v FROM records WHERE k GLOB 'pi:slot:*' ORDER BY rowid DESC")
   .all().map(x=>JSON.parse(x.v));
-const short=j=>({id:j.id,number:j.number,demo:j.demo,read:j.read,project:j.project,task:j.task,version:j.version,step:j.step,attempt:j.attempt,
+const short=j=>({group:j.group,id:j.id,number:j.number,demo:j.demo,read:j.read,project:j.project,task:j.task,version:j.version,step:j.step,attempt:j.attempt,
   ...(j.position?{position:j.position,closed:j.closed}:{}),route:j.route,target:j.target,location:j.location,pool:j.pool,at:j.finished??j.started??j.at,
   sessionKey:j.sessionKey,bindingVersion:j.bindingVersion,background:j.background,state:j.state,phase:j.phase,reason:j.reason,meterGap:j.meterGap});
 function digestText(text,materials){
@@ -46,7 +46,9 @@ function save(put,j){
   // The index carries only fencing metadata. Listing a long inbox should
   // never require reading all the original answer bodies.
   const {ref,epoch,memory,acceptance,candidate,candidateDigest}=j;
-  put(index(j.id),{...short(j),ref,epoch,memory,acceptance,candidate,candidateDigest});
+  put(index(j.id),{...short(j),ref,epoch,memory,acceptance,candidate,candidateDigest,
+    accepted:j.accepted,verification:j.verification?.state,stopRequested:j.stopRequested,
+    requested:j.effort,measured:j.provider?.effort});
 }
 function loadUsage(get,slots){
   const usage=slots.filter(s=>s.state!=='blocked').map(s=>({...s,state:active(s)?
@@ -198,6 +200,62 @@ function controller(config){
   // Role membership is a project-local pointer into the existing route list.
   // Resolve it under the same BEGIN IMMEDIATE as the task reservation.
   const members=key('positions',project,demo);
+  const rooms=key('ui-groups',project,demo),generation=key('ui-generation',project,demo);
+  const groups=get=>get(rooms)||[{id:'default',name:'默认群 · 终端与旧单'}];
+  const invalidate=put=>put(generation,randomUUID());
+  function createGroup(name){
+    check(typeof name==='string'&&name.trim()&&name.length<=40&&name.isWellFormed()&&
+        !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name),'invalid group');
+    return tx((get,put)=>{
+      const list=groups(get),group={id:randomUUID(),name:name.trim()};
+      check(list.length<200&&!list.some(x=>x.name===group.name),'duplicate or too many groups');
+      put(rooms,[...list,group]);return group;
+    });
+  }
+  function board(){
+    return tx((get,put,del,db)=>{
+      const versionNow=memory.version(get,project);
+      const jobs=rows(db).filter(x=>x.project===project&&x.demo===demo);
+      const choices={},available=describe(effective(get,true),[]);
+      for(const name of ['triage','lead','review','work','work.guest']){
+        choices[name]=routes.filter(r=>{
+          try{
+            resolvePosition(get,name,{route:r.id,grant:name==='work.guest'});
+            return available.some(x=>x.id===r.id&&x.state==='idle');
+          }catch{return false}
+        }).map(r=>r.id);
+      }
+      return {groups:groups(get),choices,generation:get(generation),floor:view(get).weeklyFloor??10,halted:belowFloor(get),
+        jobs:jobs.map(x=>{
+          const {number,group,position,route,target,version,closed,reason,phase,
+            verification,stopRequested,requested,measured}=x;
+          const stale=x.state==='returned'&&!current(get,x.ref?x:job(get,x.id),versionNow);
+          const accepted=x.accepted??(get(root(x.task))?.accepted?.id===x.id);
+          return {number,group:group||'default',position,route,target,version,closed,reason,phase,
+            state:stale?'stale':x.state,accepted:!stale&&accepted,verification:stale?undefined:verification,
+            stopRequested,requested,measured};
+        })};
+    });
+  }
+  function weeklyFloor(value){
+    check(Number.isFinite(value)&&value>=0&&value<=100,'expected percentage 0..100');
+    return tx((get,put)=>{
+      const p=view(get);p.weeklyFloor=value;put(pk,p);invalidate(put);return value;
+    });
+  }
+  function belowFloor(get){
+    if(demo)return false;
+    const line=view(get).weeklyFloor??10;
+    return ['codex','agy'].some(target=>{
+      return quota.weeklyRemaining(get,project,target)*100<line;
+    });
+  }
+  // Execute the same reducer up to reservation. Throwing closes the SQLite
+  // transaction without committing a ticket, seat grant or budget charge.
+  function preview(q,prior){
+    const rollback={};
+    try{reserve(q,prior,rollback)}catch(e){if(e!==rollback)throw e;return rollback.plan}
+  }
   function position(name){
     check(typeof name==='string'&&/^(?:triage|(?:lead|work|review)(?:\.[a-z0-9_-]{1,32})?)$/.test(name),'invalid position');
     return name.split('.')[0];
@@ -244,7 +302,7 @@ function controller(config){
           if(scope.revoke){
             check(old?.grant&&old.grant.id===scope.revoke,'grant changed');
             old.grant.revoked=true;
-            put(members,pins);
+            put(members,pins);invalidate(put);
             return {name,state:'revoked'};
           }
           check(!old&&route!=='-'&&scope.hash===routeKey(routes.find(x=>x.id===route)),'slot already exists or route changed');
@@ -269,7 +327,7 @@ function controller(config){
           if(busy)throw Error(name+' busy ticket '+busy.number+' '+busy.task+' '+(busy.state==='returned'?'pending close':busy.state));
           if(next)pins[name]={route,hash:routeKey(next),grant};
           else delete pins[name];
-          put(members,pins);
+          put(members,pins);invalidate(put);
         }
       }
       return Object.entries(pins).map(([name,pin])=>{
@@ -302,7 +360,7 @@ function controller(config){
       return {task:j.task,closed:true,accepted:false};
     });
   }
-  function reserve(q,prior){
+  function reserve(q,prior,rollback){
     const role=q.position===undefined?null:position(q.position);
     const {task=randomUUID(),step='main',prompt,background=false,phase='execute',required=[]}=q;
     check(valid(task)&&valid(step)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=12000&&
@@ -332,10 +390,18 @@ function controller(config){
     refreshPolicy();
     return tx((get,put,del,db)=>{
       const p=view(get),slots=rows(db);
+      const auth=q.uiApproval;
+      if(auth){
+        check(auth.generation===get(generation)&&groups(get).some(g=>g.id===auth.group)&&Date.now()<auth.expires,
+          'confirmation expired or team changed');
+      }
+      check(!belowFloor(get),'weekly quota below stop line');
       check(background||!slots.some(s=>s.project===project&&!s.background&&active(s)),'foreground pending');
       check(!stopped(p,task),'paused');
       check(!memory.conflicted(get,project),'resolve memory conflict');
       const t=get(root(task))||{version:1,accounting:2,used:0,budget,required,attempts:[],demo,pins:routes.map(routeKey),allow:q.allow??routes.map(r=>r.id)};
+      if(!t.attempts.length&&auth)t.group=auth.group;
+      if(auth)check((t.group||'default')===auth.group,'wrong group');
       check(!t.closed&&!t.accepted&&t.demo===demo,'task closed or different environment');
       check(!required.length||JSON.stringify(t.required)===JSON.stringify(required),'checks changed');
       check(Array.isArray(t.allow)&&t.allow.every(valid),'invalid allow list');
@@ -493,7 +559,18 @@ function controller(config){
       work.begin(get,put,ref,id);
       const number=(p.lastNumber||0)+1;
       p.lastNumber=number;put(key('number',project,demo,number),id);
-      const j={project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+      if(auth||rollback){
+        const plan={group:t.group||'default',position:q.position,route:route.id,target:targetId,
+          model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
+          scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
+            memory.version(get,project),q.task,step,limits,grantId,fp,t.used]))};
+        if(rollback){rollback.plan=plan;throw rollback}
+        check(q.turn||auth.plan===hash(JSON.stringify(plan)),'confirmation changed');
+        const used=key('approval',project,demo,auth.nonce);
+        check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
+        put(used,id);
+      }
+      const j={group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
@@ -532,7 +609,7 @@ function controller(config){
     refreshPolicy();
     return tx((get,put,del,db)=>{
       const j=job(get,id);
-      if(j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
+      if(belowFloor(get)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
       const selected=describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id))).find(s=>s.id===j.route);
       if(selected?.state!=='idle'||routeKey(routes.find(r=>r.id===j.route))!==j.routeHash)return false;
       if(j.manual){
@@ -766,6 +843,7 @@ function controller(config){
   }
   function pause(paused,id,interrupt=false){
     return tx((get,put,del,db)=>{
+      invalidate(put);
       const p=view(get),j=id?job(get,id):undefined;
       if(j){
         // Reuse project state and the same last-moment permit check. An
@@ -797,7 +875,7 @@ function controller(config){
       if(action==='take')check(!l.manual,'already held');
       else check(action==='release'&&l.manual&&l.project===project&&l.epoch===expected,'ownership changed');
       const next={epoch:l.epoch+1,manual:action==='take',project};
-      put(leaseKey(target),next);
+      put(leaseKey(target),next);invalidate(put);
       const p=view(get);p.window=randomUUID();put(pk,p);
       return next;
     });
@@ -923,7 +1001,7 @@ function controller(config){
       return {accepted:true,...t.accepted};
     });
   }
-  return {positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {board,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     job:id=>tx((get,put,del,db)=>{
       const j=job(get,id);
       return active(j)?j:flag(detail(get,j),disputes(get,db));

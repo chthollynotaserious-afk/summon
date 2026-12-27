@@ -14,7 +14,7 @@ export default function summon(pi){
   const {readConfig}=load('./config.cjs'),{runtime}=load('./runtime.cjs');
   const {ask,command,widget,footer,labels,text}=load('./commands.cjs');
   const usage=load('./usage.cjs'),{root}=load('../store.cjs'),fs=load('node:fs');
-  let instance,ctx,watcher,timer,refreshTimer,stamp,alive=false;
+  let web,instance,ctx,watcher,timer,refreshTimer,stamp,alive=false;
   const known=new Map(),display=new Map();
   const tty=Boolean(process.stdin.isTTY&&process.stdout.isTTY);
   // Pi status notifications replace each other. Use TUI-only entries keyed to
@@ -73,6 +73,7 @@ export default function summon(pi){
     try{refresh()}catch(e){error(e)}
   }
   function close(){
+    web?.then(s=>s.close(),()=>{});web=undefined;
     alive=false;watcher?.close();clearInterval(timer);clearTimeout(refreshTimer);
     known.clear();display.clear();stamp=undefined;instance=undefined;
   }
@@ -105,6 +106,15 @@ export default function summon(pi){
     ctx=context;
     try{
       if(!instance)throw Error('set absolute SUMMON_PI_CONFIG and reload');
+      if(fn===command&&args.trim()==='ui'){
+        if(!tty||!ctx.hasUI||!alive)throw Error('interactive Pi required');
+        const current=instance;
+        web??=load('./ui.cjs').listen(instance);
+        const server=await web;
+        if(!alive||current!==instance){server.close();return}
+        notify('浏览器打开 · 60 秒内一次有效 · 勿分享\n'+server.link());
+        return;
+      }
       const result=await fn(instance,args,confirm);
       if(tty&&(fn===ask||/^(?:(?:work|discuss|ask|submit|ds|final) |revise #)/.test(args))){
         let content=result;
