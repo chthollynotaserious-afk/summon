@@ -29,9 +29,16 @@ function fixture(home){
     USERPROFILE:home,HOME:home,APPDATA:home,LOCALAPPDATA:home,TEMP:home,TMP:home,TMPDIR:home,
     PI_OFFLINE:'1',PI_CODING_AGENT_DIR:path.join(home,'pi')};
   const compiler=path.join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
+  // Cold .NET startup competes with the offline worker matrix on Windows.
+  // Only fixture construction gets the extra headroom. Never retry the
+  // provider process or change its execution or observation deadlines.
   const p=spawnSync(compiler,['/nologo','/target:exe','/out:'+bin,path.join(source,'tests/fixtures/pi-offline-client.cs')],
-    {env,cwd:home,windowsHide:true,timeout:20000,encoding:'utf8'});
+    {env,cwd:home,windowsHide:true,timeout:120000,encoding:'utf8'});
+  if(p.error)throw p.error;
+  assert.equal(p.signal,null);
   assert.equal(p.status,0,p.stdout);
+  const output=fs.lstatSync(bin);
+  assert.ok(output.isFile()&&output.nlink===1&&output.size>0,'missing offline client');
   const config=path.join(home,'config.json');
   Object.assign(env,{SUMMON_ROOM_HOME:home,SUMMON_PI_CONFIG:config,SUMMON_PI_OPENCODE:bin,
     SUMMON_PI_ENABLE:'isolate',SUMMON_PI_SUBSCRIPTION:'no-overage',SUMMON_PI_GO:'balance-off'});
