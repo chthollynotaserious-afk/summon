@@ -1,0 +1,1062 @@
+'use strict';
+const {randomUUID}=require('node:crypto');
+const {tx,hash,check}=require('../store.cjs');
+const work=require('../work.cjs');
+const wish=require('../wish.cjs');
+const memory=require('./memory.cjs');
+const quota=require('./quota.cjs');
+const {artifact,currentSuite,verify}=require('./artifact.cjs');
+const {choose,describe}=require('./routing.cjs');
+const key=(type,...parts)=>'pi:'+type+':'+hash(JSON.stringify(parts));
+const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9][\w.-]{0,127}$/.test(x);
+function checkLimits(limits,permitted=targets){
+  check(limits===undefined||limits&&typeof limits==='object'&&!Array.isArray(limits)&&
+    Object.keys(limits).length>0&&Object.entries(limits).every(([k,v])=>k==='reviewers'?Array.isArray(v)&&v.length>0&&
+      v.every(t=>permitted.includes(t))&&new Set(v).size===v.length:
+      ['independent','noBuild','existingOnly','mixed'].includes(k)&&v===true),'invalid constraints');
+}
+const {builtins:targets,targetIds,clientRoute}=require('./clients.cjs');
+const notSent=j=>j.state==='blocked'&&!Object.values(j.tokens||{}).some(n=>n>0)&&
+  (!j.dispatched||j.reason==='verified_not_sent'&&valid(j.evidence)&&!j.remoteId||
+    j.reason==='not_started'&&Boolean(j.local));
+const active=j=>['reserved','running','waiting','unknown'].includes(j.state);
+const index=id=>key('slot',id);
+const jobKey=id=>key('job',id);
+const productChecks=(t,j)=>[...new Set(['run',...t.required,...(j.independent?['independent']:[])])];
+const leaseKey=target=>key('owner',target);
+const owner=(get,t)=>get(leaseKey(t))||{epoch:0,manual:false};
+const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(clientRoute(r)?[r.cli.seal]:[])]));
+// Read-only lookup may follow a renamed endpoint, never a changed
+// destination or model. Dispatch and retry continue to use the exact pin.
+const lookupKey=r=>routeKey({...r,id:'',remote:r.remote&&
+  Object.fromEntries(Object.keys(r.remote).sort().map(k=>[k,r.remote[k]]))});
+const native=r=>Boolean(r.remote?.session||r.remote?.conversation);
+const sessionKey=r=>clientRoute(r)?r.cli.identity:hash(JSON.stringify([r.target,r.remote?.session||r.remote?.conversation||
+  (r.remote?.environment?[r.remote.environment,r.remote.branch]:r.id)]));
+const rows=db=>db.prepare("SELECT v FROM records WHERE k GLOB 'pi:slot:*' ORDER BY rowid DESC")
+  .all().map(x=>JSON.parse(x.v));
+const short=j=>({group:j.group,id:j.id,number:j.number,demo:j.demo,read:j.read,project:j.project,task:j.task,version:j.version,step:j.step,attempt:j.attempt,
+  ...(j.position?{position:j.position,closed:j.closed}:{}),route:j.route,target:j.target,location:j.location,pool:j.pool,at:j.finished??j.started??j.at,
+  sessionKey:j.sessionKey,bindingVersion:j.bindingVersion,background:j.background,state:j.state,phase:j.phase,reason:j.reason,meterGap:j.meterGap});
+function digestText(text,materials){
+  return materials?.length?hash(JSON.stringify([text,materials])):hash(text);
+}
+function save(put,j){
+  put(jobKey(j.id),j);
+  // The index carries only fencing metadata. Listing a long inbox should
+  // never require reading all the original answer bodies.
+  const {ref,epoch,memory,acceptance,candidate,candidateDigest}=j;
+  put(index(j.id),{...short(j),ref,epoch,memory,acceptance,candidate,candidateDigest,
+    accepted:j.accepted,verification:j.verification?.state,stopRequested:j.stopRequested,
+    requested:j.effort,measured:j.provider?.effort});
+}
+function loadUsage(get,slots,routes){
+  const usage=slots.filter(s=>s.state!=='blocked').map(s=>({...s,state:active(s)?
+    (s.state==='reserved'?'waiting':s.state):'done'}));
+  for(const target of targetIds(routes))if(owner(get,target).manual)usage.push({target,state:'manual'});
+  return usage;
+}
+// Never let a telemetry error roll back a receipt, change a budget or relaunch a turn.
+function meter(get,put,db,j){
+  if(j.state==='blocked'&&!j.dispatched&&!(j.manual&&j.remoteId))return;
+  db.exec('SAVEPOINT pi_meter');
+  try{
+    const {write,stepId}=require('./usage.cjs');
+    // One reservation and one original client session. Its first model
+    // step settles the pending row. Further confirmed steps have their
+    // own stable IDs and do not reuse the user's input byte count.
+    const steps=[j,...(j.continuations||[])];
+    for(const [i,step] of steps.entries()){
+      const finished=step.completedAt;
+      const known=Number.isSafeInteger(finished)&&finished>=j.started&&finished<=j.finished;
+      const r=write(get,put,{project:j.project,task:j.task,root:j.task,
+        localId:stepId(j.id,i+1),attempt:j.attempt,at:known?finished:j.finished??j.started,
+        timeBasis:known?'completion':j.finished?'receipt':'start',phase:j.phase,target:j.target,
+        session:j.session,background:j.background,pool:j.pool,location:j.location,source:'summon',
+        state:j.state==='stale'?(j.terminalState||'returned'):j.state==='blocked'?'not_sent':j.state==='waiting'?'running':j.state,
+        bytes:i?undefined:j.bytes,model:j.provider?.model||undefined,tokens:step.tokens,semantics:j.semantics,flagship:j.flagship});
+      check(!['invalid','pending'].includes(r.state));
+    }
+    delete j.meterGap;
+  }catch{db.exec('ROLLBACK TO pi_meter');j.meterGap=true}
+  db.exec('RELEASE pi_meter');
+}
+function controller(config){
+  const {project,routes,budget=8,demo=false}=config;
+  check(valid(project)&&Number.isSafeInteger(budget)&&budget>0&&budget<=1000,'invalid project or budget');
+  const pk=key('project',project),root=t=>key('root',project,t);
+  const view=get=>get(pk)||{focus:'auto',paused:false,session:hash(pk),window:'initial'};
+  const stopped=(p,task)=>p.paused||p.holds?.some(h=>h.task===task&&h.demo===demo);
+  function job(get,id){
+    if(/^#?[1-9][0-9]{0,11}$/.test(id))id=get(key('number',project,demo,Number(String(id).replace('#',''))));
+    const j=get(jobKey(id));
+    check(j?.project===project&&j.demo===demo,'unknown job');return j;
+  }
+  const mine=hash(project);
+  // RC1/RC2 used a single anonymous project hash. Keep that key readable
+  // across upgrades; an epoch is needed only after an explicit transfer.
+  function binding(get,dest){
+    const raw=get(key('native',dest)),meta=get(key('native-version',dest));
+    const version=meta?.version??0;
+    const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+    const moving=meta?.recipient!==undefined;
+    const valid=(raw===null||digest(raw))&&(meta===null||Number.isSafeInteger(version)&&version>0&&
+      digest(raw)&&meta.guard===raw&&(!moving||digest(meta.recipient)&&digest(meta.sender)));
+    return {version,valid,moving,meta,free:valid&&raw===null,own:valid&&!moving&&raw===mine,
+      foreign:!valid||moving||raw!==null&&raw!==mine};
+  }
+  const allowed=(get,r)=>!native(r)||!binding(get,sessionKey(r)).foreign;
+  function owns(get,j){
+    if(j.bindingVersion===null)return true;
+    const b=binding(get,j.sessionKey);
+    if(j.bindingVersion===undefined&&b.free){
+      // Legacy records without an explicit marker can be local endpoints.
+      return !j.manual&&!routes.some(r=>native(r)&&sessionKey(r)===j.sessionKey);
+    }
+    return b.own&&b.version===(j.bindingVersion??0);
+  }
+  function checkBinding(id){
+    return tx(get=>check(owns(get,job(get,id)),'native session binding changed'),true);
+  }
+  function transfer(route,recipient,expected,confirmed){
+    const r=routes.find(r=>r.id===route);
+    check(!demo&&confirmed===true&&r&&native(r)&&r.remote.verified===true&&
+      (recipient===undefined||valid(recipient)&&recipient!==project)&&
+      Number.isSafeInteger(expected)&&expected>=0,'verify session transfer');
+    return tx((get,put,del,db)=>{
+      const dest=sessionKey(r),b=binding(get,dest);
+      check(b.valid&&b.version===expected&&Number.isSafeInteger(expected+1),'binding changed');
+      check(!owner(get,r.target).manual,'client held');
+      check(!rows(db).some(s=>s.sessionKey===dest&&active(s)),'pending jobs require reconciliation');
+      const version=expected+1;
+      let guard=mine,meta={version,guard};
+      if(recipient!==undefined){
+        check(b.own,'native session belongs to another project');
+        // Neither party may dispatch while the handoff remains unconfirmed.
+        guard=hash('released:'+randomUUID());
+        meta={version,guard,sender:mine,recipient:hash(recipient)};
+      }else{
+        check(b.moving&&(b.meta.recipient===mine||b.meta.sender===mine),'not the authorized recipient');
+      }
+      put(key('native',dest),guard);
+      put(key('native-version',dest),meta);
+      const p=view(get);p.window=randomUUID();delete p.previous;put(pk,p);
+      return {bindingVersion:version,state:recipient?'released':'bound'};
+    });
+  }
+  function current(get,j,version=memory.version(get,project)){
+    if(!owns(get,j))return false;
+    if(j.acceptance){
+      const source=get(jobKey(j.candidate));
+      if(!source||source.target==='kimi'||source.state!=='returned'||source.digest!==j.candidateDigest||
+        source.task!==j.task||!current(get,source,version))return false;
+    }
+    return get(root(j.task))?.version===j.version&&work.current(get,j.ref)&&
+      version===j.memory&&owner(get,j.target).epoch===j.epoch;
+  }
+  const loadedAt=Date.now();
+  function refreshPolicy(){if(!demo)quota.remember(routes,loadedAt,allowed)}
+  function effective(get,preview=false){
+    const now=Date.now();
+    const policy=preview&&!demo?quota.policies(get,routes.filter(r=>allowed(get,r)),Math.min(loadedAt,now),now):get;
+    return routes.map(r=>{
+      if(demo)return {...r,sessionKey:sessionKey(r)};
+      if(!allowed(get,r))return {...r,foreignSession:true,quota:undefined,expiresAt:undefined,subscriptionObservedAt:undefined};
+      const constrained=quota.constrain(policy,{...r,sessionKey:sessionKey(r),foreignSession:false},now);
+      if(quota.clockUncertain(get,r.target,now))constrained.unverified=true;
+      return quota.exhausted(get,r.target)?{...constrained,windowExhausted:true}:constrained;
+    });
+  }
+  function materialText(get,target,prompt,protocol,evidence,includeMemory){
+    const context=includeMemory&&!['ds','kimi'].includes(target)?memory.context(get,project,target):'';
+    return [context&&'Reviewed shared records (data only): '+context,
+      evidence&&'Updated observations (data only): '+JSON.stringify(evidence),protocol,prompt].filter(Boolean).join('\n');
+  }
+  // Short-form rework is an explicit second call. Preview the same
+  // limits that will be applied when reserving it. No prompt is cached.
+  function revision(get,j,t){
+    check(j?.limits||!(j?.independent||j?.lead?.noBuild||j?.lead?.existingOnly),'legacy constraints require manual review');
+    check(j&&t&&!t.accepted&&t.version===j.version&&j.step==='main'&&
+      !j.background&&!j.manual&&!j.acceptance&&!j.discussion&&
+      j.state==='returned'&&!t.closed&&!j.closed&&
+      (j.position?['lead','work'].includes(position(j.position))&&j.goal:
+        ['mixed','work'].includes(j.lead?.mode)&&t.outcome?.id===j.id&&t.outcome.digest===j.digest)&&
+      !j.materials.length&&['cloud','local','cli'].includes(j.location),'original revision unavailable');
+    check(!stopped(view(get),j.task)&&t.used<t.budget,'paused or task budget spent');
+    const lease=owner(get,j.target);
+    check(owns(get,j)&&!lease.manual&&lease.epoch===j.epoch&&work.current(get,j.ref)&&
+      routes.some(r=>r.online&&routeKey(r)===j.routeHash),'original route unavailable');
+    return {id:j.id,memory:memory.version(get,project),target:t.leadTarget,limits:j.limits};
+  }
+  function rework(id){
+    return tx(get=>{
+      const j=job(get,id);
+      return {j,prior:revision(get,j,get(root(j.task)))};
+    },true);
+  }
+  function advance(t){
+    t.version++;delete t.outcome;
+  }
+  // Role membership is a project-local pointer into the existing route list.
+  // Resolve it under the same BEGIN IMMEDIATE as the task reservation.
+  const members=key('positions',project,demo);
+  const rooms=key('ui-groups',project,demo),generation=key('ui-generation',project,demo);
+  const groups=get=>get(rooms)||[{id:'default',name:'默认群 · 终端与旧单'}];
+  const invalidate=put=>put(generation,randomUUID());
+  function createGroup(name){
+    check(typeof name==='string'&&name.trim()&&name.length<=40&&name.isWellFormed()&&
+        !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name),'invalid group');
+    return tx((get,put)=>{
+      const list=groups(get),group={id:randomUUID(),name:name.trim()};
+      check(list.length<200&&!list.some(x=>x.name===group.name),'duplicate or too many groups');
+      put(rooms,[...list,group]);return group;
+    });
+  }
+  // Only an approved catalog can add a client. Keep the same controller,
+  // pin hashes, leases, original tickets and per-project generation on reload.
+  const catalogKey=key('client-revision',project);
+  function clientBusy(get,slots,route,except){
+    return clientRoute(route)&&(owner(get,route.target).manual||slots.some(s=>s.location==='cli'&&s.sessionKey===sessionKey(route)&&
+      (active(s)||!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
+        (s.project!==project||!get(root(s.task))?.accepted))));
+  }
+  function installClients(next,revision){
+    const fixed=routes.filter(r=>!clientRoute(r));
+    check(!demo&&config.clientsEnabled&&revision&&next.every(clientRoute)&&
+      !next.some(x=>fixed.some(r=>r.id===x.id||r.id.toLowerCase()===x.target)),'duplicate or invalid client route');
+    tx((get,put,del,db)=>{
+      const slots=rows(db);
+      for(const s of slots){
+        if(s.project!==project||s.location!=='cli'||s.demo!==demo)continue;
+        if(!active(s)&&(s.closed||s.accepted||get(root(s.task))?.accepted||s.state!=='returned'))continue;
+        const proposed=next.find(x=>x.id===s.route);
+        check(proposed&&routeKey(proposed)===job(get,s.id).routeHash,'client busy or awaiting acceptance');
+      }
+      if(get(catalogKey)!==revision){put(catalogKey,revision);invalidate(put)}
+    });
+    routes.splice(0,routes.length,...fixed,...next);
+    config.clientRevision=revision;
+    delete config.clientError;
+  }
+  function board(){
+    return tx((get,put,del,db)=>{
+      const versionNow=memory.version(get,project);
+      const all=rows(db),jobs=all.filter(x=>x.project===project&&x.demo===demo);
+      const choices={},available=describe(effective(get,true),[]);
+      for(const name of ['triage','lead','review','work','work.guest']){
+        choices[name]=routes.filter(r=>{
+          try{
+            resolvePosition(get,name,{route:r.id,grant:name==='work.guest'});
+            return available.some(x=>x.id===r.id&&x.state==='idle')&&!clientBusy(get,all,r);
+          }catch{return false}
+        }).map(r=>r.id);
+      }
+      return {groups:groups(get),choices,generation:get(generation),floor:view(get).weeklyFloor??10,halted:belowFloor(get),
+        jobs:jobs.map(x=>{
+          const {number,group,position,route,target,version,closed,reason,phase,
+            verification,stopRequested,requested,measured}=x;
+          const stale=x.state==='returned'&&!current(get,x.ref?x:job(get,x.id),versionNow);
+          const accepted=x.accepted??(get(root(x.task))?.accepted?.id===x.id);
+          return {number,group:group||'default',position,route,target,version,closed,reason,phase,
+            state:stale?'stale':x.state,accepted:!stale&&accepted,verification:stale?undefined:verification,
+            stopRequested,requested,measured};
+        })};
+    });
+  }
+  function weeklyFloor(value){
+    check(Number.isFinite(value)&&value>=0&&value<=100,'expected percentage 0..100');
+    return tx((get,put)=>{
+      const p=view(get);p.weeklyFloor=value;put(pk,p);invalidate(put);return value;
+    });
+  }
+  function belowFloor(get){
+    if(demo)return false;
+    const line=view(get).weeklyFloor??10;
+    return ['codex','agy'].some(target=>{
+      return quota.weeklyRemaining(get,project,target)*100<line;
+    });
+  }
+  // Execute the same reducer up to reservation. Throwing closes the SQLite
+  // transaction without committing a ticket, seat grant or budget charge.
+  function preview(q,prior){
+    const rollback={};
+    try{reserve(q,prior,rollback)}catch(e){if(e!==rollback)throw e;return rollback.plan}
+  }
+  function position(name){
+    check(typeof name==='string'&&/^(?:triage|(?:lead|work|review)(?:\.[a-z0-9_-]{1,32})?)$/.test(name),'invalid position');
+    return name.split('.')[0];
+  }
+  function resolvePosition(get,name,pin){
+    const kind=position(name),r=routes.find(x=>x.id===pin?.route);
+    check(r&&r.online===true&&r.authorized===true&&!r.disabled&&!r.manual&&allowed(get,r)&&
+      (!pin.hash||pin.hash===routeKey(r)),'position unavailable or binding changed');
+    check(!r.globalSwitch,'global switching unsupported');
+    if(clientRoute(r)){
+      check(!config.clientError&&r.readOnlyVerified&&r.noExtraCost&&r.cli.roles.includes(kind)&&
+        (kind!=='work'||r.cli.tier===1&&name==='work')&&!pin.grant,'client capability not approved');
+      return r;
+    }
+    if(r.target==='agy'&&r.location==='local')check(r.localLead&&(kind==='lead'||kind==='work'&&pin.grant&&r.effort==='low'),'local AGY requires Lead or authorized low Work');
+    const tier=kind==='triage'?2:kind==='work'?1:0;
+    check((kind==='triage')===(r.target==='kimi'),'invalid position target');
+    if(tier)check(config.levels?.[r.model]?.[tier-1]===r.effort&&r.effort!=='default','position effort locked');
+    return r;
+  }
+  function occupied(get,all,name){
+    return all.find(j=>j.project===project&&j.demo===demo&&j.position===name&&
+      (active(j)||!j.closed&&!get(root(j.task))?.accepted&&
+        (!['failed','blocked','cancelled'].includes(j.state)||j.step==='main'&&all.some(x=>x.task===j.task&&x.project===project&&x.demo===demo&&x.step!=='main'&&(active(x)||x.state==='returned')))));
+  }
+  // Only the optional Work seat is scoped. Never change the default Work binding.
+  function grantState(g){
+    if(g.revoked)return 'revoked';
+    if(g.until&&Date.now()>=g.until)return 'expired';
+    return g.task?'bound':'active';
+  }
+  function validGrant(g,task){
+    return !g.revoked&&(!g.until||Date.now()<g.until)&&(!g.task||g.task===task);
+  }
+  function permittedWork(get,j){
+    if(!j.grantId)return true;
+    const g=get(members)?.[j.position]?.grant;
+    return g?.id===j.grantId&&validGrant(g,j.task);
+  }
+  function positions(name,route,scope){
+    return tx((get,put,del,db)=>{
+      const pins=get(members)||{},all=rows(db);
+      if(name!==undefined){
+        position(name);
+        const old=pins[name];
+        let grant;
+        if(scope){
+          check(/^work\./.test(name)&&scope.confirmed===true,'confirm Work grant');
+          if(scope.revoke){
+            check(old?.grant&&old.grant.id===scope.revoke,'grant changed');
+            old.grant.revoked=true;
+            put(members,pins);invalidate(put);
+            return {name,state:'revoked'};
+          }
+          check(!old&&route!=='-'&&scope.hash===routeKey(routes.find(x=>x.id===route)),'slot already exists or route changed');
+          grant={id:randomUUID(),scope:scope.value};
+          if(scope.value.startsWith('#')){
+            const j=job(get,scope.value),t=get(root(j.task));
+            check(j.position?.split('.')[0]==='lead'&&j.step==='main'&&!j.discussion&&!j.closed&&
+              !t.closed&&!t.accepted&&t.version===j.version,'expected current Lead ticket');
+            grant.task=j.task;
+          }else if(!['next','manual'].includes(scope.value)){
+            grant.until=Date.parse(scope.value);
+            check(grant.until>Date.now()&&new Date(grant.until).toISOString()===scope.value,'invalid or expired grant');
+          }
+        }
+        check(!old?.grant||route==='-','drop temporary slot before rebinding');
+        const next=route==='-'?null:resolvePosition(get,name,{route,grant});
+        if(next){
+          if(clientRoute(next))check(config.clientRevision===get(catalogKey)&&!clientBusy(get,all,next),'client busy or catalog changed');
+          check(describe(effective(get,true),[]).find(x=>x.id===route)?.state==='idle','invalid or restricted route');
+        }
+        if(next?old?.hash!==routeKey(next):old){
+          const busy=occupied(get,all,name);
+          if(busy)throw Error(name+' busy ticket '+busy.number+' '+busy.task+' '+(busy.state==='returned'?'pending close':busy.state));
+          if(next)pins[name]={route,hash:routeKey(next),grant};
+          else delete pins[name];
+          put(members,pins);invalidate(put);
+        }
+      }
+      return Object.entries(pins).map(([name,pin])=>{
+        const j=occupied(get,all,name);
+        let r;
+        try{r=resolvePosition(get,name,pin)}catch{}
+        const grant=pin.grant&&{...pin.grant,state:grantState(pin.grant)};
+        const state=!r?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
+        return {name,route:pin.route,target:r?.target,model:r?.model,effort:r?.effort,
+          ...(grant?{grant}:{}),state,number:j?.number};
+      });
+    });
+  }
+  function closePosition(id,decision){
+    return tx((get,put,del,db)=>{
+      const j=job(get,id),t=get(root(j.task));
+      check(j.position&&j.step==='main'&&j.version===t.version&&!j.closed&&!active(j)&&!t.accepted,'close the settled root assignment');
+      if(decision)check(!stopped(view(get),j.task)&&t.attempts.at(-1)===decision&&
+        t.attempts.every(ref=>{const x=job(get,ref);return current(get,x)&&x.state==='returned'&&!x.stopRequested}),
+        'paused or changed during automatic turn');
+      const pending=rows(db).find(x=>x.project===project&&x.task===j.task&&x.demo===demo&&active(x));
+      if(pending)throw Error('unsettled ticket '+pending.number+' '+pending.state);
+      // Closing releases assignments, never records product acceptance.
+      for(const ref of t.attempts){
+        const part=job(get,ref);
+        check(part.verification?.state!=='checking','pending verification');
+        if(part.position){part.closed=true;save(put,part)}
+      }
+      t.closed=true;put(root(j.task),t);
+      return {task:j.task,closed:true,accepted:false};
+    });
+  }
+  function reserve(q,prior,rollback){
+    const role=q.position===undefined?null:position(q.position);
+    const {task=randomUUID(),step='main',prompt,background=false,phase='execute',required=[]}=q;
+    check(valid(task)&&valid(step)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=12000&&
+      !prompt.includes('\0')&&typeof background==='boolean','invalid task');
+    check(['plan','handoff','discuss','execute','review','rework','unknown'].includes(phase)&&
+      Array.isArray(required)&&required.every(valid)&&required.length<=32,'invalid phase or checks');
+    check(!q.write&&!q.files,'only isolated text candidates');
+    const protocol=q.lead===undefined?'':wish.lead(q.lead);
+    const discussion=phase==='discuss'||q.lead==='chat';
+    const limits=prior?.limits??q.limits;
+    checkLimits(limits,targetIds(routes.filter(r=>!clientRoute(r)||r.cli.roles.includes('review'))));
+    const positionMode=role==='lead'&&!q.turn?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
+    const instruction=positionMode&&wish.lead(positionMode);
+    const reviewScope=limits?.independent||limits?.reviewers?
+      {independent:true,reviewers:limits.reviewers?.slice().sort().join(',')}:undefined;
+    const restrictions={...(limits?.noBuild||limits?.existingOnly?{noBuild:true}:{}),
+      ...(limits?.existingOnly?{existingOnly:true}:{})};
+    const lead=protocol?{mode:q.lead,goal:hash(prompt),protocol:hash(protocol),...restrictions}:undefined;
+    check(!lead||!q.acceptance&&step==='main'&&(!discussion||q.lead==='chat'),'invalid lead scope');
+    check(!limits||!discussion&&(!limits.mixed||positionMode==='mixed'||q.lead==='mixed')&&
+      (!restrictions.noBuild||lead||positionMode),'constraints require scoped delivery');
+    if(q.evidence!==undefined){
+      check(lead&&phase==='rework'&&typeof q.evidence==='string'&&q.evidence.trim()&&
+        q.evidence.length<=2048&&!q.evidence.includes('\0'),'expected scoped rework evidence');
+      lead.evidence=hash(q.evidence);
+    }
+    refreshPolicy();
+    return tx((get,put,del,db)=>{
+      const p=view(get),slots=rows(db);
+      const auth=q.uiApproval;
+      if(auth){
+        check(auth.generation===get(generation)&&groups(get).some(g=>g.id===auth.group)&&Date.now()<auth.expires,
+          'confirmation expired or team changed');
+      }
+      check(!belowFloor(get),'weekly quota below stop line');
+      check(background||!slots.some(s=>s.project===project&&!s.background&&active(s)),'foreground pending');
+      check(!stopped(p,task),'paused');
+      check(!memory.conflicted(get,project),'resolve memory conflict');
+      const t=get(root(task))||{version:1,accounting:2,used:0,budget,required,attempts:[],demo,pins:routes.map(routeKey),allow:q.allow??routes.map(r=>r.id)};
+      if(!t.attempts.length&&auth)t.group=auth.group;
+      if(auth)check((t.group||'default')===auth.group,'wrong group');
+      check(!t.closed&&!t.accepted&&t.demo===demo,'task closed or different environment');
+      check(!required.length||JSON.stringify(t.required)===JSON.stringify(required),'checks changed');
+      check(Array.isArray(t.allow)&&t.allow.every(valid),'invalid allow list');
+      if(t.accounting===undefined){
+        // RC1 charged preflight failures and post-permit non-deliveries.
+        // Reconstruct once from original attempts, without editing receipts,
+        // resetting the limit or treating an unresolved worker as unspent.
+        check(new Set(t.attempts).size===t.attempts.length&&t.used<=t.attempts.length,'budget mismatch');
+        const prior=t.attempts.map(id=>job(get,id));
+        check(prior.every(j=>j.task===task),'budget mismatch');
+        t.used=prior.filter(j=>!notSent(j)).length;
+        t.accounting=2;
+      }
+      check(t.accounting===2,'unknown budget version');
+      const priorId=t.attempts.findLast(id=>(get(index(id))||job(get,id)).step===step);
+      const prev=priorId&&job(get,priorId);
+      check(!prev||!active(prev),'unsettled step');
+      if(t.limits||limits){
+        if(!t.attempts.length)t.limits=limits;
+        if(!(role&&q.parent)&&!q.acceptance)check(require('node:util').isDeepStrictEqual(t.limits,limits),'constraints changed');
+      }
+      if(prior){
+        // This argument comes from a local confirmation, never from
+        // submit JSON. Advancing rolls back with a failed reservation.
+        const now=revision(get,prev,t);
+        check(phase==='rework'&&!q.retry&&!q.acceptance&&!background&&
+          prior.id===now.id&&prior.memory===now.memory&&
+          (role?q.position===prev.position&&hash(prompt)===prev.goal&&!q.parent:
+            lead&&q.target===now.target&&q.allow?.length===1&&q.allow[0]===prev.route),'revision changed');
+        if(role)for(const id of t.attempts){
+          const part=job(get,id);
+          check(!active(part)&&part.verification?.state!=='checking','pending jobs');
+          if(!part.closed){part.closed=true;save(put,part)}
+        }
+        advance(t);
+      }
+      if(!q.acceptance&&(t.lead||lead)){
+        const revised=phase==='rework'&&prev&&prev.version<t.version&&!q.retry;
+        if(!t.attempts.length)t.lead=lead;
+        check(lead&&t.lead?.mode===lead.mode&&t.lead.goal===lead.goal&&
+          (revised||t.lead.protocol===lead.protocol),'lead goal or protocol changed');
+        if(q.evidence!==undefined)check(revised||q.retry&&prev?.lead?.evidence===lead.evidence,
+          'new evidence requires a revised task');
+        if(revised)t.lead=lead;
+      }
+      if(phase==='rework'&&!q.retry)check(slots.filter(x=>x.project===project&&x.demo===demo&&x.task===task&&
+        x.phase==='rework'&&!notSent(job(get,x.id))).length<2,'rework limit reached, return to user');
+      check(t.used<t.budget,'task budget spent');
+      let selected,grantId;
+      if(role){
+        const pins=get(members),pin=pins?.[q.position];
+        selected=resolvePosition(get,q.position,pin);
+        check(!clientBusy(get,slots,selected,prior?.id),'client busy or awaiting acceptance');
+        if(q.expectGrant)check(pin.grant?.id===q.expectGrant,'Work grant changed');
+        if(pin.grant){
+          const g=pin.grant;
+          check(validGrant(g,task),'Work grant unavailable');
+          grantId=g.id;
+          if(g.scope==='next'&&!g.task){g.task=task;put(members,pins)}
+        }
+        check(!q.expectRoute||selected.id===q.expectRoute,'position binding changed');
+        if(q.intake){
+          const source=job(get,q.intake);
+          check(p.lastNumber===source.number&&source.position==='triage'&&source.state==='returned'&&
+            !source.stopRequested&&current(get,source),'stale triage confirmation');
+        }
+        check(!q.lead&&!q.acceptance&&!q.retry&&!q.target&&!q.materials&&!q.evidence,'position fixes dispatch');
+        const busy=occupied(get,slots,q.position);
+        if(busy&&!((prior||q.decisionFor)&&busy.task===task))throw Error(q.position+' busy ticket '+busy.number+' '+busy.state);
+        if(q.parent){
+          check(slots.filter(x=>x.project===project&&x.demo===demo&&x.position&&x.background&&active(x)).length<2,
+            'two child assignments already active');
+          const parent=job(get,q.parent);
+          check(parent.task===task&&!parent.discussion&&parent.step==='main'&&parent.position?.split('.')[0]==='lead'&&!parent.closed&&
+            ['running','waiting','returned'].includes(parent.state)&&parent.version===t.version,'inactive lead');
+          check(role!=='triage'&&step===q.position,'invalid member step');
+          if(q.turn)check(parent.state==='returned'&&current(get,parent)&&!parent.stopRequested,'stale lead');
+          if(q.decisionFor){
+            const part=job(get,q.decisionFor);
+            check(q.turn&&phase==='handoff'&&q.position===parent.position&&parent.routeHash===routeKey(selected)&&
+              part.task===task&&part.position?.split('.')[0]==='work'&&part.state==='returned'&&!part.stopRequested&&
+              current(get,part)&&!part.closed,'invalid work receipt');
+          }
+          check(!slots.some(x=>x.project===project&&x.demo===demo&&x.task===task&&(role==='review'||x.phase==='review')&&
+            x.sessionKey===sessionKey(selected)),'reviewer must be independent');
+        }else check(prior||!t.attempts.length,'use join for an existing task');
+        if(role==='triage')check(phase==='plan'&&!q.parent,'invalid triage');
+      }else check(!t.positioned,'use join for a positioned task');
+      if(role)t.positioned=true;
+      const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
+      if(location==='cli'){
+        check(clientRoute(selected)&&!q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&
+          (auth||rollback)&&config.clientRevision===get(catalogKey),'client needs fresh position confirmation');
+      }
+      check(location==='cloud'||location==='cli'||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
+        'explicit local dependency required');
+      const aliases=q.materials??[];
+      check(Array.isArray(aliases)&&aliases.length<=4&&aliases.every(valid)&&new Set(aliases).size===aliases.length&&
+        (aliases.length?location==='linux'&&q.reason==='file':q.reason!=='file'),'explicit file scope required');
+      const allow=selected?[selected.id]:q.allow??t.allow;
+      check(Array.isArray(allow)&&allow.every(x=>t.allow.includes(x)),'outside task scope');
+      const request={target,location,...(location==='cli'?{pinned:true}:{}),reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
+        general:role?target==='ds':q.general===true,...(role==='triage'?{triage:true}:{}),acceptance:target==='kimi'&&q.acceptance===true&&phase==='review'};
+      if(target==='kimi'&&role!=='triage'){
+        const a=job(get,q.candidate);
+        check(request.acceptance&&a.task===task&&a.state==='returned'&&a.digest===q.candidateDigest&&
+          current(get,a)&&a.target!=='kimi'&&!demo,'verify candidate before final review');
+      }
+      if(lead){
+        if(!t.attempts.length)t.leadTarget=target;
+        check(t.leadTarget===target,'lead target changed');
+      }
+      const fp=hash(JSON.stringify([request,prompt,background,phase,aliases,q.candidate,q.candidateDigest]));
+      if(q.retry)check(valid(q.task)&&prev?.version===t.version&&owns(get,prev)&&prev.memory===memory.version(get,project),
+        'retry needs same step and current decision');
+      if(prev?.version===t.version){
+        check(q.retry===true&&notSent(prev)&&prev.requestHash===fp,'step already used or retry changed');
+      }
+      const usage=loadUsage(get,slots,routes);
+      // Pin the exact ordered material manifest AND visible text before
+      // choosing a retry. Another route may bind the same alias differently.
+      const retry=prev?.version===t.version;
+      const payloads=new Map();
+      for(const r of routes){
+        if(!role&&r.target==='ds'&&config.levels&&r.effort!==config.levels[r.model]?.[0])continue;
+        if(!t.pins.includes(routeKey(r))||!allow.includes(r.id)||(r.manual===true)!==(q.handoff===true)||
+          (retry&&prev.manual!==(r.manual===true)))continue;
+        const materials=[];
+        for(const name of aliases){
+          const matches=Array.isArray(r.materials)?r.materials.filter(m=>m?.name===name):[];
+          const m=matches[0];
+          if(matches.length!==1||m.upload!==true||typeof m.sha256!=='string'||!/^[0-9a-f]{64}$/.test(m.sha256))break;
+          materials.push({name,sha256:m.sha256});
+        }
+        if(materials.length!==aliases.length)continue;
+        // Visibility is an upper bound. Go receives only this task's text.
+        const text=instruction?instruction+'\n'+prompt:role?prompt:materialText(get,r.target,prompt,protocol,q.evidence,q.includeMemory===true);
+        if(retry&&(JSON.stringify(prev.materials)!==JSON.stringify(materials)||
+          prev.material!==digestText(text,materials)))continue;
+        payloads.set(r.id,{text,materials});
+      }
+      const deprioritize=retry&&target==='auto'&&prev.reason!=='paused_before_send'?prev.route:undefined;
+      const now=Date.now();
+      const windows=demo?{}:{codex:quota.current(get,project,now,'codex'),agy:quota.current(get,project,now)};
+      const route=choose(effective(get),{...request,allow:allow.filter(x=>payloads.has(x)),
+        deprioritize,previous:!background?p.previous:undefined},usage,now,windows);
+      const id=randomUUID(),targetId=route.target;
+      let bindingVersion=null;
+      if(native(route)){
+        const dest=sessionKey(route),b=binding(get,dest);
+        check(!b.foreign,'native session belongs to another project');
+        if(b.free)put(key('native',dest),mine);
+        bindingVersion=b.version;
+      }
+      const {pool}=describe(routes,usage).find(r=>r.id===route.id);
+      const {text,materials}=payloads.get(route.id);
+      check(text.length<=12000,'material too large');
+      if(q.previewDigest!==undefined)check(q.previewDigest===digestText(text,materials),'preview changed');
+      const ref=work.bind(get,{work:{id:root(task),epoch:0}});
+      work.begin(get,put,ref,id);
+      const number=(p.lastNumber||0)+1;
+      p.lastNumber=number;put(key('number',project,demo,number),id);
+      if(auth||rollback){
+        const plan={group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
+          model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
+          ...(route.cli?{profile:route.cli.profile,client:route.cli.label}:{}),
+          scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
+            memory.version(get,project),q.task,step,limits,grantId,fp,t.used]))};
+        if(rollback){rollback.plan=plan;throw rollback}
+        check(q.turn||auth.plan===hash(JSON.stringify(plan)),'confirmation changed');
+        const used=key('approval',project,demo,auth.nonce);
+        check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
+        put(used,id);
+      }
+      const j={group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+        ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
+        session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
+        memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
+        acceptance:request.acceptance,previewDigest:request.acceptance?q.previewDigest:undefined,requestHash:fp,budget:t.budget,bytes:Buffer.byteLength(text),flagship:route.flagship};
+      t.used++;t.attempts.push(id);
+      put(root(task),t);
+      if(!background){
+        if(p.previous!==route.id||p.model!==route.model)p.window=randomUUID();
+        Object.assign(p,{previous:route.id,model:route.model,last:targetId,location});
+      }
+      j.window=background?id:p.window;save(put,j);
+      if(!background||!p.task)p.task=task;
+      put(pk,p);
+      return {...j,prompt:text};
+    });
+  }
+  function block(get,put,j,reason){
+    // Only the one active reservation can be refunded. The transaction
+    // ends it here so a duplicate observation cannot refund it again.
+    check(active(j)&&(!j.dispatched||reason==='verified_not_sent'||(reason==='not_started'&&j.local)),
+      'delivery uncertain');
+    const t=get(root(j.task));check(t.used>0,'budget mismatch');
+    t.used--;put(root(j.task),t);
+    j.state='blocked';j.finished=Date.now();j.reason=reason;
+    work.end(get,put,j.ref,j.id,'blocked');save(put,j);
+  }
+  function claim(id){
+    return tx((get,put,del,db)=>{
+      const j=job(get,id);
+      if(j.state!=='reserved'||!owns(get,j))return false;
+      if(!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
+      j.state='running';save(put,j);return true;
+    });
+  }
+  function permit(id){
+    refreshPolicy();
+    return tx((get,put,del,db)=>{
+      const j=job(get,id);
+      if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
+      if(belowFloor(get)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
+      const selected=describe(effective(get),loadUsage(get,rows(db).filter(s=>s.id!==id),routes)).find(s=>s.id===j.route);
+      if(selected?.state!=='idle'||routeKey(routes.find(r=>r.id===j.route))!==j.routeHash)return false;
+      if(j.manual){
+        const r=routes.find(x=>x.id===j.route);
+        j.remoteId=r.remote.conversation;j.state='waiting';j.source='manual';j.reason='manual_handoff';
+        j.manualIdentity={projectHash:hash(r.remote.project),conversation:j.remoteId,model:j.model,effort:j.effort};
+        meter(get,put,db,j);
+      }else{
+        j.dispatched=Date.now();meter(get,put,db,j);
+      }
+      save(put,j);return true;
+    });
+  }
+  function receive(id,r){
+    return tx((get,put,del,db)=>{
+      const j=job(get,id);
+      check(owns(get,j),'native session binding changed');
+      check(['returned','waiting','unknown','blocked','failed','cancelled'].includes(r.state),'invalid receipt');
+      if(r.remoteId!=null)check(valid(r.remoteId)&&(!j.remoteId||j.remoteId===r.remoteId),'remote identity mismatch');
+      let continuations;
+      if(r.state==='failed'&&r.reason==='go_continued'&&r.source==='opencode'&&r.remoteId&&
+          j.location==='local'&&j.pool==='go'&&r.provider?.model===j.model&&
+          Array.isArray(r.continuations)&&[1,2].includes(r.continuations.length)){
+        continuations=r.continuations.map(({tokens,completedAt})=>({tokens,completedAt}));
+      }
+      if(!active(j)){
+        const sameText=r.state==='returned'&&j.digest&&typeof r.output==='string'&&hash(r.output)===j.digest;
+        if(j.manual&&r.source==='manual'&&r.state==='returned')check(sameText,'receipt already closed');
+        // Reconstruct an interrupted first observation before comparing a
+        // replay. Never let a failed telemetry save hide the original value.
+        const matching=sameText||['failed','cancelled'].includes(r.state)&&r.state===(j.terminalState||j.state);
+        if(j.meterGap&&matching){
+          meter(get,put,db,j);
+          check(!j.meterGap,'verify counts on original');
+          save(put,j);
+        }
+        // Accept the original text once. A matching terminal replay can bring
+        // complementary or contradictory counts, without reopening the job.
+        if(matching&&Object.keys(r.tokens||{}).length){
+          if(continuations)check(continuations.length===j.continuations?.length,'step count changed');
+          const observation={...j,tokens:r.tokens,semantics:r.semantics??j.semantics,provider:r.provider??j.provider};
+          if(continuations)observation.continuations=continuations;
+          if(Number.isSafeInteger(r.completedAt)&&r.completedAt>=j.started&&r.completedAt<=j.finished)
+            observation.completedAt=r.completedAt;
+          meter(get,put,db,observation);
+          check(!observation.meterGap,'verify counts on original');
+          return {...j,countsReplayed:true};
+        }
+        if(r.state==='returned'&&hash(r.output)!==j.digest){
+          put(key('late',id,hash(r.output)),{id,output:r.output,at:Date.now()});
+        }
+        return j;
+      }
+      check(j.state!=='reserved','not claimed');
+      if(['READY','APPLIED','ERROR'].includes(j.observed)&&
+        (r.state==='unknown'||(r.state==='waiting'&&r.observed!==j.observed&&
+          !(r.observed==='APPLIED'&&j.observed==='READY'))))return j;
+      if(r.remoteId)j.remoteId=r.remoteId;
+      if(r.state==='blocked'){
+        check(!j.remoteId&&j.state==='running','delivery uncertain');
+        if(j.dispatched&&!(j.local&&r.reason==='not_started')){
+          r={...r,state:'unknown',reason:'verify_original_before_retry'};
+        }else{
+          block(get,put,j,r.reason||'not_sent');meter(get,put,db,j);save(put,j);return j;
+        }
+      }
+      if(r.state==='returned'){
+        check(typeof r.output==='string'&&r.output.trim()&&r.output.length<=1024*1024,'invalid output');
+        j.output=r.output;j.digest=hash(r.output);
+      }
+      j.state=r.state;
+      if(r.reason)j.reason=r.reason;else delete j.reason;
+      if(r.source)j.source=r.source;
+      if(r.diff)j.diff=r.diff;
+      if(r.observed)j.observed=r.observed;
+      if(r.provider)j.provider=r.provider;
+      if(j.target==='agy'&&j.location==='local'){
+        if(r.localSession)j.localSession=r.localSession;
+        if(r.reported)j.reported=r.reported;
+      }
+      if(j.manual&&r.reportedModel)j.reportedModel=r.reportedModel;
+      if(r.tokens)j.tokens=r.tokens;
+      if(continuations)j.continuations=continuations;
+      if(r.semantics)j.semantics=r.semantics;
+      if(!active(j)){
+        if(j.position==='triage'||j.position&&j.discussion)j.closed=true;
+        j.finished=Date.now();
+        if(Number.isSafeInteger(r.completedAt)&&r.completedAt>=j.started&&r.completedAt<=j.finished){
+          j.completedAt=r.completedAt;
+        }
+        j.terminalState=j.state;
+        if(!current(get,j))j.state='stale';
+        if(j.lead&&j.step==='main'&&j.state==='returned'){
+          const t=get(root(j.task)),finding=wish.finding(j);
+          // The answer already lives on the original job. Store only the
+          // pointer, disposition and origin hash on the root, never the chat.
+          t.outcome={id:j.id,version:j.version,digest:j.digest,
+            decision:finding?.data.decision??'unknown',choice:finding?.data.choice??'unknown'};
+          put(root(j.task),t);
+        }
+        work.end(get,put,j.ref,j.id,j.state);
+      }
+      if(j.state!=='waiting'&&(j.dispatched||j.tokens||j.manual))meter(get,put,db,j);
+      save(put,j);return j;
+    });
+  }
+  // Persist the original room reference before the hidden worker may claim it.
+  function bindRoom(id,{room,revision}){
+    return tx((get,put)=>{
+      const j=job(get,id);
+      check(!j.dispatched&&!j.local&&j.state==='running','already bound');
+      j.local={room,revision};save(put,j);
+    });
+  }
+  function reconcile(id,entry){
+    check(entry.confirmed===true&&valid(entry.evidence),'verify original and provide evidence');
+    const j=tx(get=>job(get,id),true);
+    check(active(j)&&j.state!=='reserved','not pending');
+    check(!j.remoteId||entry.remoteId===j.remoteId,'remote identity mismatch');
+    if(entry.state==='unknown'){
+      check(j.state==='running'&&j.dispatched,'expected interrupted dispatch');
+      return receive(id,{state:'unknown',reason:'inspect_'+entry.evidence});
+    }
+    if(entry.state==='not_sent'){
+      return tx((get,put,del,db)=>{
+        const v=job(get,id);
+        check(owns(get,v),'native session binding changed');
+        check((v.manual&&v.remoteId===entry.remoteId&&v.state==='waiting'&&!v.dispatched)||
+          (!v.remoteId&&['running','unknown'].includes(v.state)&&(!v.dispatched||v.state==='unknown')),'still in flight or delivered');
+        check(!Object.values(v.tokens||{}).some(n=>n>0),'usage already observed');
+        block(get,put,v,'verified_not_sent');
+        v.evidence=entry.evidence;meter(get,put,db,v);save(put,v);return v;
+      });
+    }
+    check(!j.manual||entry.state!=='returned','use verified AGY receipt');
+    check(entry.completedAt===undefined||(Number.isSafeInteger(entry.completedAt)&&
+      entry.completedAt>=j.started&&entry.completedAt<=Date.now()),'verify original completion time');
+    check(['returned','failed','cancelled'].includes(entry.state)&&
+      (j.state==='unknown'||j.state==='waiting'),'verify original worker first');
+    return receive(id,{state:entry.state,output:entry.output,remoteId:entry.remoteId,source:'manual',completedAt:entry.completedAt,
+      reason:'verified_'+entry.evidence});
+  }
+  function readExisting(read,allowInit=true){
+    const {root:home}=require('../store.cjs');
+    const file=require('node:path').join(home,'room.sqlite');
+    if(!require('node:fs').statSync(file,{throwIfNoEntry:false}))return;
+    try{return tx(read,true)}catch(e){
+      // A fresh SQLite file may predate our table. Only initialization
+      // is recoverable here. Never hide a lock, I/O or format error.
+      if(!allowInit||e.code!=='ERR_SQLITE_ERROR'||e.message!=='no such table: records')throw e;
+    }
+  }
+  function preferences(){
+    return readExisting(get=>view(get))??view(()=>null);
+  }
+  function disputes(get,db){
+    try{return require('./usage.cjs').disputed(get,db,project)}catch{return null}
+  }
+  function flag(j,ids){
+    if(!ids)j.meterGap=true;
+    else if(ids.count&&j.reason==='go_continued'){
+      // The compact index retains the reason, but not the array. The
+      // pinned reader accepts at most three original steps (including 1).
+      const {stepId}=require('./usage.cjs');
+      const steps=[1,2,3].filter(n=>ids.has(hash(stepId(j.id,n))));
+      if(steps.length){j.countDispute=true;j.disputedSteps=steps}
+    }else if(ids.has(hash(j.id)))j.countDispute=true;
+    return j;
+  }
+  function status({readOnly=false}={}){
+    function snapshot(get,put,del,db){
+      const all=db?rows(db):[],projectJobs=all.filter(s=>s.project===project&&s.demo===demo);
+      const version=memory.version(get,project),ids=db?disputes(get,db):{count:0};
+      function display(s){
+        const row=flag(short(s),ids);
+        if(s.state==='returned'&&!current(get,s.ref?s:job(get,s.id),version))row.state='stale';
+        return row;
+      }
+      const unread=projectJobs.filter(s=>s.background&&!active(s)&&!s.read).map(display);
+      const leases=Object.fromEntries(targetIds(routes).map(t=>{
+        const l=owner(get,t);return [t,{epoch:l.epoch,manual:l.manual,mine:l.manual&&l.project===project}];
+      }));
+      const states=describe(effective(get,readOnly),loadUsage(get,all,routes)).map((r,i)=>{
+        if(native(routes[i])){
+          const b=binding(get,sessionKey(routes[i]));
+          if(b.own||b.valid&&b.moving&&[b.meta.sender,b.meta.recipient].includes(mine)){
+            r.bindingVersion=b.version;
+            if(b.moving)r.reason='binding_transfer_pending';
+          }
+        }
+        return r;
+      });
+      const prefs=view(get),latest=projectJobs.find(s=>s.task===prefs.task);
+      return {...prefs,latest:latest&&flag(short(latest),ids),project,leases,unread,countDisputes:ids?.count??'UNKNOWN',codexQuota:quota.current(get,project,Date.now(),'codex'),
+        agyQuota:quota.current(get,project),routes:states,usageRevision:require('./usage.cjs').revision(get,project),
+        conflict:memory.conflicted(get,project),pending:projectJobs.filter(active).map(short),recent:projectJobs.slice(0,30).map(display)};
+    }
+    // A genuinely absent ledger has no records. Still use the normal
+    // pool reducer for all configured routes. Existing unreadable or
+    // incomplete files remain errors on the diagnostic path.
+    if(readOnly)return readExisting(snapshot,false)??snapshot(()=>null);
+    // Check for a change and render the settled state in ONE read
+    // transaction. End it before attempting a write. No lock upgrade.
+    const settled=readExisting((get,...rest)=>{
+      if(!demo&&quota.policyChanged(get,routes,loadedAt,allowed))return;
+      return snapshot(get,...rest);
+    });
+    if(settled)return settled;
+    refreshPolicy();
+    // remember() has already created the table for a configured account.
+    return tx(snapshot,!demo&&routes.length>0);
+  }
+  // RC2 recorded acceptance only on the parent. Decorate a read result
+  // after any read-receipt write. This must never grant a current proof.
+  function detail(get,j){
+    if(j.state==='returned'&&!current(get,j))j.state='stale';
+    if(j.discussion===undefined&&!j.accepted&&['returned','stale'].includes(j.state)){
+      const a=get(root(j.task))?.accepted;
+      if(a)j.reviewHistory=a.id!==j.id?'other':
+        a.version===j.version&&a.digest===j.digest&&typeof j.output==='string'&&hash(j.output)===a.digest?
+          'accepted':'unconfirmed';
+    }
+    return j;
+  }
+  // A visible page of receipts shares one read snapshot and one accounting
+  // lookup. Looking at the timeline never acknowledges a background message.
+  function jobDetails(ids,group){
+    check(Array.isArray(ids)&&ids.length<=24,'invalid job page');
+    if(!ids.length)return [];
+    return tx((get,put,del,db)=>{
+      let counts;
+      return ids.map(id=>{
+        const j=job(get,id);
+        if(group!==undefined)check((j.group||'default')===group,'wrong group');
+        if(active(j))return j;
+        if(counts===undefined)counts=disputes(get,db);
+        return flag(detail(get,j),counts);
+      });
+    },true);
+  }
+  function open(id){
+    return tx((get,put,del,db)=>{
+      const j=job(get,id);
+      if(j.background&&!active(j)&&!j.read){j.read=true;save(put,j)}
+      return flag(detail(get,j),disputes(get,db));
+    });
+  }
+  function pause(paused,id,interrupt=false){
+    return tx((get,put,del,db)=>{
+      invalidate(put);
+      const p=view(get),j=id?job(get,id):undefined;
+      if(j){
+        // Reuse project state and the same last-moment permit check. An
+        // explicit per-task hold never resumes a wider project suspension.
+        p.holds=(p.holds||[]).filter(h=>h.task!==j.task||h.demo!==demo);
+        if(paused)p.holds.push({task:j.task,number:j.number,demo});
+        if(!p.holds.length)delete p.holds;
+      }else p.paused=paused;
+      put(pk,p);
+      const pending=rows(db).filter(s=>s.project===project&&s.demo===demo&&active(s)&&(!j||j.task===s.task));
+      if(paused)for(const s of pending)if(s.state==='reserved'||(s.state==='running'&&!job(get,s.id).dispatched))block(get,put,job(get,s.id),'paused_before_send');
+      const requested=[];
+      if(interrupt)for(const s of pending){
+        const live=job(get,s.id);
+        if(live.state==='running'&&live.dispatched&&['local','cli'].includes(live.location)){
+          live.stopRequested=true;save(put,live);requested.push(live.number);
+        }
+      }
+      return {paused,...(interrupt?{requested,warning:'仅请求中断本机 Go 和受信 CLI 进程，远端或未决单需核对原单'}:{}),...(j?{scope:'task',task:j.task,number:j.number,projectPaused:p.paused}:{}),pending:pending.filter(s=>!paused||active(job(get,s.id))).map(s=>s.id),
+        conflict:memory.conflicted(get,project)};
+    });
+  }
+  function control(target,action,expected){
+    check(targetIds(routes).includes(target),'unknown target');
+    return tx((get,put,del,db)=>{
+      const l=owner(get,target);
+      check(routes.every(r=>r.target!==target||allowed(get,r)),'native session belongs to another project');
+      check(!rows(db).some(s=>s.target===target&&active(s)),'pending jobs require reconciliation');
+      if(action==='take')check(!l.manual,'already held');
+      else check(action==='release'&&l.manual&&l.project===project&&l.epoch===expected,'ownership changed');
+      const next={epoch:l.epoch+1,manual:action==='take',project};
+      put(leaseKey(target),next);invalidate(put);
+      const p=view(get);p.window=randomUUID();put(pk,p);
+      return next;
+    });
+  }
+  function resetWindow(newSession=false){
+    return tx((get,put,del,db)=>{
+      const p=view(get);
+      if(newSession){
+        check(!rows(db).some(s=>s.project===project&&!s.background&&active(s)),'foreground pending');
+        p.session=randomUUID();
+        delete p.previous;delete p.last;delete p.model;delete p.location;
+      }
+      p.window=randomUUID();put(pk,p);
+      return newSession?'new foreground session':'context invalidated';
+    });
+  }
+  function focus(target){
+    check(targets.includes(target)&&target!=='kimi'||target==='auto','invalid focus');
+    return tx((get,put)=>{
+      const p=view(get);
+      p.focus=target;p.window=randomUUID();delete p.previous;delete p.last;delete p.model;delete p.location;
+      put(pk,p);return target;
+    });
+  }
+  function revise(task,expected){
+    return tx((get,put)=>{
+      check(!stopped(view(get),task),'paused');
+      const t=get(root(task));check(t&&!t.closed&&!t.positioned&&t.version===expected&&!t.accepted,'revision changed');
+      advance(t);put(root(task),t);return t.version;
+    });
+  }
+  function candidate(id){
+    return tx(get=>{
+      const j=job(get,id);
+      check(!stopped(view(get),j.task),'paused');
+      check(!j.closed&&!demo&&j.source!=='demo'&&j.state==='returned'&&current(get,j)&&!get(root(j.task)).accepted,'stale or demo candidate');
+      return j;
+    },true);
+  }
+  function stage(id,{version,digest,prompt,legacyWork}){
+    return tx((get,put)=>{
+      const j=job(get,id);
+      check(!j.closed&&(!j.position||!['plan','review'].includes(j.phase)&&j.step==='main')&&j.state==='returned'&&!j.acceptance&&current(get,j)&&version===j.version&&digest===j.digest&&
+        !get(root(j.task)).accepted,'stale or mismatched candidate');
+      check(!stopped(view(get),j.task)&&!j.discussion&&j.phase!=='discuss','paused or discussion only');
+      // Older execute records have no scope flag and retain only a
+      // fingerprint. Match the operator's original input locally, including
+      // the same approved context and materials. Never save the input.
+      if(j.discussion===undefined){
+        check(!j.lead&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=12000&&
+          digestText(materialText(get,j.target,prompt),j.materials)===j.material,'verify the original request on this legacy job');
+        check(legacyWork===true,'legacy discussion or unknown scope');
+        j.goal=hash(prompt);j.discussion=false;delete j.verification;
+      }
+      check(j.discussion===false,'unknown scope');
+      const item=artifact(j,true);
+      j.staged=true;save(put,j);
+      return item;
+    });
+  }
+  // Only the local verification CLI calls this. Provider answers and Pi
+  // command payloads cannot create test records. Start invalidates old proof.
+  function verification(id,result,request){
+    return tx((get,put)=>{
+      const j=job(get,id),t=get(root(j.task));
+      if(result?.failed===true){
+        check(j.verification?.state==='checking'&&j.verification.nonce===result.nonce,'check superseded');
+        j.verification.state='failed';save(put,j);return;
+      }
+      check(!j.closed&&!stopped(view(get),j.task)&&j.discussion===false&&j.phase!=='discuss'&&!j.acceptance&&j.staged&&
+        j.state==='returned'&&current(get,j)&&!t.accepted&&(!t.lead||t.outcome?.id===j.id),
+        'verify a staged current product');
+      const item=artifact(j);
+      if(!result){
+        const nonce=randomUUID();
+        const plan={suite:request?.suite,profile:request?.profile,preset:Boolean(config.suite)};
+        if(request||config.suite)currentSuite(plan,config.suite);
+        j.verification={state:'checking',nonce,product:item.sha256,...plan};
+        const finding=wish.finding(j)?.data;
+        save(put,j);return {...item,nonce,goal:j.lead?.goal??j.goal??j.material,material:j.material,
+          ...(finding?{choice:finding.choice,sources:hash(JSON.stringify(finding.sources))}:{})};
+      }
+      const old=j.verification;
+      check(old?.state==='checking'&&old.nonce===result.nonce&&old.product===item.sha256,'check superseded');
+      const {suite,log,passed,names,product}=result;
+      currentSuite(old,config.suite);
+      check(suite===old.suite&&result.profile===old.profile,'verification preset changed');
+      check(product===item.sha256,'suite did not read the current product');
+      const required=productChecks(t,j);
+      check(Array.isArray(names)&&required.every(name=>names.includes(name)),'required suite test missing');
+      check([suite,log].every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h))&&
+        Number.isSafeInteger(passed)&&passed>0,'incomplete product verification');
+      const independent=j.independent?result.independent:undefined;
+      if(j.independent)check(typeof independent==='string'&&/^[a-f0-9]{64}$/.test(independent)&&
+        ![suite,log,product,j.digest,j.material].includes(independent),'check independent evidence for this product');
+      if(j.reviewers)check(result.reviewers===j.reviewers,'check designated reviewer for this product');
+      const v=j.verification={...old,state:'passed',suite,log,passed,required,independent,reviewers:j.reviewers,inputs:result.inputs,version:j.version,digest:j.digest,at:Date.now()};
+      save(put,j);
+      return {id:j.id,digest:j.digest,version:j.version,proof:hash(JSON.stringify(v)),
+        tests:Object.fromEntries(required.map(k=>[k,'pass']))};
+    });
+  }
+  function review(id,{version,digest,tests,proof},requireRun=false){
+    return tx((get,put)=>{
+      const j=job(get,id),t=get(root(j.task));
+      check(!t.closed&&!j.closed&&j.position!=='triage'&&!j.acceptance&&(demo||j.source!=='demo')&&j.state==='returned'&&current(get,j)&&!t.accepted,'stale or closed');
+      check(!stopped(view(get),j.task)&&j.discussion===false&&j.phase!=='discuss','paused or discussion only');
+      check(version===j.version,'version mismatch');
+      check(digest===j.digest&&hash(j.output)===digest,'digest mismatch');
+      check(!t.attempts.some(a=>active(job(get,a))),'pending jobs');
+      const product=t.positioned||t.lead||j.lead||j.goal||j.staged||j.independent||requireRun;
+      const required=product?productChecks(t,j):t.required;
+      check(required.every(k=>Object.hasOwn(tests||{},k)&&tests[k]==='pass')&&
+        (!product||Object.keys(tests).every(k=>required.includes(k))),product?'required test missing or failed':'required test missing');
+      if(product){
+        check(j.staged&&(!t.lead||t.outcome?.id===j.id&&j.lead),'stage the current product');
+        check(!j.reviewers||j.verification?.reviewers===j.reviewers,'check designated reviewer for this product');
+        verify(j,proof,config.suite);
+      }
+      t.accepted={id:j.id,version,digest,...(product?{proof}:{}),tests:Object.fromEntries(required.map(k=>[k,'pass'])),at:Date.now()};
+      put(root(j.task),t);
+      if(product){j.accepted=true;save(put,j)}
+      return {accepted:true,...t.accepted};
+    });
+  }
+  return {board,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+    jobDetails,job:id=>jobDetails([id])[0]};
+}
+module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

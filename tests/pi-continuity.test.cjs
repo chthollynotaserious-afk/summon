@@ -1,0 +1,127 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'pi-control-'));
+const {controller}=require('../src/pi/control.cjs');
+const memory=require('../src/pi/memory.cjs');
+const {hash}=require('../src/store.cjs');
+const routes=['codex','claude','agy'].map(target=>({id:target,target,model:'test',effort:'low',
+  location:'cloud',authorized:true,billing:'subscription',online:true,tools:['text'],remote:{session:'fixture-'+target}}));
+const scoped=project=>routes.map(r=>({...r,remote:{session:r.remote.session+'-'+project}}));
+const open=(project='case1',budget=3)=>controller({project,routes:scoped(project),budget});
+const ask=(target,task,extra={})=>({target,task,prompt:'read this',...extra});
+const ok=(c,j,output='raw\n')=>c.receive(j.id,{state:'returned',output});
+test('lock, overlapping background, foreground original, restart and idempotent out of order receipts',()=>{
+  const c=open();
+  c.focus('agy');
+  const a=c.reserve(ask('codex','a',{background:true})),b=c.reserve(ask('claude','b',{background:true}));
+  const f=c.reserve({prompt:'front',task:'f'});
+  for(const j of [a,b,f])assert.ok(c.claim(j.id));
+  assert.equal(c.status().pending.length,3);
+  assert.equal(ok(c,b).state,'returned');
+  assert.equal(c.status().focus,'agy');
+  assert.equal(ok(c,b).digest,hash('raw\n'));
+  assert.equal(c.receive(b.id,{state:'waiting'}).state,'returned');
+  assert.equal(open().job(b.id).output,'raw\n');
+  assert.throws(()=>open('other').job(b.id));
+  ok(c,f);ok(c,a);
+  assert.equal(c.status().pending.length,0);
+});
+test('cloud disconnect, no resubmit, no local fallback, receipt identity',()=>{
+  const c=open('disconnect'),q=ask('codex','task');
+  const a=c.reserve(q);c.claim(a.id);
+  c.receive(a.id,{state:'waiting',remoteId:'task_12345678'});
+  c.receive(a.id,{state:'unknown'});
+  const d=open('disconnect');
+  assert.throws(()=>d.reserve({...q,retry:true}),/unsettled|pending/);
+  assert.throws(()=>d.receive(a.id,{state:'returned',remoteId:'task_wrong',output:'bad'}),/identity/);
+  assert.equal(d.job(a.id).remoteId,'task_12345678');
+  assert.equal(ok(d,a).state,'returned');
+  assert.throws(()=>d.reserve(q));
+});
+test('manual takeover never steals in-flight jobs, controls across projects, cancellation fences late replies',()=>{
+  const c=open('manual'),other=open('unrelated');
+  const j=c.reserve(ask('agy','work'));c.claim(j.id);
+  assert.throws(()=>c.control('agy','take'),/pending/);
+  const event={action:'add',kind:'decision',topic:'plan',text:'cancel old plan',source:'native',evidence:['ref1'],visibility:['agy']};
+  const decision=memory.run('manual',event,{confirmed:true});
+  assert.equal(ok(c,j).state,'stale');
+  const lease=c.control('agy','take');
+  assert.throws(()=>other.reserve(ask('agy','test')),/manual/);
+  assert.throws(()=>c.control('agy','release',lease.epoch-1));
+  memory.run('manual',{...event,text:'cancelled',cancelled:true,replaces:[decision.id]},{confirmed:true});
+  c.control('agy','release',lease.epoch);
+  const next=c.reserve(ask('agy','fresh',{includeMemory:true}));assert.match(next.prompt,/cancelled/);
+  assert.ok(!c.claim(j.id));assert.ok(c.claim(next.id));ok(c,next);
+});
+test('manual pause survives quota refresh, in-flight returns; unclaimed handoff does not deadlock',()=>{
+  const c=open('pause');
+  const j=c.reserve(ask('agy','held')),k=c.reserve(ask('claude','run',{background:true}));
+  c.claim(k.id);assert.equal(c.permit(k.id),true); c.pause(true);
+  assert.equal(c.claim(j.id),false);
+  assert.equal(ok(c,k).state,'returned');
+  assert.throws(()=>open('pause').reserve(ask('codex','new')),/paused/);
+  assert.equal(c.pause(false).paused,false);
+  const r=c.reserve(ask('agy','held',{retry:true}));
+  assert.ok(c.claim(r.id));ok(c,r);
+});
+test('root budget shared across revisions, models, steps, new hosts; rework and pinned acceptance',()=>{
+  const c=open('review',3);
+  const j=c.reserve(ask('auto','root',{required:['unit','integration']}));
+  c.claim(j.id);ok(c,j);
+  const review={digest:hash('raw\n'),version:1,tests:{unit:'pass',integration:'skip'}};
+  assert.throws(()=>c.review(j.id,review),/test/);
+  review.tests.integration='pass';
+  assert.throws(()=>c.review(j.id,{...review,version:2}),/version/);
+  assert.throws(()=>c.review(j.id,{...review,digest:hash('wrong')}),/digest/);
+  c.revise('root',1);
+  assert.throws(()=>c.review(j.id,review),/stale/);
+  const k=c.reserve(ask('agy','root',{step:'fix',phase:'rework'}));c.claim(k.id);ok(c,k,'fixed');
+  const third=c.reserve(ask('claude','root',{step:'verify'}));c.claim(third.id);ok(c,third);
+  assert.throws(()=>open('review',100).reserve(ask('codex','root',{step:'new'})),/budget/);
+  assert.equal(c.review(k.id,{...review,version:2,digest:hash('fixed')}).accepted,true);
+  assert.throws(()=>c.reserve(ask('auto','root',{step:'more'})));
+});
+test('automatic handoff after confirmed not sent, identical scope and stable attempts',()=>{
+  const c=open('handoff');
+  const j=c.reserve(ask('auto','same',{allow:['codex','agy']}));
+  c.claim(j.id);c.receive(j.id,{state:'blocked',reason:'not_sent'});
+  assert.throws(()=>c.reserve(ask('claude','same',{retry:true})));
+  const r=c.reserve(ask('auto','same',{retry:true,allow:['codex','agy']}));
+  assert.notEqual(j.target,r.target);assert.equal(r.attempt,2);
+  c.claim(r.id);ok(c,r);
+});
+
+test('recovery needs an explicit lost-worker observation before an externally verified terminal result',()=>{
+  const c=open('lost'),a=c.reserve(ask('codex','orphan'));
+  c.claim(a.id);c.permit(a.id);
+  const row={confirmed:true,evidence:'checked'};
+  assert.throws(()=>c.reconcile(a.id,{...row,state:'not_sent'}));
+  assert.equal(c.reconcile(a.id,{...row,state:'unknown'}).state,'unknown');
+  assert.throws(()=>c.control('codex','take'));
+  assert.equal(c.reconcile(a.id,{...row,state:'returned',output:'verified'}).state,'returned');
+  assert.equal(c.status().pending.length,0);
+});
+test('no unbound retry, second auto foreground, unknown remote replay, or changing route under same id',()=>{
+  const c=open('fence'),q=ask('auto','a');
+  const a=c.reserve(q);c.claim(a.id);c.permit(a.id);
+  assert.throws(()=>c.reserve(ask('auto','other')),/pending/);
+  c.receive(a.id,{state:'waiting',remoteId:'task_12345678',observed:'READY'});
+  assert.equal(c.receive(a.id,{state:'waiting',observed:'PENDING'}).observed,'READY');
+  ok(c,a);
+  assert.throws(()=>c.reserve({...q,task:undefined,retry:true}));
+  assert.throws(()=>c.reserve({...q,step:'other',retry:true}));
+  const k=c.reserve(ask('agy','a',{step:'b'}));c.claim(k.id);c.receive(k.id,{state:'blocked'});
+  const changed=controller({project:'fence',routes:scoped('fence').map(r=>({...r,model:'different'}))});
+  assert.throws(()=>changed.reserve(ask('agy','a',{step:'b',retry:true})));
+  memory.run('fence',{action:'add',kind:'decision',topic:'plan',source:'native',text:'stop',evidence:['ref']},{confirmed:true});
+  assert.throws(()=>c.reserve(ask('agy','a',{step:'b',retry:true})),/decision/);
+});
+test('demo output cannot pass live acceptance; final review must bind a current candidate',()=>{
+  const c=controller({project:'mixed',routes:scoped('mixed'),demo:true}),j=c.reserve(ask('codex','demo'));
+  c.claim(j.id);c.receive(j.id,{state:'returned',source:'demo',output:'dry'});
+  assert.throws(()=>open('mixed').review(j.id,{version:1,digest:hash('dry')}));
+  const live=open('candidate'),q=live.reserve(ask('codex','root'));
+  live.claim(q.id);ok(live,q);assert.equal(live.candidate(q.id).digest,hash('raw\n'));
+  live.revise('root',1);assert.throws(()=>live.candidate(q.id));
+});

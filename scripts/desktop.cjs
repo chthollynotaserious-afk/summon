@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+'use strict';
+// Optional standalone host. No listener, dependencies or lifecycle changes to
+// Pi, MCP or headless Summon. The activation socket can only reveal a window.
+const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),os=require('node:os');
+const {spawn}=require('node:child_process');
+const base=path.resolve(__dirname,'..'),win=process.platform==='win32';
+const args=process.argv.slice(2),demo=args.includes('--demo');
+if(demo){
+  for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&name!=='SUMMON_DESKTOP_BIN')delete process.env[name];
+  process.env.SUMMON_ROOM_HOME=path.join(os.homedir(),'.summon','desktop-demo');
+  process.env.SUMMON_PI_CONFIG=path.join(base,'config','pi.demo.example.json');
+}
+const {check}=require('../src/store.cjs');
+const {readConfig}=require('../src/pi/config.cjs');
+function program(){
+  const exe=win?'summon-desktop.exe':'summon-desktop';
+  const files=[path.join(base,win?'Summon.exe':'Summon'),path.join(base,'desktop',exe),path.join(process.env.CARGO_TARGET_DIR||path.join(base,'desktop','target'),'release',exe)];
+  const file=process.env.SUMMON_DESKTOP_BIN||files.find(f=>fs.existsSync(f));
+  check(file&&path.isAbsolute(file)&&fs.statSync(file).isFile(),'请先构建 desktop/Cargo.toml 或使用试用包');
+  return file;
+}
+function guiEnvironment(){
+  const env=require('../src/summon.cjs').systemEnv();
+  for(const k of ['DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','XMODIFIERS','XDG_CURRENT_DESKTOP','XDG_RUNTIME_DIR',
+    'XDG_DATA_DIRS','XDG_DATA_HOME','DBUS_SESSION_BUS_ADDRESS','SLINT_SCALE_FACTOR','WINIT_X11_SCALE_FACTOR']){
+    if(process.env[k])env[k]=process.env[k];
+  }
+  if(process.env.SLINT_DEFAULT_FONT&&path.isAbsolute(process.env.SLINT_DEFAULT_FONT))env.SLINT_DEFAULT_FONT=process.env.SLINT_DEFAULT_FONT;
+  return env;
+}
+function activate(addr,reply,retries=10){
+  const socket=net.connect(addr);
+  let text='',connected=false;
+  socket.setTimeout(25000,()=>socket.destroy());
+  socket.on('connect',()=>{connected=true});
+  socket.on('data',b=>{text+=b;if(text.length>32)socket.destroy()});
+  socket.on('error',()=>socket.destroy());
+  socket.on('close',()=>{
+    // Simultaneous starts can reach the lock just before listen().
+    if(!connected&&retries)return setTimeout(()=>activate(addr,reply,retries-1),100);
+    reply(['opened','restored'].includes(text.trim())?'restored':'无法唤起原窗口');
+  });
+}
+function service(config,reply){
+  const {attach,instance}=require('../src/pi/desktop.cjs');
+  const {runtime}=require('../src/pi/runtime.cjs');
+  const file=program(),{address:addr,release}=instance(config);
+  if(!release)return activate(addr,reply);
+  let r,gui,shutting=false,attached=false;
+  const waiting=new Set();
+  function done(status){
+    for(const fn of waiting)fn(status);
+    waiting.clear();
+  }
+  function shutdown(){
+    if(shutting)return;
+    shutting=true;
+    done('closed');
+    gui?.session.close();
+    gui?.child.stdin.end(JSON.stringify({kind:'quit'})+'\n');
+    server.close();
+  }
+  function open(ready){
+    if(shutting)return ready('closed');
+    if(gui?.ready&&!gui.disconnected&&gui.child.exitCode===null&&!gui.child.stdin.destroyed){
+      gui.write({kind:'show'});
+      return ready('restored');
+    }
+    waiting.add(ready);
+    if(gui)return;
+    const child=spawn(file,['--attached'],{cwd:path.dirname(file),env:guiEnvironment(),shell:false,
+      windowsHide:false,stdio:['pipe','pipe','ignore']});
+    const write=event=>{
+      if(!child.stdin.destroyed&&!child.stdin.writableEnded)child.stdin.write(JSON.stringify(event)+'\n');
+    };
+    const session=attach(r,write,shutdown);
+    const connection=gui={child,write,session,ready:false};
+    const timeout=setTimeout(()=>{if(!connection.ready)child.kill()},20000);
+    function disconnect(){
+      if(connection.disconnected)return;
+      connection.disconnected=true;
+      session.close();
+    }
+    function detach(){
+      clearTimeout(timeout);
+      disconnect();
+      if(gui!==connection)return;
+      gui=null;
+      if(!connection.ready){
+        done('GUI 启动失败，请检查桌面会话、字体和运行库');
+        if(!attached)shutdown();
+      }else if(waiting.size&&!shutting)open(()=>{});
+    }
+    child.once('error',detach);
+    child.once('close',detach);
+    child.stdin.once('error',disconnect);
+    child.stdout.once('end',disconnect);
+    child.stdout.setEncoding('utf8');
+    let buffer='';
+    child.stdout.on('data',chunk=>{
+      buffer+=chunk;
+      if(buffer.length>256*1024)return child.kill();
+      let i;
+      while((i=buffer.indexOf('\n'))!==-1){
+        const line=buffer.slice(0,i);
+        buffer=buffer.slice(i+1);
+        try{
+          const request=JSON.parse(line);
+          if(!connection.ready){
+            check(request.action==='ready');
+            session.refresh(true);
+            connection.ready=true;
+            attached=true;
+            clearTimeout(timeout);
+            done('opened');
+          }else session.receive(request);
+        }catch{child.kill();return}
+      }
+    });
+  }
+  const server=net.createServer(socket=>{
+    // No commands, secrets, job state or application data on this channel.
+    socket.on('error',()=>socket.destroy());
+    socket.setTimeout(25000,()=>socket.destroy());
+    open(msg=>{if(!socket.destroyed)socket.end(msg+'\n')});
+  });
+  server.maxConnections=16;
+  server.once('close',release);
+  server.on('error',()=>reply('无法建立本地激活通道'));
+  server.listen(addr,()=>{
+    try{
+      r=runtime(config);
+      if(demo&&!r.c.positions().length){
+        r.c.positions('lead','demo-codex');
+        r.c.positions('review','demo-claude');
+      }
+      open(reply);
+    }catch{reply('核心初始化失败，请检查项目和账本');server.close()}
+  });
+}
+async function main(){
+  check(args.every(x=>['--demo','--serve'].includes(x)),'node scripts/desktop.cjs [--demo]');
+  check(!args.includes('--serve')||process.send,'请通过启动器打开桌面');
+  const config=readConfig();
+  program();
+  if(args.includes('--serve')){
+    service(config,msg=>{if(process.connected)process.send(msg,()=>process.disconnect())});
+    return;
+  }
+  const child=spawn(process.execPath,[__filename,'--serve',...args],{
+    detached:true,windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});
+  const result=await new Promise((resolve,reject)=>{
+    child.once('message',resolve);
+    child.once('error',reject);
+    child.once('exit',()=>reject(Error('桌面核心启动失败')));
+  });
+  child.unref();
+  check(['opened','restored'].includes(result),result);
+  console.log(result==='opened'?'Summon 桌面已打开。':'已唤起原桌面核心，沿用原配置。');
+}
+main().catch(e=>{console.error(e.message);process.exitCode=1});

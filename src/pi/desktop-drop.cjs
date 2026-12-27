@@ -1,0 +1,97 @@
+'use strict';
+// Private native events only. A directory is a picker, not a bulk upload.
+// The UI sees short-lived IDs and the preview; command strings cannot name files.
+const fs=require('node:fs'),path=require('node:path');
+const {randomUUID}=require('node:crypto');
+const {check,hash}=require('../store.cjs');
+const {regular}=require('./read-text.cjs');
+const {absolute}=require('./clients.cjs');
+const {safe}=require('./memory.cjs');
+
+const limit=8192;
+const unavailable='只能预览普通小型 UTF-8 文本。请排除链接、隐藏路径、敏感内容或已变化的文件。';
+function inspect(file){
+  check(absolute(file)&&file!==path.parse(file).root&&file.isWellFormed());
+  const parts=file.slice(path.parse(file).root.length).split(path.sep);
+  check(parts.every(name=>name&&!/^(?:\.|node_modules$|Windows$|System Volume Information$)|[\p{C}\p{Zl}\p{Zp}]/iu.test(name)));
+  const label=path.basename(file);
+  check(label.length<=120&&safe(label)&&!/credential|password|keychain|\.env\b|secret|token|private[-_ ]?key|auth\.|密钥|口令|密码/i.test(label));
+  check(fs.realpathSync.native(file)===file);
+  const stat=fs.lstatSync(file);
+  check(stat.isDirectory()||stat.isFile()&&stat.nlink===1&&stat.size>0&&stat.size<=limit&&
+    /\.(?:txt|md|csv|diff|patch|js|cjs|mjs|ts|rs|slint|py|css|html|json)$/i.test(label));
+  return {directory:stat.isDirectory(),label,size:stat.size,identity:[stat.dev,stat.ino,stat.mtimeMs,stat.size]};
+}
+function read(file){
+  try{
+    const {identity,label,size}=inspect(file);
+    const {raw,updated}=regular(file,limit);
+    check(raw.trim()&&safe(raw.replace(/\r\n?|\n|\t/g,' ')));
+    const citation=JSON.stringify({name:label,text:raw});
+    return {citation,body:raw,label,size,updated,seal:hash(JSON.stringify([identity,citation]))};
+  }catch{throw Error(unavailable)}
+}
+function shelf(emit){
+  const files=new Map();
+  let preview,selected;
+  function event(stage,fields={}){
+    emit({kind:'local',stage,items:[],label:'',body:'',id:'',...fields});
+  }
+  function clear(){
+    if(files.size||preview||selected)event('clear');
+    files.clear();preview=null;selected=null;
+  }
+  function show(file){
+    const {label,size,body,updated,seal}=read(file);
+    preview={file,seal,label,id:randomUUID()};
+    files.clear();
+    event('preview',{label,id:preview.id,body,items:[{title:size+' B  ·  '+updated}]});
+  }
+  function drop(file){
+    clear();
+    try{
+      const source=inspect(file);
+      if(!source.directory)return show(file);
+      const dir=fs.opendirSync(file),items=[];
+      try{
+        for(let i=0;i<128&&items.length<32;i++){
+          const entry=dir.readSync();
+          if(!entry)break;
+          if(!entry.isFile())continue;
+          const name=path.join(file,entry.name);
+          try{
+            const info=inspect(name),key=randomUUID();
+            if(info.directory)continue;
+            files.set(key,name);
+            items.push({key,title:info.label,tag:info.size+' B'});
+          }catch{} // Skip ineligible entries without reading a byte of content.
+        }
+      }finally{dir.closeSync()}
+      check(items.length);
+      event('browse',{label:source.label,items:items.sort((a,b)=>a.title.localeCompare(b.title))});
+    }catch{clear();throw Error(unavailable)}
+  }
+  function choose(id){
+    const file=files.get(id);
+    check(file,'请重新拖入目录');
+    try{show(file)}catch(e){clear();throw e}
+  }
+  function use(id){
+    check(preview&&preview.id===id,'请重新预览文件');
+    selected=preview;preview=null;
+    event('selected',{label:selected.label,id});
+  }
+  function take(id){
+    check(selected&&selected.id===id,'本次引用不可用，请重新拖入并选择文件');
+    const {file,seal}=selected;
+    clear();
+    // Re-open before presenting the dispatch and again after confirmation.
+    return ()=>{
+      const fresh=read(file);
+      check(fresh.seal===seal,'引用已变化，请重新预览');
+      return fresh.citation;
+    };
+  }
+  return {drop,choose,use,take,clear};
+}
+module.exports={shelf};

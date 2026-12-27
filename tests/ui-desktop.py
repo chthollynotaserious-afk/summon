@@ -1,0 +1,704 @@
+"""Exercise an actual native window + detached host in a dedicated Xvfb.
+No driver APIs in the product. Only the isolated test ledger is observed.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess as sp
+import sys
+import tempfile
+import time
+from pathlib import Path, PureWindowsPath
+import psutil
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = Path(os.environ.get('SUMMON_PACKAGE_ROOT', ROOT)).resolve()
+OUT = Path(os.environ['SUMMON_SHOTS']).resolve() if os.environ.get('SUMMON_SHOTS') else None
+if OUT:
+    OUT.mkdir(parents=True, exist_ok=True)
+WIN = os.environ.get('SUMMON_WINE_NODE')
+DEMO = '--demo' in sys.argv
+loader = os.environ.get('WINELOADER')
+operator_cmd = ['node','tests/fixtures/cli-catalog.cjs']
+trial = None
+tray_host = None
+if '--check-wine-idle' in sys.argv and not (WIN and '--measure' in sys.argv and
+                                            not DEMO and '--rooms' not in sys.argv):
+    raise RuntimeError('--check-wine-idle requires a full Wine run with --measure')
+if '--wine-tray' in sys.argv:
+    if not (WIN and DEMO and 'window id' in sp.check_output(
+            ['xprop','-root','_NET_SUPPORTING_WM_CHECK'],text=True,timeout=5)):
+        raise RuntimeError('--wine-tray requires --demo in an isolated Wine desktop with a window manager')
+if WIN:
+    assert APP!=ROOT and loader
+    if DEMO:
+        # Wine replaces USERPROFILE on launch. Give it a new Windows profile
+        # and a fresh Unix home, never the caller's existing Wine user.
+        trial=tempfile.TemporaryDirectory(prefix='summon-wine-demo-')
+        os.environ.update(HOME=trial.name,WINEPREFIX=str(Path(trial.name)/'wine'))
+        if '--wine-tray' in sys.argv:
+            # Wine 10 can keep GetWindowRect for an embedded Explorer icon at
+            # (0, 0) even when XEmbed has moved it elsewhere. Use the same
+            # origin for both and still click the real X11 icon below.
+            tray_host=sp.Popen(['stalonetray','-c','/dev/null','--geometry','1x1+0+0','--icon-size','20',
+                               '--icon-gravity','NW','--grow-gravity','NW'])
+    operator_cmd = [loader,WIN,r'tests\fixtures\cli-catalog.cjs']
+operator = sp.Popen(operator_cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+
+
+def local(name):
+    if not WIN:
+        return Path(name)
+    p=PureWindowsPath(name)
+    return (Path(os.environ['WINEPREFIX'])/'dosdevices'/p.drive.lower()).joinpath(*p.parts[1:]).resolve()
+
+
+def exchange(cmd=''):
+    if cmd:
+        operator.stdin.write(cmd+'\n')
+        operator.stdin.flush()
+    return json.loads(operator.stdout.readline())
+
+
+data = exchange()
+live_home = local(data['env']['SUMMON_ROOM_HOME'])
+ledger_home = local(data['root'])/'.summon/desktop-demo' if DEMO else live_home
+ledger = (ledger_home/'room.sqlite').as_uri()+'?mode=ro'
+env = {k:v for k,v in os.environ.items() if not k.startswith('SUMMON_')}
+env.update(data['env'], HOME=data['root'], USERPROFILE=data['root'])
+env['SLINT_SCALE_FACTOR'] = '1'
+suite=local(data['root'])/'reviewed suite.cjs'
+suite.write_text("""const test=require('node:test'),assert=require('node:assert/strict');
+test('run',t=>{
+ const raw=require('node:fs').readFileSync(process.env.SUMMON_TEST_PRODUCT);
+ assert.deepEqual(JSON.parse(raw),{locale:'en-GB',style:'currency',currency:'GBP'});
+ t.diagnostic('summon-product '+require('node:crypto').createHash('sha256').update(raw).digest('hex'));
+});""",encoding='utf8')
+suite_name=PureWindowsPath(data['root'])/suite.name if WIN else suite
+env.update(SUMMON_PI_SUITE=str(suite_name),SUMMON_PI_SUITE_SHA256=hashlib.sha256(suite.read_bytes()).hexdigest())
+if WIN:
+    env['HOME']=os.environ['HOME']
+env.pop('NODE_OPTIONS',None)
+if APP != ROOT:
+    env.pop('CARGO_TARGET_DIR', None)
+gui = core = wid = None
+
+
+def until(fn, timeout=12):
+    end = time.monotonic()+timeout
+    while time.monotonic() < end:
+        result = fn()
+        if result:
+            return result
+        time.sleep(.08)
+    raise AssertionError('native condition timed out')
+
+
+def run(*args, **kwargs):
+    return sp.check_output([str(a) for a in args], timeout=15, text=True, **kwargs).strip()
+
+
+def x(*args):
+    return run('xdotool', *args)
+
+
+def shot(label):
+    if OUT and wid:
+        time.sleep(.2)
+        run('import','-window',wid,OUT/(label+'.png'))
+
+
+def click(left, top, wait=.26):
+    x('mousemove','--window',wid,left,top,'click',1)
+    time.sleep(wait)
+
+
+def key(combo):
+    x('key','--clearmodifiers',combo)
+    time.sleep(.12)
+
+
+def read_text(x1,y1):
+    # A Wine window can update its X11 clipboard after the key event
+    # returns. Refuse stale contents rather than checking our pasted input.
+    marker='waiting for an actual copy from the Summon window'
+    selection(marker)
+    for _ in range(3):
+        click(x1,y1,.12)
+        key('ctrl+a')
+        key('ctrl+c')
+        current=run('xclip','-o','-selection','clipboard')
+        if current!=marker:
+            return current
+    raise AssertionError('native copy did not replace clipboard')
+
+
+def selection(line):
+    sp.run(['xclip','-in','-selection','clipboard'], text=True, input=line, check=True)
+    until(lambda:sp.run(['xclip','-o','-selection','clipboard'],text=True,
+                        capture_output=True,timeout=3).stdout==line,3)
+
+
+def paste(line):
+    selection(line)
+    key('ctrl+v')
+
+
+def enter(line):
+    click(233,661,.08)
+    paste(line)
+    key('ctrl+Return')
+    time.sleep(.45)
+
+
+def drag(path):
+    source_app=os.environ['SUMMON_DRAG_SOURCE']
+    if WIN:
+        target=PureWindowsPath(data['root']).joinpath(*path.relative_to(local(data['root'])).parts)
+        source=sp.Popen([loader,source_app,str(target)])
+    else:
+        source=sp.Popen([source_app,str(path)])
+    try:
+        title='Summon OLE fixture' if WIN else 'Summon XDND fixture'
+        handle=x('search','--sync','--onlyvisible','--name',title)
+        x('mousemove','--window',handle,47,30)
+        time.sleep(.15)
+        x('mousedown',1)
+        time.sleep(.24)
+        for tx in [1305,1240,1100,930,700,470]:
+            x('mousemove',tx,340)
+            time.sleep(.065)
+        x('mouseup',1)
+        assert source.wait(timeout=8)==0,source.returncode
+        time.sleep(.28)
+        x('windowfocus',wid)
+    finally:
+        if source.poll() is None:
+            source.terminate()
+
+
+def approve():
+    click(855,656,.65)
+
+
+def jobs():
+    with sqlite3.connect(ledger, uri=True) as db:
+        rows = db.execute("select v from records where k glob 'pi:slot:*'").fetchall()
+    return sorted([json.loads(r[0]) for r in rows], key=lambda j:j['number'])
+
+
+def status(n, value):
+    def matches():
+        current=jobs()
+        return len(current)==n and current[-1]['state']==value
+    until(matches)
+
+
+def alive(p):
+    try:
+        return p and p.is_running() and p.status()!=psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def launch(copies=1):
+    global wid,gui,core
+    cmd=[APP/'Summon'] if APP!=ROOT else ['node','scripts/desktop.cjs']
+    if WIN:
+        cmd=[loader,APP/'Summon.exe']
+    if APP!=ROOT and not DEMO:
+        cmd.append('--live')
+    if APP==ROOT and DEMO:
+        cmd.append('--demo')
+    launchers=[]
+    try:
+        for _ in range(copies):
+            launchers.append(sp.Popen(cmd,cwd=APP,env=env,stdout=sp.DEVNULL))
+        assert all(p.wait(timeout=30)==0 for p in launchers)
+    finally:
+        # A missing runtime can leave an error dialog in each launcher.
+        for p in launchers:
+            if p.poll() is None:
+                p.terminate()
+                p.wait(timeout=5)
+    handles=x('search','--sync','--onlyvisible','--name','^Summon$').splitlines()
+    assert len(handles)==1,'multiple desktop instances'
+    wid=handles[0]
+    x('windowfocus',wid)
+    gui=psutil.Process(int(x('getwindowpid',wid)))
+    if WIN:
+        # Wine's children are reparented to init. Match only this extracted
+        # package's controller, and require exactly one, even after a reopen.
+        expected='Z:'+str(APP/'scripts/desktop.cjs').replace('/','\\')
+        owners=[]
+        for p in psutil.process_iter(['name']):
+            if p.info['name']!='node.exe' or not alive(p):
+                continue
+            try:
+                suffix=['--demo'] if DEMO else []
+                if list(filter(bool,p.cmdline()[1:]))==[expected,'--serve',*suffix]:
+                    owners.append(p)
+            except psutil.NoSuchProcess:
+                continue  # an exiting Wine bootstrapper is not a live owner
+        assert len(owners)==1 and (core is None or core.pid==owners[0].pid)
+        core=owners[0]
+    else:
+        if core is None:
+            core=gui.parent()
+        assert gui.ppid()==core.pid and alive(core)
+    assert '1136x780' in x('getwindowgeometry',wid)
+    time.sleep(.32)
+
+
+def end_gui(abrupt=False):
+    if abrupt:
+        gui.kill()
+    else:
+        key('ctrl+q')
+    until(lambda:not alive(gui))
+    assert alive(core)
+
+
+def hidden():
+    return sp.run(['xdotool','search','--onlyvisible','--name','^Summon$'],
+                  capture_output=True,timeout=5).returncode==1
+
+
+def tray_restore(pid):
+    until(hidden,6)
+    assert alive(core) and alive(gui) and tray_host.poll() is None
+    # The WM positions the tray. Find the icon actually published by the
+    # isolated Wine shell instead of assuming requested screen coordinates.
+    time.sleep(3)
+    tree=run('xwininfo','-name','stalonetray','-tree')
+    icons=re.findall(r'\("explorer\.exe" "explorer\.exe"\)\s+(\d+)x(\d+)\S+\s+\+(\d+)\+(\d+)',tree)
+    assert len(icons)==1,tree
+    width,height,left,top=map(int,icons[0])
+    if OUT:
+        run('import','-window','root',OUT/'00-tray.png')
+    print('ICON',width,height,left,top,flush=True)
+    # Let Wine transfer the pointer to the embedded Explorer icon before
+    # pressing. A move and a click in the same instant can miss the icon.
+    x('mousemove',left+width//2,top+height//2,'sleep','.25','mousedown',1,
+      'sleep','.12','mouseup',1)
+    # Allow Explorer and the WM to complete the foreground transfer before
+    # opening any new X11 connections in this isolated compatibility test.
+    time.sleep(1.8)
+    until(lambda:not hidden(),6)
+    assert x('search','--onlyvisible','--name','^Summon$')==wid
+    assert int(x('getwindowpid',wid))==pid
+    x('windowfocus',wid)
+    time.sleep(.35)
+
+
+def close_job():
+    click(930,424)
+    click(760,652)
+    approve()
+    until(lambda:jobs()[-1].get('closed'))
+
+
+def shutdown(busy=False):
+    click(935,32)
+    click(541,462)
+    click(762,488)
+    if busy:
+        assert alive(core) and alive(gui) and jobs()[-1]['state']=='running'
+    else:
+        until(lambda:not alive(core) and not alive(gui))
+
+
+def weekly(used):
+    # Synthetic quota metadata in the same temporary project. Never use the
+    # platform's quota reader, an installed provider or a real user's home.
+    js="""const q=require('./src/pi/quota.cjs'),config=require('./src/pi/config.cjs').readConfig();
+    q.updateCodex(config.project,async()=>({primary:{windowDurationMins:10080,
+    usedPercent:Number(process.argv[1]),resetsAt:Math.floor(Date.now()/1000)+900}}));"""
+    exe=[loader,WIN] if WIN else ['node']
+    sp.run([*exe,'-e',js,str(used)],cwd=APP,env=env,check=True,timeout=15,stdout=sp.DEVNULL)
+    time.sleep(.55)
+
+
+def metric(p):
+    return [p.memory_info().rss,sum(p.cpu_times()[:2])]
+
+
+def measure(label,**processes):
+    time.sleep(2)
+    start=time.monotonic()
+    before={name:metric(p) for name,p in processes.items()}
+    time.sleep(12)
+    duration=time.monotonic()-start
+    for name,p in processes.items():
+        rss,cpu=before[name]
+        end,used=metric(p)
+        print('IDLE',label,name,'rss_bytes',rss,end,'cpu_seconds',
+              round(used-cpu,4),'wall_seconds',round(duration,2),flush=True)
+        # Detect the continuously waking Wine paint queue (~45% of a core).
+        # This opt-in regression check is independent of the memory targets.
+        if '--check-wine-idle' in sys.argv and name=='gui':
+            assert (used-cpu)/duration<.20, 'unexpected GUI activity while '+label
+
+
+def baseline():
+    # The ordinary CLI exits when finished. For a like-for-like in-memory
+    # comparison, keep just the same Pi runtime after one local status query.
+    code="""const r=require('./src/pi/runtime.cjs').runtime(require('./src/pi/config.cjs').readConfig());
+    r.c.status();
+    process.stdin.resume();
+    process.stdout.write('ready\\n');"""
+    p=sp.Popen(['node','-e',code],env=env,cwd=APP,stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+    try:
+        assert p.stdout.readline().strip()=='ready'
+        measure('runtime-only',node=psutil.Process(p.pid))
+    finally:
+        p.communicate(timeout=5)
+
+
+def rooms():
+    """One named room, two real CLI protocols, then a complete host restart."""
+    global core,gui
+    click(864,30)
+    shot('10-about')
+    key('Escape')
+    enter('/summon slot set review '+data['b']+'.entry')
+    assert 'Orbit' in read_text(354,273)
+    approve()
+    click(735,101)
+    click(412,588)
+    paste('离线核对')
+    shot('10-create')
+    click(773,586)
+    click(55,744)
+    shot('10-mentions')
+    click(397,272)
+    assert read_text(219,654).strip()=='@Lead'
+    key('Right')
+    paste(' 仅供第一张单 __reopen__')
+    key('ctrl+Return')
+    time.sleep(.55)
+    content=read_text(354,273)
+    assert '离线核对' in content and '第一张单' in content and 'profile blue' in content,content
+    approve()
+    status(1,'running')
+    initial=jobs()[0]
+    assert initial['group']!='default'
+    click(131,743,.08)
+    enter('@Review 只核对第二段')
+    content=read_text(354,273)
+    assert '另发独立只读单' in content and 'Orbit' in content,content
+    assert '第一张单' not in read_text(354,473)
+    shot('11-interjection')
+    assert jobs()[0]['state']=='running'
+    approve()
+    until(lambda:len(jobs())==2 and all(j['state']=='returned' for j in jobs()))
+    assert exchange('counts')==[1,1,0]
+    assert all(j['group']==initial['group'] for j in jobs())
+    shot('11-messages')
+    click(931,422)
+    detail=read_text(356,253)
+    assert '第一张单' not in detail and 'json green stone' in detail and '第二段' in detail,detail
+    key('Escape')
+    ids=[j['id'] for j in jobs()]
+    click(741,31)
+    click(993,29)
+    shot('12-paused')
+    before=core.pid
+    shutdown()
+    core=gui=None
+    launch()
+    assert core.pid!=before and ids==[j['id'] for j in jobs()]
+    with sqlite3.connect(ledger,uri=True) as db:
+        assert db.execute("select json_extract(v,'$.paused') from records where k glob 'pi:project:*'").fetchone()==(1,)
+        settings=json.loads(db.execute("select v from records where k glob 'pi:desktop:*'").fetchone()[0])
+        assert settings=={'group':initial['group'],'dark':True},settings
+    shot('13-restored')
+    click(993,29)
+    prompt=read_text(354,273)
+    assert '离线核对' in prompt and '/summon resume' in prompt,prompt
+    approve()
+    click(735,101)
+    shot('13-groups')
+    click(435,277)
+    enter('/summon show #1')
+    click(752,597)
+    answer=read_text(356,273)
+    assert '切回原群' in answer and initial['id'] not in answer,answer
+    key('Escape')
+    click(735,101)
+    click(435,322)
+    for n in (2,1):
+        enter('/summon close #'+str(n))
+        approve()
+        until(lambda:jobs()[n-1].get('closed'))
+    assert exchange('counts')==[1,1,0]
+    enter('@Lead 和 @Review 各自检查新版说明')
+    preview=read_text(354,273)
+    assert all(x in preview for x in ['各自独立处理','Paper Crane','Orbit','离线核对']),preview
+    shot('14-explicit')
+    approve()
+    until(lambda:len(jobs())==4 and all(j['state']=='returned' for j in jobs()[2:]))
+    assert all(j['group']==initial['group'] for j in jobs())
+    assert sorted(j['position'] for j in jobs()[2:])==['lead','review']
+    assert exchange('counts')==[2,2,0]
+    shot('15-pair')
+    shutdown()
+    print('PASS native group, mention picker, isolated interjection, pause, full core restart, '
+          'group isolation, resume, explicit pair, two real CLI calls per profile, no replay',flush=True)
+
+
+try:
+    if DEMO:
+        # Never start a demo in the operator's home. Verify Node's actual
+        # resolution of the temporary Windows/Linux home before launching.
+        exe=[loader,WIN] if WIN else ['node']
+        # Wine's inherited stdout is a synchronous pipe, as in cli-catalog.
+        actual_home=run(*exe,'-e','require("node:fs").writeSync(1,require("node:os").homedir())',env=env)
+        home=local(actual_home)
+        if trial:
+            if home.parent!=Path(trial.name)/'wine/drive_c/users':
+                raise RuntimeError('Refusing a demo outside the temporary Wine prefix')
+            ledger_home=home/'.summon/desktop-demo'
+            ledger=(ledger_home/'room.sqlite').as_uri()+'?mode=ro'
+            # A relocated Debian Wine install may omit its zlib dependency
+            # from newly created prefixes. Only touch our own temporary one.
+            dll=Path(trial.name)/'wine/drive_c/windows/system32/zlib1.dll'
+            if not dll.exists() and os.environ.get('SUMMON_TEST_WINE_ZLIB'):
+                shutil.copyfile(os.environ['SUMMON_TEST_WINE_ZLIB'],dll)
+            # Minimal Wine images have neither Arial nor Segoe UI. Exercise
+            # ordinary launch with an installed CJK font and no Slint override.
+            if 'SUMMON_TEST_WINE_NOTO' in os.environ:
+                fonts=Path(trial.name)/'wine/drive_c/windows/Fonts'
+                fonts.mkdir(exist_ok=True)
+                shutil.copyfile(os.environ['SUMMON_TEST_WINE_NOTO'],fonts/'NotoSansCJK-Regular.ttc')
+                env.pop('SLINT_DEFAULT_FONT',None)
+                env.pop('SLINT_FONT_PATH',None)
+                print('SETUP disposable Windows user, installed Noto CJK, no Slint font override',flush=True)
+        elif home!=local(data['root']):
+            raise RuntimeError('Refusing a demo outside the temporary user directory')
+        if ledger_home.parent.exists():
+            raise RuntimeError('Refusing a demo launch outside the fresh test home')
+    launch(3)
+    initial=gui.pid
+    launch()
+    assert gui.pid==initial
+    print('PASS three simultaneous launches and a subsequent activation share one GUI and controller',flush=True)
+    if DEMO:
+        shot('00-welcome')
+        if tray_host:
+            click(936,32,.95)
+            shot('00-window')
+            click(530,368)
+            tray_restore(initial)
+            print('PASS Windows tray click restored hidden GUI, same PID and window',flush=True)
+            for turn in range(3):
+                key('alt+F4')
+                tray_restore(initial)
+                print('PASS Windows Alt+F4 and tray restored the same window, cycle',turn+1,flush=True)
+        request='@Lead 核对交付清单'
+        enter(request)
+        preview=read_text(354,273)
+        assert 'demo-codex' in preview and request in preview,preview
+        approve()
+        status(1,'returned')
+        click(932,421)
+        receipt=read_text(356,253)
+        assert '[DEMO codex]' in receipt and request in receipt,receipt
+        key('Escape')
+        shot('00-demo')
+        close_job()
+        shutdown()
+        assert not (live_home/'room.sqlite').exists() and exchange('counts')==[0,0,0]
+        print('PASS default offline demo opens, previews and closes one local echo without touching live settings')
+        sys.exit(0)
+    assert exchange('add')
+    click(1098,104,.8)
+    assert 'Paper Crane' in read_text(350,260)
+    key('Escape')
+    click(924,157)
+    shot('01-profiles')
+    click(477,316,.6)
+    assert 'profile blue' in read_text(356,270)
+    approve()
+    if '--rooms' in sys.argv:
+        rooms()
+        sys.exit(0)
+    if '--quota' in sys.argv:
+        request='@Lead 核对本周费用表中的合计'
+        enter(request)
+        preview=read_text(354,273)
+        assert request in preview and 'profile blue' in preview and '仅本次只读文本' in preview,preview
+        shot('01-before-weekly')
+        weekly(90.1)
+        main=wid
+        wid=x('search','--sync','--onlyvisible','--name','^Summon Notice$').splitlines()[-1]
+        assert int(x('getwindowpid',wid))==gui.pid
+        shot('01-private-quota')
+        wid=main
+        x('windowfocus',wid)
+        approve()
+        assert not jobs() and exchange('counts')==[0,0,0]
+        shot('01-low-weekly')
+        click(754,597)
+        blocked=read_text(359,253)
+        assert 'weekly quota below stop line' in blocked,blocked
+        key('Escape')
+        weekly(40)
+        print('PASS 9.9% weekly synthetic balance stopped previewed dispatch',flush=True)
+    enter('@Lead 只核对下面这组离线样本 __reopen__')
+    shot('02-approval')
+    content=read_text(354,273)
+    assert 'profile blue' in content and '只核对' in content
+    approve()
+    until(lambda:exchange('counts')==[1,0,0])
+    status(1,'running')
+    first=jobs()[0]
+    shot('03-running')
+    end_gui()
+    assert jobs()[0]['state']=='running'
+    print('PASS GUI exited during CLI #1, original host alive',flush=True)
+    status(1,'returned')
+    assert exchange('counts')==[1,0,0]
+    launch()
+    assert gui.pid!=initial
+    assert jobs()[0]['id']==first['id']
+    shot('04-restored')
+    click(935,420)
+    shot('04-detail')
+    detail=read_text(356,253)
+    assert first['id'] in detail and detail.count('plain blue')==1
+    key('Escape')
+    close_job()
+    click(923,155)
+    click(469,481,.7)
+    assert 'stone-v2' in read_text(354,270)
+    approve()
+    click(749,34)
+    enter('@Lead 这条拒绝')
+    rejected=read_text(354,273)
+    assert '这条拒绝' in rejected and 'Orbit' in rejected,rejected
+    click(739,659)
+    assert len(jobs())==1 and exchange('counts')==[1,0,0]
+    enter('@Lead 第二次核实')
+    assert '第二次核实' in read_text(354,273)
+    end_gui(abrupt=True)
+    launch()
+    click(853,651)
+    assert len(jobs())==1 and exchange('counts')==[1,0,0]
+    if '--drag' in sys.argv:
+        folder=local(data['root'])/'说明材料'
+        folder.mkdir()
+        target=folder/'试用样本.txt'
+        target.write_text('本机合成资料。@Review 不应收到此单。',encoding='utf8')
+        drag(target)
+        assert '本机合成资料' in read_text(353,271)
+        key('Escape')
+        assert exchange('counts')==[1,0,0]
+        drag(folder)
+        shot('05-directory')
+        click(411,314)
+        shot('05-preview')
+        click(851,654)
+        assert exchange('counts')==[1,0,0]
+        shot('05-attached')
+    enter('@Lead 核对英镑显示的配置')
+    if '--drag' in sys.argv:
+        assert 'Orbit' in read_text(351,271)
+        outgoing=read_text(352,475)
+        assert '本机合成资料' in outgoing and '试用样本.txt' in outgoing
+        assert data['root'] not in outgoing
+        print('PASS real file and directory drops, dismiss, per-file opt-in and exact outbound preview',flush=True)
+    approve()
+    status(2,'returned')
+    main=wid
+    wid=x('search','--sync','--onlyvisible','--name','^Summon Notice$').splitlines()[-1]
+    assert int(x('getwindowpid',wid))==gui.pid
+    shot('05-notification')
+    if '--measure' in sys.argv:
+        until(lambda:sp.run(['xdotool','search','--onlyvisible','--name','^Summon Notice$'],
+                            capture_output=True,timeout=5).returncode==1,9)
+        print('PASS receipt notice timer dismissed the window without any user input',flush=True)
+    wid=main
+    x('windowfocus',wid)
+    assert jobs()[-1]['route']==data['b']+'.plus'
+    assert exchange('counts')==[1,1,0]
+    shot('05-dark')
+    print('PASS same host restored one receipt, rebind, reject, disconnect, JSON CLI #2',flush=True)
+    click(929,420)
+    click(821,654)
+    assert '预先审核' in read_text(354,239)
+    approve()
+    until(lambda:jobs()[-1].get('verification')=='passed')
+    key('Escape')
+    click(929,420)
+    click(883,654)
+    assert '必测项' in read_text(354,239)
+    shot('05-review')
+    approve()
+    until(lambda:jobs()[-1].get('accepted'))
+    key('Escape')
+    shot('05-accepted')
+    print('PASS real reviewed suite + explicit acceptance released the original role',flush=True)
+    click(920,157)
+    click(480,315,.6)
+    approve()
+    enter('@Lead 进行急停测试 __timeout__')
+    approve()
+    until(lambda:exchange('counts')==[2,1,0])
+    shutdown(busy=True)
+    shot('06-busy')
+    key('ctrl+m')
+    main=wid
+    wid=x('search','--sync','--onlyvisible','--name','^Summon Mini$').splitlines()[-1]
+    assert int(x('getwindowpid',wid))==gui.pid
+    shot('06-mini')
+    click(266,94)
+    status(3,'unknown')
+    shot('07-interrupted')
+    click(43,96)
+    wid=main
+    x('windowfocus',wid)
+    assert jobs()[-1]['reason']=='cli_interrupted'
+    shot('08-stop')
+    click(998,33)
+    approve()
+    assert len(jobs())==3 and exchange('counts')==[2,1,0]
+    print('PASS STOP interrupted a running CLI, resume did not resubmit',flush=True)
+    if '--measure' in sys.argv:
+        measure('foreground',gui=gui,core=core)
+        click(935,32)
+        click(530,367)
+        until(hidden,6)
+        measure('hidden',gui=gui,core=core)
+        hidden_pid=gui.pid
+        launch()
+        assert gui.pid==hidden_pid and exchange('counts')==[2,1,0]
+        print('PASS activation after idle restored the hidden GUI without repeating a task',flush=True)
+        end_gui()
+        measure('detached',core=core)
+        launch()
+    shutdown()
+    print('PASS explicit core exit; real CLI calls 2/1/0; no live accounts',flush=True)
+    if '--measure' in sys.argv and not WIN:
+        baseline()
+except Exception:
+    if alive(gui) and OUT:
+        sp.run(['import','-window','root',OUT/'failure.png'],timeout=10)
+    raise
+finally:
+    for p in [gui,core]:
+        if alive(p):
+            p.terminate()
+            psutil.wait_procs([p],timeout=2)
+    operator.communicate('quit\n',timeout=15)
+    if trial:
+        try:
+            sp.run([env.get('WINESERVER','wineserver'),'-w'],env=env,check=True,timeout=30)
+        finally:
+            if tray_host:
+                tray_host.terminate()
+                tray_host.wait(timeout=5)
+            trial.cleanup()

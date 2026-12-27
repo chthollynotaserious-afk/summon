@@ -1,0 +1,408 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+mod launcher;
+mod shell;
+#[cfg(windows)]
+mod win_idle;
+mod wire;
+use serde_json::json;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::sync::{Arc, Mutex};
+use wire::{Frame, Item, Pipe, View};
+
+slint::slint! {
+    #[edition = "1.19"]
+    export { App, Row } from "ui/app.slint";
+}
+
+fn row(item: &Item) -> Row {
+    Row {
+        key: item.key.as_str().into(),
+        title: item.title.as_str().into(),
+        initial: item.title.chars().next().unwrap_or('?').to_string().into(),
+        subtitle: item.subtitle.as_str().into(),
+        origin: item.origin.as_str().into(),
+        body: item.body.as_str().into(),
+        stamp: item.stamp.as_str().into(),
+        tag: item.tag.as_str().into(),
+        route: item.route.as_str().into(),
+        enabled: item.enabled,
+        busy: item.busy,
+    }
+}
+fn rows<'a>(items: impl IntoIterator<Item = &'a Item>) -> ModelRc<Row> {
+    ModelRc::new(VecModel::from(
+        items.into_iter().map(row).collect::<Vec<_>>(),
+    ))
+}
+fn restore(app: &App) {
+    let _ = app.show();
+    app.window().with_winit_window(|w| {
+        w.set_minimized(false);
+        w.focus_window()
+    });
+}
+fn fit_display(app: &App) {
+    let window = app.window();
+    let Some(Some(screen)) =
+        window.with_winit_window(|w| w.current_monitor().or_else(|| w.primary_monitor()))
+    else {
+        return;
+    };
+    // Keep space for the taskbar and decorations on laptop displays. Do
+    // this once on launch, never undo a user's subsequent manual resize.
+    let scale = window.scale_factor();
+    let extent = screen.size();
+    let width = (extent.width as f32 / scale - 48.).clamp(820., 1136.);
+    let height = (extent.height as f32 / scale - 96.).clamp(432., 780.);
+    if width < 1136. || height < 780. {
+        window.set_size(slint::PhysicalSize::new(
+            (width * scale).round() as u32,
+            (height * scale).round() as u32,
+        ));
+    }
+}
+fn quit() {
+    let _ = slint::quit_event_loop();
+}
+fn present(app: &App, s: &View) {
+    if app.get_group() != s.group.as_str() {
+        app.set_draft("".into());
+        app.set_interject(false);
+        app.set_modal("".into());
+        app.set_notice("".into());
+        app.set_ticket("".into());
+        app.set_detail_text("".into());
+    }
+    app.set_group(s.group.as_str().into());
+    let title = s
+        .groups
+        .iter()
+        .find(|g| g.key == s.group)
+        .map(|g| g.title.as_str())
+        .unwrap_or("群聊");
+    app.set_group_name(title.into());
+    app.set_project(s.project.as_str().into());
+    app.set_members(rows(&s.members));
+    app.set_quick_seats(rows(s.members.iter().take(3)));
+    app.set_groups(rows(&s.groups));
+    app.set_jobs(rows(&s.jobs));
+    app.set_recent(rows(s.jobs.iter().take(4)));
+    app.set_messages(rows(s.jobs.iter().take(24).rev()));
+    app.set_quotas(rows(&s.quotas));
+    app.set_paused(s.paused);
+    app.set_halted(s.halted);
+    app.set_demo(s.demo);
+    app.set_dark(s.dark);
+    app.set_desk(s.desk);
+    app.set_cli_error(s.cli_error);
+    app.set_floor(s.floor.to_string().into());
+    app.set_running(s.running);
+    app.set_unresolved(s.unresolved);
+    if app.get_modal() == "member" {
+        member(app, s, &app.get_seat());
+    }
+}
+fn member(app: &App, s: &View, seat: &str) {
+    let Some(pin) = s.members.iter().find(|m| m.key == seat) else {
+        return;
+    };
+    if pin.busy {
+        app.set_ticket("".into());
+        app.set_detail_title(format!("{} · {}", pin.title, pin.tag).into());
+        app.set_detail_text(
+            "任务在途、结果未知或待验收期间无法换绑。请先查看原单，完成验收或结束任务。".into(),
+        );
+        app.set_modal("detail".into());
+        return;
+    }
+    let role = seat.split('.').next().unwrap_or(seat);
+    app.set_seat(seat.into());
+    app.set_routes(rows(s.choices.get(role).into_iter().flatten()));
+    app.set_modal("member".into());
+}
+
+#[derive(Default)]
+struct Display {
+    view: Option<Box<View>>,
+    confirmation: Option<String>,
+}
+impl Display {
+    fn receive(&mut self, app: &App, frame: Frame) {
+        match frame {
+            Frame::State(s) => {
+                present(app, &s);
+                self.view = Some(s)
+            }
+            Frame::Question {
+                id,
+                message,
+                details,
+            } => {
+                self.confirmation = Some(id);
+                app.set_question(message.into());
+                app.set_preview(details.unwrap_or_default().into());
+                app.set_modal("confirm".into());
+                app.invoke_signal("approval".into());
+            }
+            Frame::Cancel => {
+                self.confirmation = None;
+                app.set_question("".into());
+                app.set_preview("".into());
+                if app.get_modal() == "confirm" {
+                    app.set_modal("".into());
+                }
+            }
+            Frame::Local {
+                stage,
+                label,
+                id,
+                body,
+                items,
+            } => {
+                app.set_file_name(label.into());
+                app.set_file_key(id.as_str().into());
+                app.set_file_body(body.into());
+                app.set_file_meta(items.first().map(|x| x.title.as_str()).unwrap_or("").into());
+                app.set_files(rows(&items));
+                app.set_citation("".into());
+                match stage.as_str() {
+                    "browse" => app.set_modal("browse".into()),
+                    "preview" => app.set_modal("file".into()),
+                    "selected" => {
+                        app.set_citation(id.into());
+                        app.set_interject(false);
+                        app.set_notice("".into());
+                        app.invoke_focus_input();
+                    }
+                    _ => {
+                        if matches!(app.get_modal().as_str(), "file" | "browse" | "reading") {
+                            app.set_modal("".into());
+                        }
+                    }
+                }
+            }
+            Frame::Note { title, body, panel } => {
+                if app.get_modal() == "reading" {
+                    app.set_modal("".into());
+                }
+                let first = body.lines().next().unwrap_or_default();
+                let hint = if first.is_empty() || first.starts_with('{') || first.starts_with('[') {
+                    title.clone()
+                } else {
+                    format!("{title}   ·   {first}")
+                };
+                app.set_notice(hint.into());
+                app.set_detail_title(title.into());
+                app.set_detail_text(body.into());
+                if panel && self.confirmation.is_none() {
+                    app.set_modal("detail".into());
+                }
+            }
+            Frame::Show => app.invoke_signal("show".into()),
+            Frame::Notify { event } => app.invoke_signal(event.into()),
+            Frame::Quit => quit(),
+        }
+        app.invoke_signal("update".into());
+    }
+    fn action(&mut self, app: &App, pipe: &Pipe, action: &str, arg: &str) {
+        let group = app.get_group().to_string();
+        match action {
+            "exit" => quit(),
+            "mini" => app.invoke_signal("mini".into()),
+            "hide" => {
+                let _ = app.hide();
+            }
+            "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
+            "approve" | "reject" => {
+                if let Some(id) = self.confirmation.take() {
+                    pipe.send(
+                        json!({"action":"answer","yes":action=="approve","group":group,"id":id}),
+                    );
+                }
+            }
+            "drop" => pipe.send(json!({"action":"drop","path":arg,"group":group})),
+            "clear" | "choose" | "use" => {
+                pipe.send(json!({"action":action,"id":arg,"group":group}))
+            }
+            "send" | "interject" | "compose" => {
+                if arg == "STOP" {
+                    app.set_modal("".into());
+                }
+                if !arg.starts_with("/summon show ") && !arg.starts_with("/summon check ") {
+                    app.set_ticket("".into());
+                }
+                let mut request = json!({"action":"send","line":arg,"group":group,"interject":action=="interject"});
+                if action == "compose" && !app.get_citation().is_empty() {
+                    request["citation"] = json!(app.get_citation().as_str());
+                }
+                pipe.send(request);
+                if action != "send" {
+                    app.set_draft("".into());
+                    app.set_interject(false);
+                    app.invoke_focus_input();
+                }
+            }
+            "create" => pipe.send(json!({"action":"create","name":arg})),
+            "switch" => pipe.send(json!({"action":"switch","group":arg})),
+            "refresh" | "theme" => pipe.send(json!({"action":action})),
+            "member" => {
+                if let Some(v) = &self.view {
+                    member(app, v, arg)
+                }
+            }
+            "mention" => {
+                if let Some(m) = self
+                    .view
+                    .as_ref()
+                    .and_then(|s| s.members.iter().find(|m| m.key == arg))
+                {
+                    app.set_draft(format!("{}@{} ", app.get_draft(), m.title).into());
+                    app.invoke_focus_input();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn shortcuts(app: &App) {
+    use winit::event::{ElementState, WindowEvent};
+    use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+    #[cfg(windows)]
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+    let weak = app.as_weak();
+    let mut mods = ModifiersState::empty();
+    let mut first_frame = true;
+    app.window().on_winit_window_event(move |_, event| {
+        let Some(a) = weak.upgrade() else {
+            return EventResult::Propagate;
+        };
+        match event {
+            WindowEvent::RedrawRequested if first_frame => {
+                first_frame = false;
+                fit_display(&a);
+            }
+            WindowEvent::DroppedFile(path)
+                if a.get_modal().is_empty() && a.get_citation().is_empty() =>
+            {
+                if let Some(local) = path.to_str() {
+                    a.set_modal("reading".into());
+                    a.invoke_act("drop".into(), local.into());
+                }
+                return EventResult::PreventDefault;
+            }
+            WindowEvent::ModifiersChanged(m) => mods = m.state(),
+            // Wine 12 RC3 can map scan code 002e (C) to e02e (volume down).
+            // Only correct a real Ctrl+C with ETX, leaving actual media keys,
+            // text entry, IME composition and native copy handling untouched.
+            #[cfg(windows)]
+            WindowEvent::KeyboardInput {
+                event: e,
+                is_synthetic: false,
+                ..
+            } if e.state == ElementState::Pressed
+                && !e.repeat
+                && mods == ModifiersState::CONTROL
+                && e.physical_key == PhysicalKey::Code(KeyCode::KeyC)
+                && e.logical_key == Key::Named(NamedKey::AudioVolumeDown)
+                && e.text_with_all_modifiers() == Some("\u{3}") =>
+            {
+                use slint::platform::WindowEvent::{KeyPressed, KeyReleased};
+                let _ = a
+                    .window()
+                    .dispatch_event_with_result(KeyPressed { text: "c".into() });
+                let _ = a
+                    .window()
+                    .dispatch_event_with_result(KeyReleased { text: "c".into() });
+                return EventResult::PreventDefault;
+            }
+            WindowEvent::KeyboardInput { event: e, .. }
+                if e.state == ElementState::Pressed && !e.repeat =>
+            {
+                if mods.control_key() && e.physical_key == PhysicalKey::Code(KeyCode::KeyQ) {
+                    quit();
+                } else if mods.control_key() && e.physical_key == PhysicalKey::Code(KeyCode::KeyM) {
+                    a.invoke_signal("mini".into());
+                } else if mods.control_key()
+                    && mods.shift_key()
+                    && e.physical_key == PhysicalKey::Code(KeyCode::KeyS)
+                {
+                    a.invoke_act("send".into(), "STOP".into());
+                } else if e.logical_key == Key::Named(NamedKey::Escape) && !a.get_modal().is_empty()
+                {
+                    if matches!(a.get_modal().as_str(), "reading" | "file" | "browse") {
+                        a.invoke_act("clear".into(), "".into());
+                    }
+                    if a.get_modal() == "confirm" {
+                        a.invoke_act("reject".into(), "".into());
+                    }
+                    a.set_modal("".into());
+                    a.invoke_focus_input();
+                } else {
+                    return EventResult::Propagate;
+                }
+                return EventResult::PreventDefault;
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+}
+fn main() -> Result<(), slint::PlatformError> {
+    if !std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--attached")
+    {
+        return launcher::run();
+    }
+    let backend = slint::BackendSelector::new();
+    #[cfg(windows)]
+    let backend = {
+        launcher::ensure_default_font();
+        win_idle::configure(backend)
+    };
+    backend
+        .with_winit_window_attributes_hook(|attrs| {
+            if attrs.title == "Summon Notice" {
+                attrs.with_active(false)
+            } else {
+                attrs
+            }
+        })
+        .select()?;
+    let app = App::new()?;
+    let shell = shell::Shell::new(&app)?;
+    let owner = app.as_weak();
+    app.on_signal(move |event| {
+        let Some(main) = owner.upgrade() else { return };
+        match event.as_str() {
+            "show" => shell.show(&main),
+            "mini" => shell.open_mini(&main),
+            "update" => shell.update(&main),
+            event => shell.notify(&main, event),
+        }
+    });
+    let state = Arc::new(Mutex::new(Display::default()));
+    let allow = state.clone();
+    let view = app.as_weak();
+    let pipe = Pipe::connect(move |event| {
+        if let Some(a) = view.upgrade() {
+            state.lock().unwrap().receive(&a, event)
+        }
+    });
+    let actions = pipe.clone();
+    let weak = app.as_weak();
+    app.on_act(move |action: SharedString, arg: SharedString| {
+        if let Some(a) = weak.upgrade() {
+            allow.lock().unwrap().action(&a, &actions, &action, &arg);
+        }
+    });
+    app.window()
+        .on_close_requested(|| slint::CloseRequestResponse::HideWindow);
+    app.show()?;
+    shortcuts(&app);
+    pipe.send(json!({"action":"ready"}));
+    slint::run_event_loop_until_quit()
+}

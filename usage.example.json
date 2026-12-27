@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "events": [
+    {
+      "project":"demo", "session":"front", "task":"review", "root":"review",
+      "localId":"demo-1", "attempt":1, "phase":"plan", "state":"returned",
+      "target":"codex", "model":"example-a", "location":"cloud", "pool":"primary",
+      "source":"pi", "at":1798228800000, "flagship":true,
+      "tokens":{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":200,"reasoning_output_tokens":60},
+      "semantics":{"read":"included","write":"na","reasoning":"included"},
+      "context":{"window":"example-window","used":2000,"capacity":8000}
+    },
+    {
+      "project":"demo", "session":"side", "task":"step-a", "parent":"review", "root":"review",
+      "localId":"demo-2", "attempt":1, "phase":"execute", "state":"returned",
+      "target":"ds", "model":"example-b", "location":"linux", "pool":"go",
+      "source":"summon", "at":1798228860000, "background":true, "flagship":false,
+      "tokens":{"input":200,"cache":{"read":800,"write":100},"output":200},
+      "semantics":{"read":"separate","write":"separate","reasoning":"na"}
+    },
+    {
+      "project":"demo", "session":"side", "task":"step-b", "parent":"step-a", "root":"review",
+      "localId":"demo-3", "attempt":1, "phase":"review", "state":"failed",
+      "target":"claude", "model":"example-c", "location":"cloud", "pool":"secondary",
+      "source":"native", "at":1798228920000, "background":true, "flagship":true,
+      "tokens":{"total_tokens":30}
+    },
+    {
+      "project":"demo", "session":"side", "task":"step-b", "parent":"step-a", "root":"review",
+      "localId":"demo-4", "attempt":2, "phase":"rework", "state":"returned",
+      "target":"claude", "model":"example-c", "location":"cloud", "pool":"secondary",
+      "source":"native", "at":1798228980000, "background":true, "flagship":true,
+      "tokens":{"total_tokens":70}
+    }
+  ],
+  "query":{"project":"demo","task":"review","scope":"task","timezone":"UTC","now":1798229100000},
+  "footer":{"project":"demo","session":"front","target":"codex","model":"example-a","window":"example-window","now":1798229100000},
+  "expected":{
+    "calls":4,
+    "total":{"known":2600,"covered":4,"expected":4,"na":0,"full":2600},
+    "hit":{"percent":76.19,"covered":2,"expected":4},
+    "coordinationTotal":1200,
+    "executionTotal":1300,
+    "reviewTotal":30,
+    "reworkTotal":70,
+    "footer":{"target":"codex","model":"example-a","input":1000,"output":200,"hit":"80%","context":"25%"}
+  }
+}

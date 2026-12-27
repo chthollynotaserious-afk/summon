@@ -1,0 +1,349 @@
+ARCHIVED RC1 RESULTS ONLY. The RC3 package root RELEASE.md and evidence/ supersede these counts.
+SUMMON PI CONTINUITY 01 + P5 · 2026-12-26 UTC
+Windows x64 · Node v26.13.0 · npm 11.20.0 · Pi 1.12.0
+Baseline d936646e109ff114592ed55e00d7044882bf1f23
+Code bc5ff90431ae9cf3e9a9ee42b5aefacc08a3cc81
+Only test names, counters, synthetic examples and authorized numeric metadata. No provider transcript files.
+
+01 · Baseline before edits · npm test
+﹣ frame timestamps and source binding (0.1407ms) # SKIP
+﹣ Automatic sampling preserves actual PTS, a short flash and repeated positions (0.1071ms) # SKIP
+ℹ tests 40
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 2
+ℹ todo 0
+ℹ duration_ms 2831.4005
+The legacy video tests skip with no FFMPEG. The first isolated 2018 build then failed both extractions because -fps_mode was unavailable.
+Recheck of pristine baseline with FFmpeg 9.0.2 and FFprobe 2023-02-13 git-2296078397 · npm test
+ℹ tests 40
+ℹ suites 0
+ℹ pass 40
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3087.0803
+Baseline · npm test --prefix server
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3613.9168
+
+02 · Failures reproduced before the final corrections. The same tests appear in section 04.
+✖ fresh official relative headroom affects auto routing only while current, never fakes call counts (21.8551ms)
+✖ a finished reply loses current status in history and inbox after a newer decision (23.4265ms)
+✖ alias of an occupied destination does not present as idle in another Pi project (4.5274ms)
+✖ external counts wake only the right project and replay does not duplicate the change (8.9734ms)
+✖ worker rechecks an expiring sibling quota in its pool at send time (921.5059ms)
+✖ OpenCode model attribution requires an actual matching model field, not just a request (0.4923ms)
+✖ standalone one-step Go client ignores home, parent instructions and hidden model work (2.3628ms)
+✖ unsettled Go reply keeps one unambiguous session reference without retaining raw error or retrying (1.2665ms)
+✖ Go uses verified independent counts, client reported zeros and one total for two observations (29.7711ms)
+✖ verified v2.6.7 session metadata confirms the assistant and counts without persisting the transcript (0.3133ms)
+✖ a result read after midnight belongs to its original completion day; unconfirmed times are marked (19.7105ms)
+✖ observed client completion is forwarded into usage for asynchronous receipt and later counts (42.7476ms)
+Earlier functional corrections include lost handoff recovery, reservation races, stale reply review, mismatched artifacts, missing required tests and status notifications being overwritten.
+
+03 · Fresh extraction of tracked source · dependency installs
+npm ci --prefix pi-host --ignore-scripts --no-audit --no-fund --prefer-offline
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+added 121 packages in 19s
+npm ci --prefix server --ignore-scripts --no-audit --no-fund --prefer-offline
+added 95 packages in 5s
+
+04 · Fresh copy · npm test
+✔ Hidden CLI survives its sender; only selected replies travel; close leaves one local decision (1960.6469ms)
+✔ Unverified subscription blocks Codex. Takeover interrupts a hidden worker without adopting a late answer (1154.5292ms)
+✔ same work, snapshot and feedback only; review a paraphrase before any dispatch (216.8286ms)
+✔ cross-model hints stay local, blind review bypasses them, and closed rooms only expose adopted metadata (111.8232ms)
+✔ child and recovery scopes do not intersect ordinary model hints (0.9882ms)
+✔ no approval, forged generation turn or provider call is accepted; ordinary Neon still works (90.4056ms)
+✔ this build ships no tool bridge or room tools (0.3538ms)
+✔ an approved but unsent legacy turn cannot start and its approval can be revoked (51.8162ms)
+✔ a handed-off legacy request stays unconfirmed, keeps its slot and is never adopted (48.9169ms)
+✔ a legacy request already confirmed complete keeps its verified status (32.5633ms)
+✔ once deduplicates without DB or checkpoint and cleans only exact session (85.3195ms)
+✔ selection, feedback only, purge and replay (191.9555ms)
+✔ cleanup reports unexpected files without deleting them (13.1273ms)
+✔ next launch removes stale owned artifacts only after owner exit (205.3508ms)
+✔ fresh official relative headroom affects auto routing only while current, never fakes call counts (248.2659ms)
+✔ a finished reply loses current status in history and inbox after a newer decision (57.12ms)
+✔ alias of an occupied destination does not present as idle in another Pi project (38.9366ms)
+✔ external counts wake only the right project and replay does not duplicate the change (25.0042ms)
+✔ worker rechecks an expiring sibling quota in its pool at send time (32.0395ms)
+✔ OpenCode model attribution requires an actual matching model field, not just a request (1.3258ms)
+✔ worker policy includes only peer quota constraints and no destination, path or message (33.6472ms)
+✔ Go uses verified independent counts, client reported zeros and one total for two observations (57.869ms)
+✔ a result read after midnight belongs to its original completion day; unconfirmed times are marked (72.7866ms)
+✔ observed client completion is forwarded into usage for asynchronous receipt and later counts (62.1744ms)
+✔ cloud validation fences authorization, location, model, destination and last-moment permit (33.9993ms)
+✔ preflight never consumes the single launch ticket, policy and target cannot drift during login (9.9178ms)
+✔ Codex pins cloud destination and one attempt, passes via stdin, returns only matching task identity (3.2248ms)
+✔ ambiguous, malformed or failed submissions stay unknown, login denial is known unsent (33.4403ms)
+✔ Claude first-party subscription and a verified existing session, queue receipt only (31.7355ms)
+✔ status is bounded to one known ID, CLI exit 1 may be pending, diff never becomes model text (36.6352ms)
+✔ AGY remote print is unsupported, manual handoff is pinned to project, conversation and local task (2.7318ms)
+✔ subprocess fixture exercises stdin, stderr login and nonzero pending status without installed clients (757.0047ms)
+✔ manual AGY route stays opt-in, follows its reservation across restart and records only the supplied reply (66.9897ms)
+✔ read-only usage CLI, absent DB and every scope, no fallback to providers (1713.4297ms)
+✔ foreground status and control stay local, named raw multiline, Work and Discuss target only (18.7296ms)
+✔ memory decisions require a fresh human gesture and changed decisions invalidate a reply (109.9774ms)
+✔ probe counts can be re-imported without reading any provider history (7.0064ms)
+✔ lock, overlapping background, foreground original, restart and idempotent out of order receipts (160.9377ms)
+✔ cloud disconnect, no resubmit, no local fallback, receipt identity (52.9234ms)
+✔ manual takeover never steals in-flight jobs, controls across projects, cancellation fences late replies (90.4995ms)
+✔ manual pause survives quota refresh, in-flight returns; unclaimed handoff does not deadlock (88.6628ms)
+✔ root budget shared across revisions, models, steps, new hosts; rework and pinned acceptance (101.5693ms)
+✔ automatic handoff after confirmed not sent, identical scope and stable attempts (46.34ms)
+✔ recovery needs an explicit lost-worker observation before an externally verified terminal result (40.807ms)
+✔ no unbound retry, second auto foreground, unknown remote replay, or changing route under same id (70.1947ms)
+✔ demo output cannot pass live acceptance; final review must bind a current candidate (58.4999ms)
+✔ OpenCode only DS for work, K3.2 Flash final acceptance only, no fallback (14.7413ms)
+✔ Go no retry on disconnect, mixed sessions and incomplete streams rejected (16.0813ms)
+✔ asynchronous permission, mixed message, other model and backwards stream fail closed (4.1803ms)
+✔ standalone one-step Go client ignores home, parent instructions and hidden model work (24.5176ms)
+✔ unsettled Go reply keeps one unambiguous session reference without retaining raw error or retrying (9.6078ms)
+✔ verified v2.6.7 session metadata confirms the assistant and counts without persisting the transcript (2.3037ms)
+✔ persistent short IDs and unread list, no background body until opened (205.8467ms)
+✔ 30/54/110 column widget and footer never split UNKNOWN or clip the foreground (18.3621ms)
+✔ Linux file dependencies require an explicit alias, upload permission and exact frozen bytes (95.4856ms)
+✔ Pi and native entry share revisions, cancellation fences late reports and same topic in another project (706.1571ms)
+✔ actor confirmation is out of band, advice cannot elevate or supersede decisions (55.0155ms)
+✔ two offline ledgers converge, newest-only cancellation and delayed ancestors cannot revive previous choices (1029.2765ms)
+✔ incomparable branches require a local decision, even if the later incoming event is older (274.9601ms)
+✔ missing predecessors block dispatch and context, old or mistyped bundle fails atomically (253.0615ms)
+✔ strict allowlist excludes unsupported raw material and unsafe evidence without echoing it (14.071ms)
+✔ restricted notes cannot block dispatch, duplicate imports and concurrent stale edits stay harmless (318.2191ms)
+✔ reviewed isolated artifact can be saved without touching workspace or reviving a stale version (119.2799ms)
+✔ same native session cannot silently move to a different project under an alias (42.4523ms)
+✔ native original usage counters supplement the same logical job; export only a reviewed subset (99.2142ms)
+✔ restart reads an original task once; pause never resubmits nor resolves other waiting jobs (68.0802ms)
+✔ native measured window is reset by compression and new session, not carried across focus (84.6104ms)
+✔ probe: one synthetic text, restart by original id, no automatic retry (52.9349ms)
+✔ AGY stores two independent fractional windows, stale readings never refill or become call counts (17.6775ms)
+✔ exhaustion after claim fences last dispatch and other projects without sharing detailed readings (103.9402ms)
+✔ Codex app-server reports used percent, reset in seconds, never infers a count (6.2261ms)
+✔ cloud only unless explicitly local, no unauthorized change of target, model or tools (5.9095ms)
+✔ automatic routing respects all gates, focused session wins, no named fallback (2.0955ms)
+✔ Go acceptance and general execution share the final slot, across both orderings and expiry (1.3762ms)
+✔ Kimi and DS absent together leaves every authorized primary reachable (1.4073ms)
+✔ uncertain occupancy survives old heartbeats, manual control fences the whole target (0.5466ms)
+✔ newest pool reading supersedes older claims, unfinished reservations survive refresh (0.5273ms)
+✔ quota source and age are visible, no token conversion or automatic refill (0.6372ms)
+✔ automatic balancing favors usable headroom, sooner resets, and less load, without mutation (0.5889ms)
+✔ input mistakes fail closed and errors omit arbitrary data (1.6128ms)
+✔ Go aliases cannot split the pool, ambiguous snapshots do not depend on route order (1.3721ms)
+✔ disabled or malformed adapters are isolated from available peers (0.6341ms)
+✔ separate workers survive host loss, real SQLite overlaps and no duplicate usage (1439.6975ms)
+✔ default deny; wrong platforms, unsigned destinations, missing credit assurance stay offline (2.8314ms)
+✔ unclaimed handoff, lost launch and confirmed uncertainty are recoverable without redispatch (70.4769ms)
+✔ Go sample: DS alone is eligible, only original candidate can close, stale source invalidates final ticket (74.0732ms)
+✔ single route and budget one remain usable after paused unclaimed handoff (38.481ms)
+✔ competing writers, duplicate import after restart, hard interruption inside tx and exact replay (1151.6125ms)
+✔ empty read is local, read-only, and distinct from zero (52.6186ms)
+✔ versioned JSON contract, all scopes use the same four hand-counted example calls (68.9442ms)
+✔ included and separate cache, included reasoning, true zero, unknown and inapplicable (70.0987ms)
+✔ hit rate is weighted; a subset never becomes whole-session coverage (34.9286ms)
+✔ redacted AGY field shape and official totals have precedence without guessing overlap (16.6836ms)
+✔ native and local identities bridge end receipts; snapshots, replays and duplicate observers count once (67.5344ms)
+✔ unlinked receipts and conflicting terminal counts remain pending until an explicit correction (51.2536ms)
+✔ failed, cancelled and timed out calls counts survive; retries and recursive task membership (58.0303ms)
+✔ cumulative streams are differenced by sequence across sessions; rollback needs a reset (53.8456ms)
+✔ calendar boundaries use completion time, Monday and local DST; project isolation and workspace scope (65.5059ms)
+✔ footer separates foreground session, focus, compaction and actual model from cumulative usage (37.1069ms)
+✔ Go pool once, multiple phases, unknown class blocks exact overhead percentage (57.3985ms)
+✔ IDs and private payload never enter stored values, text, details or errors (12.6552ms)
+✔ a verified non-delivery closes the reservation without charging usage or suppressing a real retry (36.5995ms)
+✔ other raw aliases stay traceable; incompatible counters and incomplete input cannot appear exact (32.6608ms)
+✔ starting metadata resists reclassification, late partial snapshots and corrections preserve audit evidence (26.7177ms)
+✔ ambiguous official IDs remain distinct across accounts and detached events cannot poison valid zero counts (34.1319ms)
+✔ placeholder identifiers never authorize account-level attribution or a reused context window (35.1311ms)
+✔ an aggregate with no child details identifies a gap, without adding its claimed usage (29.7419ms)
+✔ plain text breaks long summaries at metric boundaries for terminal display (1.4985ms)
+✔ malformed metadata cannot poison the project or hide a genuine conflict (28.6365ms)
+✔ Summon config wins over the legacy launcher setting (1.6202ms)
+✔ creative body and missing identity (1.5487ms)
+✔ different sources stay separate (30.4816ms)
+✔ errors and stop (8.0842ms)
+✔ blank after header fails (31.9668ms)
+✔ pinned bytes, revocation and scope (68.8652ms)
+✔ Claude two image stream, selective feedback and no tools (49.7594ms)
+✔ single grant cancellation (30.1817ms)
+✔ without room tools, tool grants and older tool tickets are refused before claim (37.0917ms)
+✔ frame timestamps and source binding (260.7852ms)
+✔ Automatic sampling preserves actual PTS, a short flash and repeated positions (260.1134ms)
+✔ isolated selected text only; reject stale base, links, alias, escape and modified cleanup (119.539ms)
+✔ simulated git invocation uses an empty detached worktree with no checkout (58.492ms)
+✔ failed candidate write leaves no partial tree (10.9237ms)
+✔ bounded one-level delegation; parent revocation retires descendants (121.2513ms)
+✔ handoff survives restart; waits for in-flight work, consumes once, does not forward raw history (229.9858ms)
+✔ verify binds an adopted draft to the same output before and after close (148.7575ms)
+✔ stage rejects duplicate edit keys without changing the reply or creating a draft (32.3361ms)
+✔ stage preserves JSON examples inside the proposed file text (70.8035ms)
+✔ Lead maps selected aliases to isolated candidate; drift prevents adoption (238.9168ms)
+✔ conservative paraphrases, mixed language and action order (8.6439ms)
+✔ changed requirements stay separate even with long common context (1.2221ms)
+✔ bounded digest, JSON roundtrip and conservative rejection (2.8092ms)
+✔ rejects repeated decoded names in the same object, including nested objects (2.1845ms)
+✔ allows names in distinct objects and preserves the contents of strings (1.2627ms)
+✔ rejects malformed JSON without echoing its contents (0.5443ms)
+ℹ tests 135
+ℹ suites 0
+ℹ pass 135
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3431.1225
+
+05 · Fresh copy · npm test --prefix server
+✔ Two opt-in stdio peers: bounded reads, private replies, acknowledgements, takeover & revoke (713.9369ms)
+✔ claude single CLI invocation per turn across restarts (875.9434ms)
+✔ agy single CLI invocation per turn across restarts (602.598ms)
+✔ async, bounded wait, stop and CLI failure do not resubmit (1342.8133ms)
+✔ MCP replay after restart, conflict, no temporary body, invalidate (1101.8827ms)
+✔ room reuse, previously granted feedback, late receipt and unrelated work (80.2679ms)
+✔ two MCP hosts: takeover stops a real local process and freezes only the named work (1220.8395ms)
+✔ A retired retained turn stales its descendants and a late reply, preserving earlier evidence (34.4714ms)
+✔ CLI and MCP share scoped reuse, read-only lookup and disposable file fingerprints (624.6587ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3389.6018
+
+06 · Real Pi host with synthetic clients · node scripts/pi-smoke.cjs
+Expected warning that the isolated host has no model configured.
+PASS Pi RPC: input + widget + footer + 2 workers + foreground + restart + disable + legacy CLI + usage + pause, host model turns 0
+Windows ConPTY · @lydell/node-pty 1.2.0-beta.19 and @xterm/headless 6.0.0 · node scripts/pi-tty.cjs
+PASS 30x28: focus, foreground, two receipts, short-ID open, footer
+PASS 54x28: focus, foreground, two receipts, short-ID open, footer, take/release epochs 1/2
+PASS 110x28: focus, foreground, two receipts, short-ID open, footer
+Same synthetic decision A replaced by B for two recipients · node scripts/pi-compare.cjs
+{"mode":"manual","synthetic":true,"explicitCopies":2,"programMs":47,"humanWait":"UNKNOWN","modelCalls":0,"duplicateExecutions":0,"incorrectSelections":0,"quota":"UNKNOWN"}
+{"mode":"shared","synthetic":true,"explicitCopies":0,"programMs":38,"humanWait":"UNKNOWN","modelCalls":0,"duplicateExecutions":0,"incorrectSelections":0,"quota":"UNKNOWN"}
+Program runtime differs across runs. No human-time or quota savings estimate.
+
+07 · Real one-turn synthetic requests, reused for counting. These are separate purposes and scopes.
+AGY CLI 1.6.4 via Pi RPC · one send · original answer checked again after restart · same receipt imported twice, recorded then duplicate
+{"state":"returned","finished":"2026-12-25T23:51:12.171Z","requested":"gemini-4-neon-low","effort":"low","provider":{"model":null,"effort":null},"digest":"6533b33d50f7ea52e34d01089eb0e28b44dc2ce64ab9e921258f98a9a9e4b57e","canonical":true,"tokens":{"input_tokens":21116,"output_tokens":239,"thinking_tokens":219,"cache_read_tokens":0,"total_tokens":21355}}
+用量 task  2026/12/25 23:51:12 至 2026/12/26 00:43:01  UTC（配置时区）
+首次采集 2026/12/25 23:51:12 · 含关联后台 · 已结束 1 · 在途 0 · 待核 0
+  排除父级汇总 0 · 确认未投递 0
+Token 已知量 [覆盖/应计]，覆盖或口径不全时全量 UNKNOWN
+合计  Input 21116 [1/1] · Output 239 [1/1] · Reasoning 219 [1/1]
+  Cache Read 0 [1/1] · Cache Write UNKNOWN [0/1] · Total 21355 [1/1]
+  命中 UNKNOWN [0/1]
+agy / UNKNOWN · 1 次  Input 21116 [1/1] · Output 239 [1/1]
+  Reasoning 219 [1/1] · Cache Read 0 [1/1] · Cache Write UNKNOWN [0/1]
+  Total 21355 [1/1] · 命中 UNKNOWN [0/1]
+额度池 agy · 1 次 · Token 21355 [1/1]
+输入或输出口径不全 1 次，仅列可核计数
+内部传输字节 UNKNOWN [0/1] · 订阅余额 UNKNOWN · 账单 UNKNOWN
+未接入的原生 IDE 及采集前历史 UNKNOWN，Token 不折算购买力
+
+Claude Code 2.1.336 · one local UI consultation · numeric receipt only, derived Total
+{ state: 'recorded' } { state: 'duplicate' }
+用量 task  2026/12/26 00:16:35 至 2026/12/26 00:20:14  Europe/London（系统时区）
+首次采集 2026/12/26 00:16:35 · 含关联后台 · 已结束 1 · 在途 0 · 待核 0
+  排除父级汇总 0 · 确认未投递 0
+Token 已知量 [覆盖/应计]，覆盖或口径不全时全量 UNKNOWN
+合计  Input 3208 [1/1] · Output 2899 [1/1] · Reasoning UNKNOWN [0/1]
+  Cache Read 649 [1/1] · Cache Write 2557 [1/1] · Total 6107 [1/1]
+  命中 20.23% [1/1]
+claude / claude-opus-5-6 · 1 次  Input 3208 [1/1] · Output 2899 [1/1]
+  Reasoning UNKNOWN [0/1] · Cache Read 649 [1/1] · Cache Write 2557 [1/1]
+  Total 6107 [1/1] · 命中 20.23% [1/1]
+额度池 claude · 1 次 · Token 6107 [1/1]
+内部传输字节 UNKNOWN [0/1] · 订阅余额 UNKNOWN · 账单 UNKNOWN
+未接入的原生 IDE 及采集前历史 UNKNOWN，Token 不折算购买力
+
+OpenCode 2.6.7 · one isolated synthetic final review · opencode-go/kimi-k3.2-flash
+Client metadata matched one assistant message and the original archived session. Provider-internal routing and billing UNKNOWN.
+Question SHA256 2e0d3d0baa228a1b3eef71d87dee8ff74c73061acf9ea05332317b80b42ffff6
+Answer SHA256 7fbb42eb13c6fecb662a6b0476ca924f9c00cc803e5e0d7eeb9c43264b9ad8a3
+A PASS · totals and weighted hit ratio. B PASS · partial coverage and duplicated snapshots. C PASS · recovery and versioned acceptance rules.
+Only these synthetic cases were assessed. No code, live cloud account, deployment or performance acceptance.
+New Kimi calls 0. Original receipt metadata only. opencode v2.6.7 2026-12-26T00:37:53.199Z
+{ state: 'recorded' } { state: 'duplicate' }
+用量 task  2026/12/26 00:37:31 至 2026/12/26 00:40:34  UTC（配置时区）
+首次采集 2026/12/26 00:37:31 · 含关联后台 · 已结束 1 · 在途 0 · 待核 0
+  排除父级汇总 0 · 确认未投递 0
+Token 已知量 [覆盖/应计]，覆盖或口径不全时全量 UNKNOWN
+合计  Input 978 [1/1] · Output 3837 [1/1] · Reasoning 3663 [1/1]
+  Cache Read 0 [1/1] · Cache Write 768 [1/1] · Total 4815 [1/1]
+  命中 0% [1/1]
+kimi / opencode-go/kimi-k3.2-flash · 1 次  Input 978 [1/1] · Output 3837 [1/1]
+  Reasoning 3663 [1/1] · Cache Read 0 [1/1] · Cache Write 768 [1/1]
+  Total 4815 [1/1] · 命中 0% [1/1]
+额度池 go · 1 次 · Token 4815 [1/1]
+内部传输字节 UNKNOWN [0/1] · 订阅余额 UNKNOWN · 账单 UNKNOWN
+未接入的原生 IDE 及采集前历史 UNKNOWN，Token 不折算购买力
+
+08 · Synthetic examples only · node scripts/pi-usage.cjs example
+/usage task review   (synthetic)
+用量 task  2026/12/25 20:00:00 至 2026/12/25 20:05:00  UTC（配置时区）
+首次采集 2026/12/25 20:00:00 · 含关联后台 · 已结束 4 · 在途 0 · 待核 0
+  排除父级汇总 0 · 确认未投递 0
+Token 已知量 [覆盖/应计]，覆盖或口径不全时全量 UNKNOWN
+合计  Input 2100 [2/4] · Output 400 [2/4] · Reasoning 60 [1/4, N/A 1]
+  Cache Read 1600 [2/4] · Cache Write 100 [1/4, N/A 1] · Total 2600 [4/4]
+  命中 76.19% [2/4]
+ds / example-b · 1 次  Input 1100 [1/1] · Output 200 [1/1]
+  Reasoning N/A [0/1, N/A 1] · Cache Read 800 [1/1] · Cache Write 100 [1/1]
+  Total 1300 [1/1] · 命中 72.73% [1/1]
+codex / example-a · 1 次  Input 1000 [1/1] · Output 200 [1/1]
+  Reasoning 60 [1/1] · Cache Read 800 [1/1] · Cache Write N/A [0/1, N/A 1]
+  Total 1200 [1/1] · 命中 80% [1/1]
+claude / example-c · 2 次  Input UNKNOWN [0/2] · Output UNKNOWN [0/2]
+  Reasoning UNKNOWN [0/2] · Cache Read UNKNOWN [0/2]
+  Cache Write UNKNOWN [0/2] · Total 100 [2/2] · 命中 UNKNOWN [0/2]
+额度池 go · 1 次 · Token 1300 [1/1]
+额度池 primary · 1 次 · Token 1200 [1/1]
+额度池 secondary · 2 次 · Token 100 [2/2]
+输入或输出口径不全 2 次，仅列可核计数
+内部传输字节 UNKNOWN [0/4] · 订阅余额 UNKNOWN · 账单 UNKNOWN
+未接入的原生 IDE 及采集前历史 UNKNOWN，Token 不折算购买力
+/usage overhead review   (synthetic)
+用量 overhead  2026/12/25 20:00:00 至 2026/12/25 20:05:00  UTC（配置时区）
+首次采集 2026/12/25 20:00:00 · 含关联后台 · 已结束 4 · 在途 0 · 待核 0
+  排除父级汇总 0 · 确认未投递 0
+Token 已知量 [覆盖/应计]，覆盖或口径不全时全量 UNKNOWN
+合计  Input 2100 [2/4] · Output 400 [2/4] · Reasoning 60 [1/4, N/A 1]
+  Cache Read 1600 [2/4] · Cache Write 100 [1/4, N/A 1] · Total 2600 [4/4]
+  命中 76.19% [2/4]
+ds / example-b · 1 次  Input 1100 [1/1] · Output 200 [1/1]
+  Reasoning N/A [0/1, N/A 1] · Cache Read 800 [1/1] · Cache Write 100 [1/1]
+  Total 1300 [1/1] · 命中 72.73% [1/1]
+codex / example-a · 1 次  Input 1000 [1/1] · Output 200 [1/1]
+  Reasoning 60 [1/1] · Cache Read 800 [1/1] · Cache Write N/A [0/1, N/A 1]
+  Total 1200 [1/1] · 命中 80% [1/1]
+claude / example-c · 2 次  Input UNKNOWN [0/2] · Output UNKNOWN [0/2]
+  Reasoning UNKNOWN [0/2] · Cache Read UNKNOWN [0/2]
+  Cache Write UNKNOWN [0/2] · Total 100 [2/2] · 命中 UNKNOWN [0/2]
+额度池 go · 1 次 · Token 1300 [1/1]
+额度池 primary · 1 次 · Token 1200 [1/1]
+额度池 secondary · 2 次 · Token 100 [2/2]
+分诊与规划 · 1 次 · Token 1200 [1/1] · 旗舰 1 次 1200 [1/1] · 旗舰属性待核 0
+交接与汇总 · 0 次 · Token UNKNOWN [0/0] · 旗舰 0 次 UNKNOWN [0/0]
+  旗舰属性待核 0
+讨论 · 0 次 · Token UNKNOWN [0/0] · 旗舰 0 次 UNKNOWN [0/0] · 旗舰属性待核 0
+执行 · 1 次 · Token 1300 [1/1] · 旗舰 0 次 UNKNOWN [0/0] · 旗舰属性待核 0
+独立复核 · 1 次 · Token 30 [1/1] · 旗舰 1 次 30 [1/1] · 旗舰属性待核 0
+返工 · 1 次 · Token 70 [1/1] · 旗舰 1 次 70 [1/1] · 旗舰属性待核 0
+未知 · 0 次 · Token UNKNOWN [0/0] · 旗舰 0 次 UNKNOWN [0/0] · 旗舰属性待核 0
+协调合计 · 1 次 · Token 1200 [1/1] · 旗舰 1 次 1200 [1/1] · 旗舰属性待核 0
+协调占比 46.15%
+输入或输出口径不全 2 次，仅列可核计数
+内部传输字节 UNKNOWN [0/4] · 订阅余额 UNKNOWN · 账单 UNKNOWN
+未接入的原生 IDE 及采集前历史 UNKNOWN，Token 不折算购买力

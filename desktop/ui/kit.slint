@@ -1,0 +1,238 @@
+export global Ink {
+    in-out property <bool> dark;
+    out property <color> paper: dark ? #151515 : #ffffff;
+    out property <color> panel: dark ? #1d1d1e : #f7f7f6;
+    out property <color> dim: dark ? #29292a : #eeeeec;
+    out property <color> hover: dark ? #343435 : #e7e7e5;
+    out property <color> rule: dark ? #39393b : #e4e4e1;
+    out property <color> text: dark ? #f5f5f3 : #181819;
+    out property <color> mute: dark ? #b3b3b6 : #68686b;
+    out property <color> alert: dark ? #ff7975 : #c23832;
+}
+
+export struct Row {
+    key: string,
+    title: string,
+    initial: string,
+    subtitle: string,
+    origin: string,
+    body: string,
+    tag: string,
+    stamp: string,
+    route: string,
+    enabled: bool,
+    busy: bool,
+}
+
+export component Label inherits Text {
+    color: Ink.text;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+export component Small inherits Label {
+    color: Ink.mute;
+    font-size: 12px;
+}
+export component Rule inherits Rectangle {
+    height: 1px;
+    background: Ink.rule;
+}
+
+// One focusable target for pointer, keyboard and assistive technology.
+export component Hit inherits Rectangle {
+    in property <string> hint;
+    in property <bool> active: true;
+    out property <bool> hover: self.active && pointer.has-hover;
+    out property <bool> pressed: self.active && pointer.pressed;
+    callback clicked();
+    forward-focus: focus;
+    accessible-label: root.hint;
+    accessible-role: button;
+    accessible-enabled: root.active;
+    accessible-action-default => { if root.active { root.clicked(); } }
+    border-radius: 8px;
+    border-color: Ink.mute;
+    border-width: focus.has-focus ? 1px : 0px;
+    pointer := TouchArea {
+        enabled: root.active;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { if root.active { root.clicked(); } }
+    }
+    focus := FocusScope {
+        enabled: root.active;
+        width: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) && root.active {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component Action inherits Hit {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> line;
+    in property <bool> small;
+    hint: root.label;
+    preferred-width: caption.preferred-width + (root.small ? 18px : 26px);
+    min-width: caption.preferred-width + (root.small ? 10px : 16px);
+    height: root.small ? 28px : 35px;
+    background: root.danger ? (root.hover ? #a92724 : #c23934) :
+        root.primary ? (root.hover ? (Ink.dark ? #ddd : #333) : Ink.text) :
+        root.hover ? Ink.dim : transparent;
+    opacity: root.active ? (root.pressed ? 0.7 : 1) : 0.45;
+    if root.line: Rectangle {
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Ink.rule;
+    }
+    caption := Text {
+        text: root.label;
+        font-size: root.small ? 12px : 14px;
+        font-weight: root.primary || root.danger ? 600 : 450;
+        color: root.danger ? #fff : root.primary ? Ink.paper : Ink.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> label;
+    in property <bool> strong;
+    min-height: 23px;
+    preferred-height: 23px;
+    width: min(114px, caption.preferred-width + 16px);
+    Rectangle {
+        y: (parent.height - 23px) / 2;
+        height: 23px;
+        width: parent.width;
+        border-radius: 6px;
+        background: root.strong ? Ink.text : Ink.dim;
+    }
+    caption := Small {
+        text: root.label;
+        color: root.strong ? Ink.paper : Ink.mute;
+        horizontal-alignment: center;
+    }
+}
+
+export component Avatar inherits Rectangle {
+    in property <string> letter;
+    in property <bool> solid: true;
+    width: 33px;
+    min-height: 33px;
+    preferred-height: 33px;
+    Rectangle {
+        y: (parent.height - 33px) / 2;
+        width: 33px;
+        height: 33px;
+        border-radius: 10px;
+        background: root.solid ? Ink.text : Ink.dim;
+    }
+    Label {
+        text: root.letter;
+        font-size: 16px;
+        font-weight: 700;
+        color: root.solid ? Ink.paper : Ink.mute;
+        horizontal-alignment: center;
+    }
+}
+
+export component Member inherits Hit {
+    in property <Row> info;
+    hint: info.title + " " + info.subtitle + " " + info.tag;
+    height: 68px;
+    background: root.hover ? Ink.hover : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 11px;
+        Avatar { letter: root.info.initial; solid: root.info.enabled; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Label { text: root.info.title; font-weight: 650; }
+                Small { text: root.info.subtitle; horizontal-stretch: 1; }
+            }
+            Small { text: root.info.body == "" ? "点击设置" : root.info.body; }
+        }
+        Badge { label: root.info.tag; strong: root.info.busy; }
+    }
+}
+export component Ticket inherits Hit {
+    in property <Row> info;
+    hint: "#" + info.key + "  " + info.title + " " + info.tag;
+    height: 39px;
+    background: root.hover ? Ink.hover : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        Small { text: "#" + root.info.key; width: 38px; }
+        Label { text: root.info.title; horizontal-stretch: 1; }
+        Badge { label: root.info.tag; strong: root.info.busy; }
+    }
+}
+
+export component Message inherits Hit {
+    in property <Row> info;
+    private property <length> head: info.origin == "" ? 0px : 46px;
+    hint: "查看任务 #" + info.key;
+    height: content.preferred-height + 30px + head;
+    background: root.hover ? Ink.panel : transparent;
+    if root.head > 0px: Rectangle {
+        x: parent.width - self.width - 10px;
+        y: 4px;
+        height: 36px;
+        width: min(parent.width - 60px, caption.preferred-width + 26px);
+        background: Ink.dim;
+        border-radius: 10px;
+        caption := Label {
+            x: 13px;
+            width: parent.width - 26px;
+            text: "我   ·   " + root.info.origin;
+        }
+    }
+    HorizontalLayout {
+        y: root.head;
+        height: parent.height - root.head;
+        padding: 10px;
+        padding-top: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            Avatar { letter: root.info.initial; height: 33px; }
+            Rectangle {}
+        }
+        content := VerticalLayout {
+            spacing: 7px;
+            alignment: start;
+            HorizontalLayout {
+                height: 22px;
+                spacing: 11px;
+                Label { text: root.info.title; font-weight: 650; font-size: 15px; }
+                Small { text: root.info.subtitle; horizontal-stretch: 1; }
+                Small { text: root.info.stamp; }
+            }
+            Text {
+                text: root.info.body == "" ? (root.info.busy ? "已记录原单，等待回执。" : root.info.tag) : root.info.body;
+                wrap: word-wrap;
+                color: Ink.text;
+                font-size: 15px;
+                max-height: 114px;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Badge { label: "#" + root.info.key + "  ·  " + root.info.tag; strong: root.info.busy; }
+                Small { text: "详情  ›"; horizontal-stretch: 1; }
+            }
+        }
+    }
+}

@@ -1,0 +1,115 @@
+//! Framed private pipes only. There is no server or network API in the renderer.
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::io::{self, BufRead, Write};
+use std::sync::mpsc;
+use std::thread;
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Item {
+    pub key: String,
+    pub title: String,
+    pub subtitle: String,
+    pub origin: String,
+    pub body: String,
+    pub stamp: String,
+    pub tag: String,
+    pub route: String,
+    pub enabled: bool,
+    pub busy: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub project: String,
+    pub group: String,
+    pub groups: Vec<Item>,
+    pub members: Vec<Item>,
+    pub choices: HashMap<String, Vec<Item>>,
+    pub jobs: Vec<Item>,
+    pub quotas: Vec<Item>,
+    pub paused: bool,
+    pub halted: bool,
+    pub floor: f64,
+    pub demo: bool,
+    pub dark: bool,
+    pub desk: bool,
+    pub cli_error: bool,
+    pub running: i32,
+    pub unresolved: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Frame {
+    State(Box<View>),
+    Question {
+        id: String,
+        message: String,
+        details: Option<String>,
+    },
+    Note {
+        title: String,
+        body: String,
+        panel: bool,
+    },
+    Local {
+        stage: String,
+        label: String,
+        id: String,
+        body: String,
+        items: Vec<Item>,
+    },
+    Notify {
+        event: String,
+    },
+    Cancel,
+    Show,
+    Quit,
+}
+
+#[derive(Clone)]
+pub struct Pipe(mpsc::Sender<Value>);
+impl Pipe {
+    pub fn send(&self, message: Value) {
+        if self.0.send(message).is_err() {
+            let _ = slint::quit_event_loop();
+        }
+    }
+    pub fn connect(on_message: impl Fn(Frame) + Send + Sync + 'static) -> Self {
+        let (tx, rx) = mpsc::channel::<Value>();
+        thread::spawn(move || {
+            let mut stdout = io::BufWriter::new(io::stdout().lock());
+            for (seq, mut data) in rx.iter().enumerate() {
+                data["seq"] = json!(seq + 1);
+                if writeln!(stdout, "{data}")
+                    .and_then(|_| stdout.flush())
+                    .is_err()
+                {
+                    let _ = slint::quit_event_loop();
+                    break;
+                }
+            }
+        });
+        let on_message = std::sync::Arc::new(on_message);
+        thread::spawn(move || {
+            for line in io::stdin().lock().lines() {
+                let Ok(data) = line else { break };
+                let Ok(frame) = serde_json::from_str::<Frame>(&data) else {
+                    break;
+                };
+                let show = on_message.clone();
+                if slint::invoke_from_event_loop(move || show(frame)).is_err() {
+                    return;
+                }
+            }
+            // EOF invalidates all capabilities. Never silently reconnect
+            // with an old confirmation, request, attachment or draft.
+            let _ = slint::quit_event_loop();
+        });
+        Self(tx)
+    }
+}
