@@ -250,10 +250,11 @@ impl Display {
                     app.set_guide_step(4);
                 }
                 present(app, &s);
-                if let Some((group, number)) = self.jump.take() {
-                    if s.group == group && s.jobs.iter().any(|job| job.key == number) {
-                        app.set_ticket(number.into());
-                    }
+                if let Some((group, number)) = self.jump.take()
+                    && s.group == group
+                    && s.jobs.iter().any(|job| job.key == number)
+                {
+                    app.set_ticket(number.into());
                 }
                 self.view = Some(s)
             }
