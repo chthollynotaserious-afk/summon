@@ -581,6 +581,9 @@ function controller(config){
       const route=choose(effective(get),{...request,allow:allow.filter(x=>payloads.has(x)),
         deprioritize,previous:!background?p.previous:undefined},usage,now,windows);
       const id=randomUUID(),targetId=route.target;
+      const privacy=q.privateContext===true?{privateContext:true}:{};
+      if(privacy.privateContext)check(auth&&role&&!demo&&route.location!=='linux'&&!route.manual,
+        '本地记忆只能发送到已授权且不另存任务原文的岗位');
       let bindingVersion=null;
       if(native(route)){
         const dest=sessionKey(route),b=binding(get,dest);
@@ -597,7 +600,7 @@ function controller(config){
       const number=(p.lastNumber||0)+1;
       p.lastNumber=number;put(key('number',project,demo,number),id);
       if(auth||rollback){
-        const plan={group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
+        const plan={...privacy,group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
           model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
           ...(route.cli?{profile:route.cli.profile,client:route.cli.label}:{}),
           scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
@@ -608,7 +611,7 @@ function controller(config){
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+      const j={...privacy,group:t.group,project,task,number,demo,...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
@@ -666,6 +669,12 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       check(owns(get,j),'native session binding changed');
+      // A recipient can echo the full quoted fragment. Withhold bodies even
+      // for late receipts, before any job, replay or acceptance persistence.
+      if(j.privateContext&&r.state==='returned'){
+        check(typeof r.output==='string'&&r.output.trim()&&r.output.length<=1024*1024,'invalid output');
+        r={...r,output:'本地记忆引用 · 已回执，正文不留存',diff:undefined,semantics:undefined,observed:undefined};
+      }
       check(['returned','waiting','unknown','blocked','failed','cancelled'].includes(r.state),'invalid receipt');
       if(r.remoteId!=null)check(valid(r.remoteId)&&(!j.remoteId||j.remoteId===r.remoteId),'remote identity mismatch');
       let continuations;
@@ -965,6 +974,7 @@ function controller(config){
   function candidate(id){
     return tx(get=>{
       const j=job(get,id);
+      check(!j.privateContext,'本地记忆回执不留存正文，只可结单');
       check(!stopped(view(get),j.task),'paused');
       check(!j.closed&&!demo&&j.source!=='demo'&&j.state==='returned'&&current(get,j)&&!get(root(j.task)).accepted,'stale or demo candidate');
       return j;
@@ -973,6 +983,7 @@ function controller(config){
   function stage(id,{version,digest,prompt,legacyWork}){
     return tx((get,put)=>{
       const j=job(get,id);
+      check(!j.privateContext,'本地记忆回执不留存正文，只可结单');
       check(!j.closed&&(!j.position||!['plan','review'].includes(j.phase)&&j.step==='main')&&j.state==='returned'&&!j.acceptance&&current(get,j)&&version===j.version&&digest===j.digest&&
         !get(root(j.task)).accepted,'stale or mismatched candidate');
       check(!stopped(view(get),j.task)&&!j.discussion&&j.phase!=='discuss','paused or discussion only');
@@ -996,6 +1007,7 @@ function controller(config){
   function verification(id,result,request){
     return tx((get,put)=>{
       const j=job(get,id),t=get(root(j.task));
+      check(!j.privateContext,'本地记忆回执不留存正文，只可结单');
       if(result?.failed===true){
         check(j.verification?.state==='checking'&&j.verification.nonce===result.nonce,'check superseded');
         j.verification.state='failed';save(put,j);return;
@@ -1036,6 +1048,7 @@ function controller(config){
   function review(id,{version,digest,tests,proof},requireRun=false){
     return tx((get,put)=>{
       const j=job(get,id),t=get(root(j.task));
+      check(!j.privateContext,'本地记忆回执不留存正文，只可结单');
       check(!t.closed&&!j.closed&&j.position!=='triage'&&!j.acceptance&&(demo||j.source!=='demo')&&j.state==='returned'&&current(get,j)&&!t.accepted,'stale or closed');
       check(!stopped(view(get),j.task)&&j.discussion===false&&j.phase!=='discuss','paused or discussion only');
       check(version===j.version,'version mismatch');

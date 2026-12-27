@@ -458,6 +458,26 @@ def rooms():
           'group isolation, resume, explicit pair, two real CLI calls per profile, no replay',flush=True)
 
 
+def synthetic_memory():
+    assert not WIN and not DEMO
+    home=Path(data['root'])
+    root=home/'Reading Club'
+    root.mkdir()
+    env.update(SUMMON_PROJECT_ROOT=str(root),CODEX_HOME=str(home/'.codex'),CLAUDE_CONFIG_DIR=str(home/'.claude'))
+    stores=[
+        ('.codex/memories/MEMORY.md',f'# Task Group: 读书会\nscope: 当前活动\napplies_to: cwd={root}; reuse_rule=local\n\n## 复盘\n- 预算要预留场地押金 200 元。\n'),
+        ('.codex/memories/memory_summary.md','个人偏好示例，需单独授权。'),
+        ('.claude/projects/'+re.sub(r'[^A-Za-z0-9]','-',str(root))+'/memory/MEMORY.md','活动报名上限为 36 人。'),
+        ('.gemini/antigravity/knowledge/bookclub/metadata.json',json.dumps({'title':'会场安排','summary':'本周使用二楼阅读室。','references':[{'type':'workspace','value':str(root)}]})),
+        ('.gemini/antigravity/knowledge/bookclub/artifacts/entry.md','核对签到表，保留三个机动名额。')
+    ]
+    for name,body in stores:
+        item=home/name
+        item.parent.mkdir(parents=True,exist_ok=True)
+        item.write_text(body,encoding='utf8')
+    return home/stores[0][0]
+
+
 def budget_demo():
     """Record only the clean demo window. Keep the off-screen test ledger private."""
     if WIN or not OUT or not DEMO:
@@ -540,6 +560,8 @@ try:
             raise RuntimeError('Refusing a demo outside the temporary user directory')
         if ledger_home.parent.exists():
             raise RuntimeError('Refusing a demo launch outside the fresh test home')
+    if '--memory' in sys.argv:
+        memory_doc=synthetic_memory()
     launch(3)
     initial=gui.pid
     launch()
@@ -688,6 +710,55 @@ try:
     click(477,316,.6)
     assert 'profile blue' in read_text(356,270)
     approve()
+    # BEGIN MEMORY TEST
+    if '--memory' in sys.argv:
+        click(192,744)
+        shot('01-sources')
+        def enable_at(y, label):
+            click(872,y)
+            auth=read_text(350,270)
+            assert label in auth and 'Reading Club' in auth and '不自动发送' in auth,auth
+            approve()
+            click(813,y)
+        def lookup(word,expect,num=1):
+            click(355,246)
+            key('ctrl+a')
+            paste(word)
+            key('Return')
+            time.sleep(.45)
+            shot('02-search-'+str(num))
+            click(395,300)
+            shot('03-preview-'+str(num))
+            body=read_text(360,282)
+            assert expect in body,body
+        enable_at(252,'Codex')
+        lookup('预算','押金 200')
+        click(857,657)
+        shot('04-choice')
+        enter('@Lead 请核对活动预算')
+        shot('05-confirm')
+        preview=read_text(333,522)
+        assert '押金 200' in preview and 'profile blue' in preview,preview
+        approve()
+        shot('06-result')
+        status(1,'returned')
+        assert exchange('counts')==[1,0,0]
+        with sqlite3.connect(ledger,uri=True) as db:
+            assert not db.execute("select 1 from records where v like '%押金%'").fetchone()
+        close_job()
+        click(192,744)
+        click(872,252)
+        shot('07-revoked')
+        enable_at(393,'Claude')
+        lookup('报名','36 人',2)
+        click(355,657)
+        enable_at(464,'Antigravity')
+        lookup('签到','机动名额',3)
+        click(355,657)
+        key('Escape')
+        assert exchange('counts')==[1,0,0]
+        shutdown()
+        sys.exit(0)
     if '--rooms' in sys.argv:
         rooms()
         sys.exit(0)

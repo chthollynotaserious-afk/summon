@@ -129,6 +129,7 @@ function attach(runtime,write,shutdown,updates){
   const idle=()=>!closed&&!operation&&!s.pending&&!c.board().jobs.some(j=>active(j)||
     j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted);
   const channel=updates?.attach(emit,idle,shutdown);
+  const memory=require('./desktop-memory.cjs').memoryPanel(config,emit);
   const note=(title,body='',panel=false)=>emit({kind:'note',title:text(title),body:text(body),panel});
   function cancel(){
     chat.cancel(s);
@@ -185,6 +186,16 @@ function attach(runtime,write,shutdown,updates){
         return await channel.request(data.op,data.token);
       }
       if(data.action!=='refresh')channel?.invalidate();
+      let grant;
+      if(data.action==='library'){
+        check(data.group===s.group,'当前群已变化');
+        if(data.op==='revoke'||data.op==='root')cancel();
+        check(!s.pending&&!operation,'请先处理待决请求');
+        files.clear();
+        if(data.op!=='grant')return memory.act(data);
+        grant=memory.grant(data.id);
+        data={action:'send',group:s.group,line:'启用本地记忆 · 仅本次窗口'};
+      }
       const {action,group,line}=data;
       const stop=action==='send'&&/^(STOP|急停|\/summon\s+stop)$/i.test(String(line).trim());
       if(action==='refresh')return refresh(true);
@@ -198,33 +209,39 @@ function attach(runtime,write,shutdown,updates){
       if(action==='switch'||action==='create'){
         const next=action==='create'?c.createGroup(data.name).id:group;
         check(c.board().groups.some(x=>x.id===next),'未知群组');
-        cancel();if(next!==s.group)inputs.clear();s.group=next;save();
+        cancel();memory.reset();if(next!==s.group)inputs.clear();s.group=next;save();
         return refresh(true);
       }
       check(stop||group===s.group,'当前群已变化，请重新选择');
-      if(action==='clear'){files.clear();return}
+      if(action==='clear'){memory.release();files.clear();return}
       if(['drop','choose','use'].includes(action)){
         check(!s.pending&&!operation,'请先处理待决请求');
+        memory.release();
         return files[action](action==='drop'?data.path:data.id);
       }
+      if(stop)memory.reset();
       if(stop||action==='send'&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
       if(action==='answer'){
         check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
         emit({kind:'cancel'});
       }else{
         check(action==='send'&&!operation&&!s.pending,'请先处理当前请求');
-        operation={line,tickets:[]};
+        operation={line,tickets:[],grant:!!grant};
       }
       turn=operation;
-      const options={interject:data.interject===true};
-      if(!stop&&action==='send'&&data.citation!==undefined)options.material=files.take(data.citation);
+      const options={interject:data.interject===true,authorize:grant};
+      if(!stop&&action==='send'&&data.citation!==undefined){
+        options.privateContext=typeof data.citation==='string'&&data.citation.startsWith('memory-');
+        options.material=(options.privateContext?memory:files).take(data.citation);
+      }
       const reply=await chat.run(s,data,options);
       if(closed||turn!==operation)return;
       if(reply.id){
         emit({kind:'question',...reply});
       }else{
         operation=null;
-        if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
+        if(turn.grant)memory.list(reply.error||(!data.yes?'已拒绝，未读取。':reply.result));
+        else if(action==='answer'&&!data.yes)note('已拒绝','本次确认未授权。');
         else if(reply.error)note('未执行',reply.error);
         else if(stop)note('已暂停新派发 · 已请求中断','远端和未决任务仍须核对原单。');
         else if(/^\/summon (show|check|clients|usage|status|verify|review|context|quota)\b/.test(turn.line))
@@ -242,7 +259,7 @@ function attach(runtime,write,shutdown,updates){
     }
   }
   return {receive,refresh,close(){
-    closed=true;channel?.close();chat.close();files.clear();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;channel?.close();chat.close();files.clear();memory.reset();inputs.clear();watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance};

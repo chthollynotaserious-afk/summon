@@ -56,6 +56,23 @@ pub enum Frame {
         body: String,
         panel: bool,
     },
+    Library {
+        stage: String,
+        label: String,
+        info: String,
+        id: String,
+        items: Vec<Item>,
+        #[serde(default)]
+        source: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        more: bool,
+        #[serde(default)]
+        previous: bool,
+    },
     Local {
         stage: String,
         label: String,

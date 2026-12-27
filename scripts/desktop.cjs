@@ -6,6 +6,15 @@ const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),os
 const {spawn}=require('node:child_process');
 const base=path.resolve(__dirname,'..'),win=process.platform==='win32';
 const args=process.argv.slice(2),demo=args.includes('--demo');
+const start=args[0]==='--serve'?args.slice(1):args;
+const local=start.length===2&&start[0]==='--project'&&path.isAbsolute(start[1]);
+if(local){
+  // A directory argument opens only a local reader. It never opts the user
+  // into an inherited project, provider, CLI catalog or command execution.
+  for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&!['SUMMON_DESKTOP_BIN','SUMMON_DESKTOP_OFFLINE'].includes(name))delete process.env[name];
+  const id=require('node:crypto').createHash('sha256').update(win?start[1].toLowerCase():start[1]).digest('hex');
+  process.env.SUMMON_ROOM_HOME=path.join(os.homedir(),'.summon','desktop-projects',id);
+}
 if(demo){
   for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&!['SUMMON_DESKTOP_BIN','SUMMON_DESKTOP_OFFLINE'].includes(name))delete process.env[name];
   process.env.SUMMON_ROOM_HOME=path.join(os.homedir(),'.summon','desktop-demo');
@@ -153,9 +162,15 @@ async function main(){
     check(!probe.error&&probe.status===0,'桌面组件启动检查失败');
     return;
   }
-  check(args.every(x=>['--demo','--serve'].includes(x)),'node scripts/desktop.cjs [--demo]');
+  check(local||start.length===0||start.length===1&&demo,'node scripts/desktop.cjs [--demo | --project <absolute directory>]');
   check(!args.includes('--serve')||process.send,'请通过启动器打开桌面');
-  const config=readConfig();
+  const config=local?require('../src/pi/config.cjs').configure({
+    project:'local-'+path.basename(process.env.SUMMON_ROOM_HOME).slice(0,14),routes:[]
+  },{}):readConfig();
+  if(local||!demo&&process.env.SUMMON_PROJECT_ROOT){
+    config.projectRoot=local?start[1]:process.env.SUMMON_PROJECT_ROOT;
+    require('../src/pi/native-memory.cjs').directory(config.projectRoot);
+  }
   program();
   if(args.includes('--serve')){
     service(config,msg=>{if(process.connected)process.send(msg,()=>process.disconnect())});

@@ -2,6 +2,7 @@ import { Guide } from "guide.slint";
 import { ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
 import { Ink, Row, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, Ticket, Message } from "kit.slint";
 
+import { LibraryPanel } from "library.slint";
 export { Row }
 
 export component App inherits Window {
@@ -58,6 +59,16 @@ export component App inherits Window {
     in property <string> file-body;
     in property <string> file-meta;
     in property <string> citation;
+    in property <[Row]> library-items;
+    in property <string> library-stage;
+    in property <string> library-label;
+    in property <string> library-info;
+    in property <string> library-id;
+    in property <string> library-source;
+    in property <string> library-body;
+    in property <bool> library-more;
+    in property <bool> library-previous;
+    in-out property <string> library-query;
     in-out property <string> draft;
     in-out property <string> modal;
     in-out property <string> notice;
@@ -90,6 +101,7 @@ export component App inherits Window {
         if root.modal == "upgrade" { root.act("update","cancel"); }
         if root.modal == "reading" || root.modal == "browse" || root.modal == "file" { root.act("clear",""); }
         if root.modal == "confirm" { root.act("reject", ""); }
+        if root.modal == "library" { root.act("lib-dismiss", ""); }
         root.modal = "";
         edit.focus();
     }
@@ -228,6 +240,7 @@ export component App inherits Window {
                         Action { label: "@  点名"; line: true; active: root.free; clicked => { root.modal = "mention"; } }
                         Action { label: root.interject ? "取消插话" : "插话"; primary: root.interject; active: root.free && root.citation == "";
                             clicked => { root.interject = !root.interject; root.notice = ""; edit.focus(); } }
+                        Action { label: "记忆"; active: root.free && root.citation == ""; clicked => { root.act("lib-open",""); } }
                         Small { text: root.desk ? "Desk 已开启" : "Desk 未开启"; horizontal-stretch: 1; }
                         Small { text: "Ctrl + Enter"; }
                         Action { label: root.interject ? "确认插话" : root.citation != "" ? "确认引用" : "发送"; primary: true; active: root.free && root.draft != ""; width: 93px;
@@ -323,8 +336,8 @@ export component App inherits Window {
         background: #00000055;
         TouchArea {}
         Rectangle {
-            width: min(parent.width - 42px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" ? 736px : 550px);
-            height: min(parent.height - 26px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" ? 614px :
+            width: min(parent.width - 42px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" ? 736px : 550px);
+            height: min(parent.height - 26px, root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" ? 614px :
                 root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -344,6 +357,7 @@ export component App inherits Window {
                         font-weight: 650;
                         text: root.modal == "confirm" ? "请核对本次授权" :
                             root.modal == "detail" ? root.detail-title :
+                            root.modal == "library" ? "本地记忆  /  只读" :
                             root.modal == "member" ? "设置岗位  /  " + root.seat :
                             root.modal == "reading" ? "正在检查本机文件" :
                             root.modal == "browse" ? "从目录选择一份文件" :
@@ -361,6 +375,19 @@ export component App inherits Window {
                     Action { label: "关闭"; small: true; line: true; clicked => { root.leave(); } }
                 }
                 Rule {}
+                if root.modal == "library": LibraryPanel {
+                    entries: root.library-items;
+                    stage: root.library-stage;
+                    heading: root.library-label;
+                    info: root.library-info;
+                    key: root.library-id;
+                    source: root.library-source;
+                    body: root.library-body;
+                    more: root.library-more;
+                    previous: root.library-previous;
+                    query <=> root.library-query;
+                    request(op,id) => { root.act("lib-" + op,id); }
+                }
                 if root.modal == "window": VerticalLayout {
                     alignment: start;
                     spacing: 12px;

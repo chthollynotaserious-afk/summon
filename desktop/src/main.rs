@@ -178,6 +178,36 @@ impl Display {
                     app.set_modal("".into());
                 }
             }
+            Frame::Library {
+                stage,
+                label,
+                info,
+                id,
+                items,
+                source,
+                body,
+                query,
+                more,
+                previous,
+            } => {
+                app.set_library_stage(stage.as_str().into());
+                app.set_library_items(rows(&items));
+                app.set_library_label(label.into());
+                app.set_library_id(id.into());
+                app.set_library_info(info.into());
+                app.set_library_source(source.into());
+                app.set_library_body(body.into());
+                app.set_library_query(query.into());
+                app.set_library_more(more);
+                app.set_library_previous(previous);
+                if stage == "clear" {
+                    if app.get_modal() == "library" {
+                        app.set_modal("".into());
+                    }
+                } else if self.confirmation.is_none() {
+                    app.set_modal("library".into());
+                }
+            }
             Frame::Local {
                 stage,
                 label,
@@ -277,6 +307,12 @@ impl Display {
                     );
                 }
             }
+            op if op.starts_with("lib-") => {
+                pipe.send(
+                    json!({"action":"library","op":&op[4..],"group":group,"id":arg,
+                    "arg":app.get_library_query().as_str()}),
+                );
+            }
             "drop" => pipe.send(json!({"action":"drop","path":arg,"group":group})),
             "clear" | "choose" | "use" => {
                 pipe.send(json!({"action":action,"id":arg,"group":group}))
@@ -340,6 +376,15 @@ fn shortcuts(app: &App) {
                 fit_display(&a);
             }
             WindowEvent::DroppedFile(path)
+                if a.get_modal() == "library"
+                    && matches!(a.get_library_stage().as_str(), "root" | "sources") =>
+            {
+                if let Some(local) = path.to_str() {
+                    a.set_library_query(local.into());
+                }
+                return EventResult::PreventDefault;
+            }
+            WindowEvent::DroppedFile(path)
                 if a.get_modal().is_empty() && a.get_citation().is_empty() =>
             {
                 if let Some(local) = path.to_str() {
@@ -398,6 +443,8 @@ fn shortcuts(app: &App) {
                     }
                     if a.get_modal() == "upgrade" {
                         a.invoke_act("update".into(), "cancel".into());
+                    } else if a.get_modal() == "library" {
+                        a.invoke_act("lib-dismiss".into(), "".into());
                     }
                     if a.get_modal() == "confirm" {
                         a.invoke_act("reject".into(), "".into());
