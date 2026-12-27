@@ -520,7 +520,7 @@ def manage():
     key('Escape')
     close_job()
     click(923,161)
-    click(670,596)
+    click(576,594)
     assert '解除' in read_text(366,271)
     approve()
     click(832,33)
