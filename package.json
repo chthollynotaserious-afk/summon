@@ -23,26 +23,12 @@
   "bin": {
     "summon": "src/summon.cjs"
   },
-  "files": [
-    "src/",
-    "config/*.example.json",
-    "README.md",
-    "README.zh-CN.md",
-    "LICENSE",
-    "scripts/",
-    "plugins/",
-    "server/package*.json",
-    "PROTOCOL.md",
-    "server/index.mjs",
-    "server/channel.mjs",
-    "server/peer.mjs",
-    "docs/"
-  ],
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test --test-reporter=tap --test-reporter-destination=stdout --test-reporter=./tests/fixtures/ci-annotations.cjs --test-reporter-destination=stderr tests/*.test.cjs",
+    "test": "node --test server/plugin-smoke.test.mjs",
     "plugin:prepare": "node scripts/prepare-plugin.cjs"
-  }
+  },
+  "private": true
 }

@@ -1,5 +1,0 @@
-{
-  "name":"summon-pi-host",
-  "private":true,
-  "dependencies":{"@earendil-works/pi-coding-agent":"1.12.0"}
-}

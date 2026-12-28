@@ -1,4 +1,0 @@
-{
-  "claude": {"executable":"/absolute/path/to/claude","config_dir":"~/.claude"},
-  "agy": {"executable":"/absolute/path/to/agy"}
-}

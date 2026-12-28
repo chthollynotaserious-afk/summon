@@ -1,9 +1,0 @@
-# Keep line endings stable so the shebang in src/summon.cjs works on Unix.
-*.cjs text eol=lf
-*.json text eol=lf
-*.md text eol=lf
-
-*.mjs text eol=lf
-
-# Archived submissions are hashed byte for byte, including mixed line endings.
-experiments/conquest-task-split-study/submissions/*/bot.cpp -text
