@@ -1,6 +1,19 @@
+# Summon
+
 **You might like Claude’s interface designs, prefer Codex for backend work and want Gemini to question both.** Summon lets you bring those choices together on one task.
 
 [Desktop app](#try-one-task-offline) · [Codex plugin](plugins/summon/README.md) · [English](README.md) / [简体中文](README.zh-CN.md) · [MIT](LICENSE)
+
+## Which one should I use?
+
+| How you work | Start with | First request |
+| --- | --- | --- |
+| You want to describe a goal, let Desk bring in help and follow progress in one window | [Desktop app](#try-one-task-offline) | “Draft a home screen and data model for an expense tracker. Have someone check that they agree.” |
+| You already work in Codex and occasionally want another opinion | [Codex plugin](plugins/summon/README.md) · [Source ZIP](https://github.com/chthollynotaserious-afk/summon/archive/refs/heads/trial/plugin-0.9.0-rc.1.zip) | “Ask Claude to review this form and AGY to look for omissions independently. Reconcile their feedback.” |
+| You prefer a terminal and want to manage handoffs yourself | [Pi terminal](USAGE.md) | Address one task to `@Work` |
+| One model usually covers the job and you rarely copy material between tools | Keep your current setup | Try the plugin when you need another opinion |
+
+You can use either version independently. The plugin requires a plugin-capable Codex CLI and Node.js. Desktop includes an offline demo.
 
 ## Why Summon?
 
@@ -28,14 +41,6 @@ When one model can finish the job, use it directly. Summon earns its place when 
 ![English offline desktop demo showing a budget sent to Lead and a second check requested from Review](docs/desktop/ui-i18n/demo-review-en-1280.png)
 
 *An earlier desktop build running an offline example with simulated replies. The current preview has a different layout and member picker.*
-
-## Choose an entry point
-
-| What you want to do | Where to start |
-| --- | --- |
-| Chat, inspect tasks, switch models and check usage in one window | **Desktop**, available in English and Chinese. Try the offline example below. |
-| Ask another provider to review work without leaving Codex | [**Codex plugin**](plugins/summon/README.md), which runs independently of the desktop app |
-| Work in a terminal | [Pi command guide](USAGE.md) |
 
 ## Try one task offline
 

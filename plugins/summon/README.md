@@ -8,14 +8,13 @@ Keep working in Codex and ask Claude Code, Antigravity (AGY) or Codex CLI for a 
 
 Each background request goes to one target. Only the current message is sent by default. Select files and earlier replies explicitly. You can check progress, stop a request or take over. Sign in locally to the receiving CLI first. Calls may consume that account’s quota.
 
-## Get the plugin without the desktop source
+## Get the plugin
 
-Use Git, Node.js 24, npm and a Codex CLI with plugin support. If you already have a full checkout, skip to installation at the repository root.
+[Download and extract the standalone source ZIP](https://github.com/chthollynotaserious-afk/summon/archive/refs/heads/trial/plugin-0.9.0-rc.1.zip) or use Git below. You need Node.js 24, npm and a plugin-capable Codex CLI. If you have the full checkout, go straight to installation at its root.
 
 ```sh
-git clone --filter=blob:none --depth 1 --sparse --branch trial/preview-02 https://github.com/chthollynotaserious-afk/summon.git summon-plugin
+git clone --depth 1 --branch trial/plugin-0.9.0-rc.1 https://github.com/chthollynotaserious-afk/summon.git summon-plugin
 cd summon-plugin
-git sparse-checkout set plugins/summon scripts server src config
 ```
 
 ## Install

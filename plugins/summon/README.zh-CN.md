@@ -8,14 +8,13 @@
 
 每次后台派单只发给一个目标。默认只发本轮文字，文件和已有回复要另选。可以查进度、停止单项或接管任务。接收方需要在本机可用并已登录，调用可能消耗对应账号的额度。
 
-## 只取插件所需目录
+## 获取小插件
 
-准备 Git、Node.js 24、npm 和支持插件的 Codex CLI。已有完整仓库的用户直接在仓库根目录执行下一节。
+[下载独立源码 ZIP](https://github.com/chthollynotaserious-afk/summon/archive/refs/heads/trial/plugin-0.9.0-rc.1.zip) 并解压，或使用下面的 Git 命令。准备 Node.js 24、npm 和支持插件的 Codex CLI。已有完整版源码时，可直接在仓库根目录执行安装命令。
 
 ```sh
-git clone --filter=blob:none --depth 1 --sparse --branch trial/preview-02 https://github.com/chthollynotaserious-afk/summon.git summon-plugin
+git clone --depth 1 --branch trial/plugin-0.9.0-rc.1 https://github.com/chthollynotaserious-afk/summon.git summon-plugin
 cd summon-plugin
-git sparse-checkout set plugins/summon scripts server src config
 ```
 
 ## 安装

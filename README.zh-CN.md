@@ -1,6 +1,19 @@
+# Summon
+
 **你可以喜欢 Claude 设计的界面，也喜欢 Codex 写的后端，还想听听 Gemini 有没有别的思路。** 在 Summon 里，这三件事可以放在同一个任务里做。
 
 [桌面完整版](#先试一单) · [Codex 小插件](plugins/summon/README.zh-CN.md) · [简体中文](README.zh-CN.md) / [English](README.md) · [MIT](LICENSE)
+
+## 我该选哪个？
+
+| 你平时怎么干活 | 建议先用 | 你可以这样开始 |
+| --- | --- | --- |
+| 想说一句需求，让 AI 自己找人分工，随时看进度、插句话 | [桌面完整版](#先试一单) | “给我一份记账软件的首页和数据方案，找人交叉检查。” |
+| 已经在 Codex 里写代码，只想临时请另一家帮忙 | [Codex 小插件](plugins/summon/README.zh-CN.md) · [源码 ZIP](https://github.com/chthollynotaserious-afk/summon/archive/refs/heads/trial/plugin-0.9.0-rc.1.zip) | “请 Claude 看这个表单，让 AGY 单独找漏掉的情况，你来整合。” |
+| 习惯终端，喜欢自己点名、查单和控制交接 | [Pi 终端](USAGE.md) | 用 `@Work` 指定成员处理一项任务 |
+| 一家模型就够，很少来回复制材料 | 继续用原来的工具 | 等需要第二意见时再试小插件 |
+
+两个版本可以分开用。小插件需要支持插件的 Codex CLI 和 Node.js，桌面端可以从离线演示开始。
 
 ## 为什么用 Summon？
 
@@ -28,14 +41,6 @@
 ![中文版桌面离线演示，用户把一笔活动预算交给 Lead，再请 Review 复核](docs/desktop/ui-i18n/demo-review-zh-CN-1280.png)
 
 *早期桌面版的离线演示。图中使用本地模拟回复，当前预览版的布局和成员选择已有调整。*
-
-## 选哪个入口？
-
-| 想做什么 | 从这里开始 |
-| --- | --- |
-| 在一个窗口里聊天、看任务、换模型、查额度 | **桌面端**，支持中英文，可从下面的离线示例开始 |
-| 已经在 Codex 里写代码，偶尔想请另一家复核 | [**Codex 小插件**](plugins/summon/README.zh-CN.md)，留在原来的会话里派单，无需启动桌面端 |
-| 喜欢在终端里操作 | [Pi 命令指南](USAGE.md) |
 
 ## 先试一单
 
