@@ -115,3 +115,31 @@ test('verified v2.6.7 session metadata confirms the assistant and counts without
     assert.ok(!r.output);
   }
 });
+
+test('a search turn exposes websearch only, adds up every step and refuses any other tool',async()=>{
+  let profile;
+  const stream=tool=>[{type:'step_start',part:{messageID:'a'}},{type:'tool_use',part:{messageID:'a',tool,state:{output:'page text'}}},
+    {type:'step_finish',part:{messageID:'a',reason:'tool-calls',tokens:{input:5,output:1}}},
+    {type:'step_start',part:{messageID:'b'}},{type:'text',part:{messageID:'b',text:'answer'}},
+    {type:'step_finish',part:{messageID:'b',reason:'stop',tokens:{input:7,output:2}}}]
+    .map(e=>JSON.stringify({...e,sessionID:'ses_web'})).join('\n');
+  const exec=tool=>async(args,{cwd})=>{
+    profile=JSON.parse(require('node:fs').readFileSync(require('node:path').join(cwd,'opencode','opencode.json'),'utf8'));
+    return stream(tool);
+  };
+  const q={...run,phase:'discuss',acceptance:false,web:true};
+  const r=await go.send(ds,q,exec('websearch'));
+  assert.deepEqual([r.state,r.output,r.tokens.input,r.tokens.output],['returned','answer',12,3]);
+  assert.ok(!JSON.stringify(r).includes('page text'));
+  // The last matching rule wins: everything is denied, then one tool is allowed.
+  const agent=profile.agents['summon-text'];
+  assert.deepEqual(agent.permissions.map(p=>[p.action,p.effect]),[['*','deny'],['websearch','allow']]);
+  const allowed=profile.policies.filter(p=>p.effect==='allow').map(p=>p.action+' '+p.resource);
+  assert.deepEqual(allowed,['provider.use opencode-go','tool.use websearch:*','websearch.use exa']);
+  assert.equal((await go.send(ds,q,exec('shell'))).state,'unknown');
+  assert.equal((await go.send(kimi,{...run,web:true},exec('websearch'))).state,'blocked');
+  // Without the flag the profile and the single-step rule are unchanged.
+  assert.equal((await go.send(ds,{...q,web:false},exec('websearch'))).state,'unknown');
+  assert.equal(profile.websearch,undefined);
+  assert.ok(!profile.policies.some(p=>p.action.startsWith('websearch')&&p.effect==='allow'));
+});

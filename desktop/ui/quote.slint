@@ -7,6 +7,7 @@ export struct Fragment {
     part: string,
     by: string,
     shown: string,
+    full: string,
     quotable: bool,
 }
 
@@ -33,14 +34,14 @@ export component MessageMenu inherits Rectangle {
         HorizontalLayout {
             height: 24px;
             Label { text: "#" + root.item.key + "  ·  " + L.author(root.item.part,root.item.by); horizontal-stretch: 1; font-weight: 650; }
-            Small { text: root.allow-quote ? L.t("仅这条消息", "This message only") : L.t("仅可复制", "Copy only"); font-size: 12px; }
+            Small { text: root.allow-quote ? root.item.full != "" ? L.t("引用只带开头一段", "Quote: opening part only") : L.t("仅这条消息", "This message only") : L.t("仅可复制", "Copy only"); font-size: 12px; }
         }
         ScrollView {
             horizontal-scrollbar-policy: always-off;
             body := TextInput {
                 width: parent.visible-width;
                 height: max(parent.visible-height,self.preferred-height);
-                text: root.item.shown;
+                text: root.item.full != "" ? root.item.full : root.item.shown;
                 single-line: false;
                 wrap: word-wrap;
                 read-only: true;

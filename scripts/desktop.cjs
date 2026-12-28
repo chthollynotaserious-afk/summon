@@ -7,7 +7,18 @@ const {spawn}=require('node:child_process');
 const base=path.resolve(__dirname,'..'),win=process.platform==='win32';
 const args=process.argv.slice(2),demo=args.includes('--demo');
 const start=args[0]==='--serve'?args.slice(1):args;
-const managed=start.length===2&&start[0]==='--workspace'?require('../src/pi/desktop-project.cjs').locate(start[1]):null;
+const preview=fs.existsSync(path.join(base,'PREVIEW-VERSION'));
+if(preview){
+  for(const k of Object.keys(process.env))if(/^SUMMON_/i.test(k))delete process.env[k];
+  process.env.SUMMON_DESKTOP_OFFLINE='1';
+  if(!start.length)throw Error('请从测试版入口启动。');
+}
+function previewProject(){
+  const folder=path.join(os.homedir(),'.summon-preview-desk');
+  fs.mkdirSync(folder,{recursive:true,mode:0o700});
+  return require('../src/pi/desktop-project.cjs').locate(folder);
+}
+const managed=preview&&start.length===1&&start[0]==='--preview'?previewProject():start.length===2&&start[0]==='--workspace'?require('../src/pi/desktop-project.cjs').locate(start[1]):null;
 if(managed){
   for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&!['SUMMON_DESKTOP_BIN','SUMMON_DESKTOP_OFFLINE'].includes(name))delete process.env[name];
   process.env.SUMMON_ROOM_HOME=managed.ledger;
@@ -22,7 +33,7 @@ if(local){
 }
 if(demo){
   for(const name of Object.keys(process.env))if(name.startsWith('SUMMON_')&&!['SUMMON_DESKTOP_BIN','SUMMON_DESKTOP_OFFLINE'].includes(name))delete process.env[name];
-  process.env.SUMMON_ROOM_HOME=path.join(os.homedir(),'.summon','desktop-demo');
+  process.env.SUMMON_ROOM_HOME=path.join(os.homedir(),'.summon',preview?'preview-demo':'desktop-demo');
   process.env.SUMMON_PI_CONFIG=path.join(base,'config','pi.demo.example.json');
 }
 const {check}=require('../src/store.cjs');
@@ -72,7 +83,7 @@ function service(config,reply){
   const {runtime}=require('../src/pi/runtime.cjs');
   const file=program(),{address:addr,release}=instance(config);
   if(!release)return activate(addr,reply);
-  let r,gui,updates,shutting=false,attached=false;
+  let r,gui,updates,session,shutting=false,attached=false;
   const waiting=new Set();
   function done(status){
     for(const fn of waiting)fn(status);
@@ -82,7 +93,7 @@ function service(config,reply){
     if(shutting)return;
     shutting=true;
     done('closed');
-    gui?.session.close();
+    session?.close();
     gui?.child.stdin.end(JSON.stringify({kind:'quit'})+'\n');
     server.close();
   }
@@ -99,13 +110,14 @@ function service(config,reply){
     const write=event=>{
       if(!child.stdin.destroyed&&!child.stdin.writableEnded)child.stdin.write(JSON.stringify(event)+'\n');
     };
-    const session=attach(r,write,shutdown,updates,projectWindow);
+    if(session)session.connect(write);
+    else session=attach(r,write,shutdown,updates,projectWindow);
     const connection=gui={child,write,session,ready:false};
     const timeout=setTimeout(()=>{if(!connection.ready)child.kill()},20000);
     function disconnect(){
       if(connection.disconnected)return;
       connection.disconnected=true;
-      session.close();
+      if(!shutting)session.detach();
     }
     function detach(){
       clearTimeout(timeout);
@@ -135,6 +147,7 @@ function service(config,reply){
           if(!connection.ready){
             check(request.action==='ready');
             session.refresh(true);
+            session.intro();
             connection.ready=true;
             attached=true;
             clearTimeout(timeout);
@@ -160,7 +173,8 @@ function service(config,reply){
       });
       if(managed)require('../src/pi/desktop-project.cjs').initialize(config,managed);
       r=runtime(config);
-      require('../src/pi/autofresh.cjs').start(config);
+      if(!demo&&!preview)r.refreshQuota=pool=>require('../src/pi/autofresh.cjs').refresh(config.project,[pool]);
+      if(!preview)require('../src/pi/autofresh.cjs').start(config);
       if(demo&&!r.c.positions().length){
         r.c.positions('lead','demo-codex');
         r.c.positions('review','demo-claude');
@@ -172,7 +186,7 @@ function service(config,reply){
 async function main(){
   if(args[0]==='--health'&&args.length===2){
     const {installedAt}=require('../src/pi/desktop-update.cjs');
-    check(installedAt(base).version===args[1]);
+    check((preview?fs.readFileSync(path.join(base,'PREVIEW-VERSION'),'utf8').trim():installedAt(base).version)===args[1]);
     require('../src/pi/desktop.cjs');
     require('../src/pi/runtime.cjs');
     const probe=require('node:child_process').spawnSync(program(),['--health',args[1]],
@@ -183,7 +197,7 @@ async function main(){
   check(local||managed||start.length===0||start.length===1&&demo,'node scripts/desktop.cjs [--demo | --project <absolute directory> | --workspace <absolute directory>]');
   check(!args.includes('--serve')||process.send,'请通过启动器打开桌面');
   if(managed)require('../src/pi/desktop-project.cjs').prepare(managed);
-  const config=managed?require('../src/pi/config.cjs').configure({project:managed.project,routes:[]},{}):local?require('../src/pi/config.cjs').configure({
+  const config=preview&&demo?require('../src/pi/config.cjs').configure({project:'offline-demo',demo:true},{}):managed?require('../src/pi/config.cjs').configure({project:managed.project,routes:[]},{}):local?require('../src/pi/config.cjs').configure({
     project:'local-'+path.basename(process.env.SUMMON_ROOM_HOME).slice(0,14),routes:[]
   },{}):readConfig();
   if(local)config.libraryOnly=true;

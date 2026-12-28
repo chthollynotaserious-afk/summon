@@ -23,13 +23,17 @@ component StatusButton inherits Hit {
 
 export component Header inherits Rectangle {
     in property <bool> windows-frame;
-    out property <length> drag-end: running-button.x;
+    out property <length> drag-end: controls.x;
     in property <string> project;
+    in property <string> chat;
+    in property <string> status;
     in property <bool> demo;
     in property <bool> readonly;
     in property <bool> paused;
+    in property <bool> alarmed;
     in property <bool> update-ready;
     in property <bool> interactive;
+    in property <bool> chats-open;
     in property <int> running;
     in property <int> pending;
     callback show(string);
@@ -38,62 +42,52 @@ export component Header inherits Rectangle {
     height: 68px;
     background: Ink.paper;
     HorizontalLayout {
-        padding-left: root.compact ? 16px : 24px;
+        padding-left: root.compact ? 16px : 22px;
         padding-right: root.windows-frame ? 136px : 20px;
         padding-top: 16px;
         padding-bottom: 17px;
         spacing: root.tight ? 4px : root.compact ? 6px : 9px;
-        if !root.compact: Rectangle {
-            width: 25px;
-            Path {
-                x: 1px; y: 8px; width: 21px; height: 19px;
-                stroke: Ink.text; stroke-width: 1.7px;
-                commands: "M 2 3 Q 2 1 4 1 L 9 1 L 12 4 L 20 4 Q 22 4 22 6 L 22 17 Q 22 19 20 19 L 4 19 Q 2 19 2 17 Z M 2 8 L 22 8";
-            }
-        }
-        Label {
-            text: root.project;
-            font-weight: 680; font-size: root.compact ? 16px : 18px;
-            min-width: 72px;
+        VerticalLayout {
             horizontal-stretch: 1;
+            min-width: 72px;
+            alignment: center;
+            Label { text: root.chat; font-weight: 600; font-size: 17px; }
+            Small { text: root.project + "    " + root.status; font-size: 13px; color: root.alarmed ? Ink.alert : Ink.mute; }
         }
+        // Everything left of this point drags the window.
+        controls := Rectangle { width: 0px; }
         if root.demo || root.readonly: Badge {
             label: root.demo ? (root.compact ? L.t("演示", "Demo") : L.t("离线演示", "Offline demo")) : L.t("只读", "Read-only");
         }
-        running-button := StatusButton {
+        if root.running > 0: StatusButton {
             tight: root.tight;
-            label: L.t("运行中", "Running"); count: root.running; active: root.interactive;
+            label: L.t("正在做", "Running"); count: root.running; active: root.interactive;
             clicked => { root.show("active"); }
         }
-        StatusButton {
+        if root.pending > 0: StatusButton {
             tight: root.tight;
-            label: L.t("待确认", "Pending"); count: root.pending; active: root.interactive;
+            label: L.t("等你处理", "Pending"); count: root.pending; active: root.interactive;
             clicked => { root.show("review"); }
         }
-        if !root.compact: Rectangle { width: 8px; }
-        Rectangle {
-            width: 1px;
-            Rectangle { y: 7px; height: 21px; background: Ink.rule; }
-        }
-        Action { label: root.compact ? L.t("迷你", "Mini") : L.t("迷你窗", "Mini"); active: root.interactive; small: root.tight; height: 35px;
-            clicked => { root.show("mini"); } }
-        Action { label: L.t("设置", "Settings"); active: root.interactive; small: root.tight; height: 35px;
-            clicked => { root.show("settings"); } }
         Action {
-            small: root.tight; height: 35px;
+            small: root.tight; height: 35px; line: true;
+            label: root.chats-open ? L.t("收起会话", "Hide chats") : L.t("会话", "Chats");
+            active: root.interactive; clicked => { root.show("chats"); }
+        }
+        Action {
+            small: root.tight; height: 35px; line: !root.update-ready;
             label: root.update-ready ? L.t("更多 •", "More •") : L.t("更多", "More"); primary: root.update-ready;
             active: root.interactive; clicked => { root.show("more"); }
         }
         Action {
-            label: root.paused ? (root.compact ? L.t("恢复", "Resume") : L.t("恢复派单", "Resume")) : (root.compact ? L.t("暂停", "Pause") : L.t("暂停派单", "Pause"));
+            label: root.paused ? L.t("恢复派活", "Resume") : L.t("暂停派活", "Pause");
             small: root.tight; height: 35px;
-            line: true; active: root.interactive; width: root.compact ? (L.english ? (root.tight ? 68px : 78px) : 54px) : 86px;
+            line: true; active: root.interactive;
             clicked => { root.show("pause"); }
         }
-        Action { label: L.t("■   急停", "■   Stop"); danger: true; width: 80px; clicked => { root.show("stop"); } }
+        Action { label: "STOP"; danger: true; width: 80px; clicked => { root.show("stop"); } }
     }
 }
-
 // Native window actions on the main Windows surface. The maximize region
 // also supplies HTMAXBUTTON to Windows for snap layouts.
 export component CaptionButtons inherits HorizontalLayout {
@@ -141,9 +135,10 @@ export component CaptionButtons inherits HorizontalLayout {
 export component MoreMenu inherits Rectangle {
     in property <bool> dark;
     in property <bool> update-ready;
+    in property <bool> remember;
     callback show(string);
-    width: 228px;
-    height: 292px;
+    width: 236px;
+    height: 372px;
     border-radius: 12px;
     border-color: Ink.rule;
     border-width: 1px;
@@ -153,16 +148,22 @@ export component MoreMenu inherits Rectangle {
     drop-shadow-color: #00000020;
     TouchArea {}
     VerticalLayout {
-        padding: 11px;
-        spacing: 5px;
-        Action { label: root.dark ? L.t("切到浅色", "Switch to light") : L.t("切到深色", "Switch to dark"); clicked => { root.show("theme"); } }
-        Action { label: L.t("刷新状态", "Refresh"); clicked => { root.show("refresh"); } }
-        Action { label: root.update-ready ? L.t("更新已就绪", "Update ready") : L.t("桌面更新", "Desktop updates"); primary: root.update-ready;
+        padding: 9px;
+        spacing: 2px;
+        Action { small: true; label: L.t("设置 · 本机 CLI", "Settings · CLIs"); clicked => { root.show("settings"); } }
+        Action { small: true; label: L.t("成员的原生会话", "Linked CLI sessions"); clicked => { root.show("sessions"); } }
+        Action { small: true; label: L.t("本群任务", "Tasks in this chat"); clicked => { root.show("jobs"); } }
+        Action { small: true; label: L.t("迷你窗", "Mini window"); clicked => { root.show("mini"); } }
+        Rule {}
+        Action { small: true; label: root.dark ? L.t("切到浅色", "Switch to light") : L.t("切到深色", "Switch to dark"); clicked => { root.show("theme"); } }
+        Action { small: true; label: root.remember ? L.t("记住我说过的话：开", "Keep my messages: on") : L.t("记住我说过的话：关", "Keep my messages: off"); clicked => { root.show("remember"); } }
+        Action { small: true; label: L.t("刷新状态", "Refresh"); clicked => { root.show("refresh"); } }
+        Action { small: true; label: root.update-ready ? L.t("更新已就绪", "Update ready") : L.t("桌面更新", "Desktop updates"); primary: root.update-ready;
             clicked => { root.show("update"); } }
         Rule {}
-        Action { label: L.t("新手引导", "Quick tour"); clicked => { root.show("guide"); } }
-        Action { label: L.t("关于 Summon", "About Summon"); clicked => { root.show("about"); } }
+        Action { small: true; label: L.t("新手引导", "Quick tour"); clicked => { root.show("guide"); } }
+        Action { small: true; label: L.t("关于 Summon", "About Summon"); clicked => { root.show("about"); } }
         Rule {}
-        Action { label: L.t("窗口与退出", "Window and quit"); line: true; clicked => { root.show("window"); } }
+        Action { small: true; label: L.t("窗口与退出", "Window and quit"); line: true; clicked => { root.show("window"); } }
     }
 }

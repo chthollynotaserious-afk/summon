@@ -9,6 +9,11 @@ use std::thread;
 #[derive(Default, Clone, Deserialize)]
 #[serde(default)]
 pub struct Item {
+    pub handoff: bool,
+    pub impression: String,
+    pub legacy_note: bool,
+    pub note_key: String,
+    pub seat: String,
     pub key: String,
     pub provider: String,
     pub title: String,
@@ -19,6 +24,8 @@ pub struct Item {
     pub tag: String,
     pub route: String,
     pub enabled: bool,
+    // Took part in the chat on screen, not merely set up in the project.
+    pub joined: bool,
     pub busy: bool,
     pub pending: bool,
     pub quotable: bool,
@@ -29,6 +36,12 @@ pub struct Item {
     pub thinking: bool,
     pub local: bool,
     pub generated: bool,
+    // Display only. Quotes, copies of an excerpt and checks use body/origin.
+    pub full: String,
+    pub said: String,
+    pub mood: String,
+    pub doing: String,
+    pub actual: String,
     #[serde(rename = "forPosition")]
     pub for_position: String,
 }
@@ -53,8 +66,40 @@ pub struct Quota {
     pub subtitle: String,
     pub remaining: Option<f32>,
     pub weekly: bool,
+    pub five: Option<f32>,
     pub fresh: bool,
     pub held: bool,
+}
+
+// Facts resolved by the host for a short approval card. Never parsed out of
+// display text, and never sent back: the answer only carries the request id.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Seat {
+    pub seat: String,
+    pub target: String,
+    pub client: String,
+    pub model: String,
+    pub effort: String,
+    pub cloud: bool,
+    pub plugins: bool,
+    pub files: u32,
+    pub rules: bool,
+    pub ask: String,
+    pub web: bool,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Brief {
+    pub subscriptions: Vec<String>,
+    pub kind: String,
+    pub seats: Vec<Seat>,
+    pub text: String,
+    pub number: u32,
+    pub rounds: u32,
+    pub earlier: bool,
+    pub machine: String,
+    pub calls: u32,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +113,10 @@ pub struct View {
     pub members: Vec<Item>,
     pub choices: HashMap<String, Vec<Item>>,
     pub jobs: Vec<Item>,
+    #[serde(default)]
+    pub tasks: Vec<Item>,
+    #[serde(default)]
+    pub events: Vec<Item>,
     pub quotas: Vec<Quota>,
     pub paused: bool,
     pub halted: bool,
@@ -81,6 +130,8 @@ pub struct View {
     pub can_once: bool,
     #[serde(default)]
     pub access: String,
+    #[serde(default)]
+    pub remember: bool,
     pub cli_error: bool,
     pub running: i32,
     pub unresolved: i32,
@@ -95,12 +146,16 @@ pub enum Frame {
         message: String,
         details: Option<String>,
         #[serde(default)]
+        brief: Option<Brief>,
+        #[serde(default)]
         setting: bool,
     },
     Note {
         title: String,
         body: String,
         panel: bool,
+        #[serde(default)]
+        summary: String,
     },
     Catalog {
         stage: String,

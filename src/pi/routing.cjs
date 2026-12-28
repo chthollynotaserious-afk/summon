@@ -70,6 +70,7 @@ function describe(routes, usage = [], now = Date.now()) {
     const {quota,reason} = pools.get(pool);
     const load = usage.filter(u=>u.target === target && active(u)).length;
     const row = (state,why=state) => ({id,target,location,pool,state,reason:why,quota,load});
+    if (route.rollingBlocked) return row('exhausted','five_hour_quota_below_floor');
     if (route.weeklyBlocked) return row('exhausted','weekly_quota_below_floor');
     if (route.foreignSession===true) return row('unknown','native session belongs to another project');
     if (usage.some(u=>u.state === 'manual' && (u.target === target || !u.target && u.route === id))) return row('manual');
@@ -82,16 +83,16 @@ function describe(routes, usage = [], now = Date.now()) {
       return row(held.some(u=>u.state === 'running') ? 'running' : 'waiting');
     }
     if (target === 'kimi' && route.model !== 'opencode-go/kimi-k3.2-flash') return row('offline','model_locked');
-    if (location==='cli'&&(!clientRoute(route)||!route.readOnlyVerified||!route.noExtraCost||!route.pinnedOnly))
+    if (location==='cli'&&(!clientRoute(route)||!route.readOnlyVerified||!(route.noExtraCost||route.billing==='metered'&&route.meter)||!route.pinnedOnly))
       return row('offline',route.blocker||'client_unverified');
     if (location==='local'&&!['ds','kimi'].includes(target)&&!(target==='agy'&&route.localLead)&&
-        !(windowsRoute(route)&&route.readOnlyVerified&&route.noExtraCost&&route.pinnedOnly))
+        !((windowsRoute(route)||route.pinnedReview)&&route.readOnlyVerified&&route.noExtraCost&&route.pinnedOnly))
       return row('offline',route.blocker||'local_forbidden');
     if (route.disabled === true) return row('offline','disabled');
     if (route.online === false) return row('offline');
     if (route.online !== true) return row('unknown','availability_unknown');
     if (route.authorized !== true) return row('unknown','authorization_required');
-    if (route.billing !== 'subscription') return row('unknown','billing_unverified');
+    if (route.billing !== 'subscription'&&!(location==='cli'&&route.billing==='metered'&&route.meter)) return row('unknown','billing_unverified');
     if (!['cloud','linux','local','cli'].includes(location) || typeof route.model !== 'string' ||
         !/^[a-zA-Z0-9][\w./:-]{0,127}$/.test(route.model) || !name(route.effort) ||
         !names(route.tools ?? [])) return row('unknown','invalid_capability');
@@ -113,10 +114,10 @@ function choose(routes, request = {}, usage = [], now = Date.now(), readings = {
   for (const [i,r] of routes.entries()) {
     if (target !== 'auto' && target !== r.target) continue;
     if (allow && !allow.includes(r.id)) { reasons.add('outside_scope'); continue; }
-    if ((acceptance === true && target !== 'kimi') || (r.target === 'kimi') !== (acceptance === true || request.triage===true&&target==='kimi') || (r.target === 'ds' && general !== true)) {
+    if ((acceptance === true && target !== 'kimi'&&!request.finalDesk) || (r.target === 'kimi'&&!request.positioned&&!acceptance&&!request.triage) || (r.target === 'ds' && general !== true)) {
       reasons.add('role_unavailable'); continue;
     }
-    if ((clientRoute(r)||windowsRoute(r))&&(target==='auto'||!request.pinned)) { reasons.add('position_required'); continue; }
+    if ((clientRoute(r)||windowsRoute(r)||r.pinnedReview)&&(target==='auto'||!request.pinned)) { reasons.add('position_required'); continue; }
     if (r.location !== location) { reasons.add('location_unavailable'); continue; }
     const row = states[i];
     if (row.state !== 'idle') { reasons.add(row.reason); continue; }

@@ -18,6 +18,7 @@ function checkLimits(limits,permitted=targets){
       ['independent','noBuild','existingOnly','mixed'].includes(k)&&v===true),'invalid constraints');
 }
 const {builtins:targets,targetIds,clientRoute,windowsReview,windowsRoute,sessionRoute}=require('./clients.cjs');
+const funds=require('./metered.cjs');
 const sealed=r=>clientRoute(r)||windowsRoute(r);
 const notSent=j=>j.state==='blocked'&&!Object.values(j.tokens||{}).some(n=>n>0)&&
   (!j.dispatched||j.reason==='verified_not_sent'&&valid(j.evidence)&&!j.remoteId||
@@ -51,7 +52,7 @@ function save(put,j){
   const {ref,epoch,memory,acceptance,candidate,candidateDigest}=j;
   put(index(j.id),{...short(j),ref,epoch,memory,acceptance,candidate,candidateDigest,
     accepted:j.accepted,verification:j.verification?.state,stopRequested:j.stopRequested,
-    requested:j.effort,measured:j.provider?.effort});
+    deskWatch:j.deskWatch,started:j.started,dispatched:j.dispatched,model:j.model,finished:j.finished,requested:j.effort,measured:j.provider?.effort});
 }
 function loadUsage(get,slots,routes){
   const usage=slots.filter(s=>s.state!=='blocked').map(s=>({...s,state:active(s)?
@@ -158,7 +159,7 @@ function controller(config){
     if(!owns(get,j))return false;
     if(j.acceptance){
       const source=get(jobKey(j.candidate));
-      if(!source||source.target==='kimi'||source.state!=='returned'||source.digest!==j.candidateDigest||
+      if(!source||source.position==='triage'||source.acceptance||source.state!=='returned'||source.digest!==j.candidateDigest||
         source.task!==j.task||!current(get,source,version))return false;
     }
     return get(root(j.task))?.version===j.version&&work.current(get,j.ref)&&
@@ -173,7 +174,11 @@ function controller(config){
       if(demo)return {...r,sessionKey:sessionKey(r)};
       if(!allowed(get,r))return {...r,foreignSession:true,quota:undefined,expiresAt:undefined,subscriptionObservedAt:undefined};
       const constrained=quota.constrain(policy,{...r,sessionKey:sessionKey(r),foreignSession:false},now);
-      if(belowFloor(get,r.target))constrained.weeklyBlocked=true;
+      if(!quota.exhausted(get,r.target)){
+        const holds=pressure(get,r.target).holds;
+        if(holds.some(h=>h.kind==='五小时'))constrained.rollingBlocked=true;
+        if(holds.some(h=>h.kind==='周'))constrained.weeklyBlocked=true;
+      }
       if(quota.clockUncertain(get,r.target,now))constrained.unverified=true;
       return quota.exhausted(get,r.target)?{...constrained,windowExhausted:true}:constrained;
     });
@@ -214,13 +219,46 @@ function controller(config){
   const rooms=key('ui-groups',project,demo),generation=key('ui-generation',project,demo);
   const groups=get=>get(rooms)||[{id:'default',name:'默认群 · 终端与旧单'}];
   const invalidate=put=>put(generation,randomUUID());
-  function createGroup(name){
+  function validGroupName(name){
     check(typeof name==='string'&&name.trim()&&name.length<=40&&name.isWellFormed()&&
         !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name),'invalid group');
-    return tx((get,put)=>{
+  }
+  function createGroup(name,source){
+    validGroupName(name);
+    return tx((get,put,del,db)=>{
       const list=groups(get),group={id:randomUUID(),name:name.trim()};
       check(list.length<200&&!list.some(x=>x.name===group.name),'duplicate or too many groups');
+      if(source){
+        const parent=list.find(x=>x.id===source&&!x.deleted);
+        check(parent,'原会话不可用');
+        const settled=rows(db).filter(j=>j.project===project&&j.demo===demo&&(j.group||'default')===source&&j.state==='returned')
+          .sort((a,b)=>b.number-a.number).slice(0,24).map(j=>job(get,j.number))
+          .filter(j=>!j.privateContext&&!j.sessionControl&&j.output).map(j=>j.number);
+        group.history=[...settled,...(parent.history||[])].slice(0,24);
+        group.parent=source;
+      }
       put(rooms,[...list,group]);return group;
+    });
+  }
+  function editGroup(id,op,name){
+    return tx((get,put,del,db)=>{
+      const list=groups(get),g=list.find(x=>x.id===id);
+      check(g&&(!g.deleted||op==='restore'),'会话不可用');
+      if(op==='pin')g.pinned=!g.pinned;
+      else if(op==='rename'){
+        validGroupName(name);
+        check(id!=='default'&&!list.some(x=>x.id!==id&&x.name===name.trim()),'名称已被使用或为系统会话');
+        g.name=name.trim();
+      }else if(op==='restore'){delete g.archived;delete g.deleted}
+      else{
+        check(id!=='default'&&['archive','delete'].includes(op),'不能移除系统会话');
+        check(!rows(db).some(j=>j.project===project&&j.demo===demo&&j.group===id&&
+          (active(j)||j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted&&!get(root(j.task))?.accepted)),
+          '请先处理会话中的未结任务。');
+        g.pinned=false;g.archived=true;
+        if(op==='delete')g.deleted=true;
+      }
+      put(rooms,list);
     });
   }
   // Only an approved catalog can add a client. Keep the same controller,
@@ -276,17 +314,53 @@ function controller(config){
           }catch{return false}
         }).map(r=>r.id);
       }
-      return {groups:groups(get),choices,generation:get(generation),floor:view(get).weeklyFloor??10,halted:false,blockedTargets:[...new Set(routes.filter(r=>belowFloor(get,r.target)||!demo&&quota.exhausted(get,r.target)).map(r=>r.target))],
+      return {groups:groups(get),choices,generation:get(generation),floor:weekly(view(get)),five:deskSettings(view(get)).five,halted:false,blockedTargets:[...new Set(routes.filter(r=>belowFloor(get,r.target)||!demo&&quota.exhausted(get,r.target)).map(r=>r.target))],
         jobs:jobs.map(x=>{
-          const {number,group,position,route,target,version,closed,reason,phase,
+          const {number,task,step,group,position,route,target,version,closed,reason,phase,
             verification,stopRequested,requested,measured}=x;
           const stale=x.state==='returned'&&!current(get,x.ref?x:job(get,x.id),versionNow);
           const accepted=x.accepted??(get(root(x.task))?.accepted?.id===x.id);
-          return {number,group:group||'default',position,route,target,version,closed,reason,phase,
+          return {number,task,step,group:group||'default',position,route,target,version,closed,reason,phase,
             state:stale?'stale':x.state,accepted:!stale&&accepted,verification:stale?undefined:verification,
-            stopRequested,requested,measured};
+            stopRequested,requested,measured,deskWatch:x.deskWatch,started:x.started??x.at,model:x.model,finished:x.finished};
         })};
     });
+  }
+  // Only read numeric and routing metadata. Older slot indexes did not
+  // carry the model or dispatch time, so project those fields in SQLite.
+  function memberHistory(){
+    return tx((get,put,del,db)=>{
+      const metadata=db.prepare("SELECT json_extract(v,'$.model') AS model,json_extract(v,'$.effort') AS effort,"+
+        "json_extract(v,'$.started') AS started,json_extract(v,'$.finished') AS finished,"+
+        "json_extract(v,'$.dispatched') AS dispatched FROM records WHERE k=?");
+      return rows(db).filter(x=>x.project===project&&x.demo===demo&&x.position!=='triage'&&
+        ['returned','failed','cancelled'].includes(x.state)).map(x=>{
+        const {number,state,phase,model,started,finished,dispatched,requested:effort}=x;
+        const fields=model&&effort&&dispatched?{model,effort,started,finished,dispatched}:metadata.get(jobKey(x.id));
+        return {number,state,phase,...fields};
+      });
+    },true);
+  }
+  const weekly=p=>p.weeklyFloor??(project==='summon-local-ai'?5:10);
+  const deskSettings=p=>({five:10,finish:15,day:20,night:60,kimi:64,...p.deskSettings});
+  function settings(change){
+    return tx((get,put)=>{
+      const p=view(get),limits=deskSettings(p);
+      if(change){
+        for(const [k,v] of Object.entries(change)){
+          const max={five:100,finish:100,day:20,night:150,kimi:160}[k];
+          check(max&&Number.isInteger(v)&&v>=(['five','finish'].includes(k)?0:1)&&v<=max,'超出可设范围');
+          limits[k]=v;
+        }
+        p.deskSettings=limits;put(pk,p);invalidate(put);
+      }
+      return limits;
+    });
+  }
+  function feeLabel(id){return funds.label(routes.find(x=>x.id===id)?.meter)}
+  function pressure(get,target,finish=0){
+    const p=view(get);
+    return demo?{holds:[]}:quota.limits(get,project,target,weekly(p),deskSettings(p).five,finish);
   }
   function weeklyFloor(value){
     check(Number.isFinite(value)&&value>=0&&value<=100,'expected percentage 0..100');
@@ -294,10 +368,12 @@ function controller(config){
       const p=view(get);p.weeklyFloor=value;put(pk,p);invalidate(put);return value;
     });
   }
-  function belowFloor(get,target){
+  function finishLine(panel,target){
+    return panel&&(!panel.deskPool||panel.deskPool===quota.bucket(target))?panel.finish:0;
+  }
+  function belowFloor(get,target,j){
     if(demo)return false;
-    const line=view(get).weeklyFloor??10;
-    return quota.belowWeeklyFloor(quota.weeklyRemaining(get,project,target),line);
+    return pressure(get,target,j&&j.position!=='triage'?finishLine(get(root(j.task))?.panel,target):0).holds.length>0;
   }
   // Execute the same reducer up to reservation. Throwing closes the SQLite
   // transaction without committing a ticket, seat grant or budget charge.
@@ -314,19 +390,22 @@ function controller(config){
     check(r&&r.online===true&&r.authorized===true&&!r.disabled&&!r.manual&&allowed(get,r)&&
       (!pin.hash||pin.hash===routeKey(r)),'position unavailable or binding changed');
     check(!r.globalSwitch,'global switching unsupported');
+    const flexible=config.triage&&r.readOnlyVerified&&r.noExtraCost&&!pin.grant&&['triage','lead','work','review'].includes(name);
+    if(r.pinnedReview)check((flexible||name===r.pinnedReview||name==='lead'&&r.pluginLead)&&!pin.grant&&r.readOnlyVerified&&r.noExtraCost,'pinned review only');
     if(windowsRoute(r)){
-      check(kind==='review'&&name===r.cli.position&&!pin.grant&&r.readOnlyVerified&&r.noExtraCost,
+      check((flexible&&kind!=='review'||kind==='review'&&name===r.cli.position)&&!pin.grant&&r.readOnlyVerified&&r.noExtraCost,
         'Windows client requires approved review position');
       return r;
     }
     if(clientRoute(r)){
-      check(!config.clientError&&r.readOnlyVerified&&r.noExtraCost&&r.cli.roles.includes(kind)&&
+      check(!config.clientError&&r.readOnlyVerified&&(r.noExtraCost||r.meter&&r.billing==='metered')&&r.cli.roles.includes(kind==='triage'?'desk':kind)&&
         (kind!=='work'||r.cli.tier===1&&name==='work')&&!pin.grant,'client capability not approved');
       return r;
     }
-    if(r.target==='agy'&&r.location==='local')check(r.localLead&&(kind==='lead'||kind==='work'&&pin.grant&&r.effort==='low'),'local AGY requires Lead or authorized low Work');
+    if(r.target==='agy'&&r.location==='local')check(r.localLead&&(flexible||kind==='lead'||kind==='work'&&pin.grant&&r.effort==='low'),'local AGY requires Lead or authorized low Work');
+    if(flexible)return r;
     const tier=kind==='triage'?2:kind==='work'?1:0;
-    check((kind==='triage')===(r.target==='kimi'),'invalid position target');
+    check(kind==='triage'?r.target==='kimi':r.target!=='kimi','invalid position target');
     if(tier)check(config.levels?.[r.model]?.[tier-1]===r.effort&&r.effort!=='default','position effort locked');
     return r;
   }
@@ -365,6 +444,22 @@ function controller(config){
     const g=get(members)?.[j.position]?.grant;
     return g?.id===j.grantId&&validGrant(g,j.task);
   }
+  function bindBatch(entries){
+    tx((get,put,del,db)=>{
+      const pins=get(members)||{},all=rows(db),used=new Set();
+      check(!config.clientError&&config.clientRevision===get(catalogKey),'清单已改变');
+      for(const [seat,id] of entries){
+        check(!pins[seat]&&!occupied(get,all,seat),'岗位已绑定');
+        if(seat==='triage')check(!all.some(j=>j.project===project&&active(j)),'请先收尾');
+        const r=resolvePosition(get,seat,{route:id});
+        check(clientRoute(r)&&!clientBusy(get,all,r)&&!used.has(r.cli.identity)&&
+          describe(effective(get,true),[]).find(x=>x.id===id)?.state==='idle','程序不可用或重复');
+        used.add(r.cli.identity);
+        pins[seat]={route:id,hash:routeKey(r)};
+      }
+      put(members,pins);invalidate(put);
+    });
+  }
   function positions(name,route,scope){
     return tx((get,put,del,db)=>{
       const pins=get(members)||{},all=rows(db);
@@ -400,6 +495,10 @@ function controller(config){
           check(describe(effective(get,true),[]).find(x=>x.id===route)?.state==='idle','invalid or restricted route');
         }
         if(next?old?.hash!==routeKey(next):old){
+          if(name==='triage'){
+            const panels=get('pi:desktop:'+hash(JSON.stringify([project,!!demo]))+':panels');
+            check(!all.some(j=>j.project===project&&j.demo===demo&&active(j))&&!panels?.length,'Desk busy · 请先收尾');
+          }
           const busy=occupied(get,all,name);
           if(busy)throw Error(name+' busy ticket '+busy.number+' '+busy.task+' '+(busy.state==='returned'?'pending close':busy.state));
           if(next)pins[name]={route,hash:routeKey(next),grant};
@@ -438,7 +537,14 @@ function controller(config){
   function closePosition(id,decision){
     return tx((get,put,del,db)=>{
       const j=job(get,id),t=get(root(j.task));
-      check(j.position&&j.step==='main'&&j.version===t.version&&!j.closed&&!active(j)&&!t.accepted,'close the settled root assignment');
+      // A gathering is rooted in Kimi's ticket. Each member who answered can
+      // be released alone, so one lost receipt never holds the others.
+      if(j.step!=='main'&&job(get,t.attempts[0]).position==='triage'){
+        check(!active(j)&&!j.closed&&j.version===t.version&&j.verification?.state!=='checking','close the settled root assignment');
+        j.closed=true;save(put,j);
+        return {task:j.task,closed:true,accepted:false};
+      }
+      check(j.position&&j.step==='main'&&j.version===t.version&&(!j.closed||j.position==='triage'&&!t.closed)&&!active(j)&&!t.accepted,'close the settled root assignment');
       if(decision)check(!stopped(view(get),j.task)&&t.attempts.at(-1)===decision&&
         t.attempts.every(ref=>{const x=job(get,ref);return current(get,x)&&x.state==='returned'&&!x.stopRequested}),
         'paused or changed during automatic turn');
@@ -454,10 +560,35 @@ function controller(config){
       return {task:j.task,closed:true,accepted:false};
     });
   }
+  // The user stops waiting for a receipt that never came. The ticket keeps
+  // its history and its spent budget. A late receipt is filed, not revived.
+  // Fence a lost Desk worker in the same transaction that checks its state.
+  // A later receipt follows receive's existing late-archive path.
+  function expireDesk(number){
+    return tx((get,put,del,db)=>{
+      const j=job(get,'#'+number),t=get(root(j.task));
+      if(!j.deskWatch||!active(j)||Date.now()<j.started+720000||!owns(get,j)||j.manual||
+        job(get,t.attempts[0]).position!=='triage'||j.sessionRef)return false;
+      if(!j.dispatched)block(get,put,j,'not_started');
+      else{
+        j.state=j.terminalState='cancelled';j.reason='desk_timeout';funds.settle(get,put,j);j.finished=Date.now();
+        work.end(get,put,j.ref,j.id,j.state);meter(get,put,db,j);
+      }
+      j.closed=true;save(put,j);return true;
+    });
+  }
+  function abandon(id){
+    const j=tx(get=>job(get,id),true);
+    check(j.state==='unknown'&&j.dispatched&&!j.closed,'not an unresolved ticket');
+    receive(j.id,{state:'cancelled',reason:'abandoned',source:'manual'});
+    return closePosition(j.id);
+  }
   function reserve(q,prior,rollback){
     const role=q.position===undefined?null:position(q.position);
     const {task=randomUUID(),step='main',prompt,background=false,phase='execute',required=[]}=q;
-    check(valid(task)&&valid(step)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=12000&&
+    // Kimi may read every reply of a gathering. Other prompts stay short.
+    const room=role==='triage'?60000:12000;
+    check(valid(task)&&valid(step)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=room&&
       !prompt.includes('\0')&&typeof background==='boolean','invalid task');
     check(['plan','handoff','discuss','execute','review','rework','unknown'].includes(phase)&&
       Array.isArray(required)&&required.every(valid)&&required.length<=32,'invalid phase or checks');
@@ -466,8 +597,8 @@ function controller(config){
     const discussion=phase==='discuss'||q.lead==='chat';
     const limits=prior?.limits??q.limits;
     checkLimits(limits,targetIds(routes.filter(r=>!clientRoute(r)||r.cli.roles.includes('review'))));
-    const positionMode=role==='lead'&&!q.turn&&!q.sessionRef?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
-    const instruction=positionMode&&wish.lead(positionMode);
+    const positionMode=role==='lead'&&!q.turn&&!q.sessionRef&&!(q.parent&&discussion)?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
+    let instruction=positionMode&&wish.lead(positionMode);
     const reviewScope=limits?.independent||limits?.reviewers?
       {independent:true,reviewers:limits.reviewers?.slice().sort().join(',')}:undefined;
     const restrictions={...(limits?.noBuild||limits?.existingOnly?{noBuild:true}:{}),
@@ -486,22 +617,49 @@ function controller(config){
       const p=view(get),slots=rows(db);
       const auth=q.uiApproval;
       if(auth){
-        check(auth.generation===get(generation)&&groups(get).some(g=>g.id===auth.group)&&Date.now()<auth.expires,
+        check(auth.generation===get(generation)&&groups(get).some(g=>g.id===auth.group&&!g.deleted&&!g.archived)&&Date.now()<auth.expires,
           'confirmation expired or team changed');
       }
-      check(background||!slots.some(s=>s.project===project&&!s.background&&active(s)),'foreground pending');
+      // In a chat window an open ticket, or one whose receipt was lost, holds
+      // its own seat only. The seat, client and native-session checks below
+      // still refuse a second request to whatever that ticket really uses.
+      const elsewhere=s=>auth?.seatOnly&&role&&!q.turn&&!prior&&s.position&&s.position!==q.position;
+      check(background||!slots.some(s=>s.project===project&&!s.background&&active(s)&&!elsewhere(s)),'foreground pending');
       check(!stopped(p,task),'paused');
       check(!memory.conflicted(get,project),'resolve memory conflict');
       const t=get(root(task))||{version:1,accounting:2,used:0,budget,required,attempts:[],demo,pins:routes.map(routeKey),allow:q.allow??routes.map(r=>r.id)};
       if(!t.attempts.length&&auth)t.group=auth.group;
+      if(q.night){
+        const {calls,until}=q.night;
+        check(!t.attempts.length&&role==='triage'&&auth?.seatOnly&&Number.isSafeInteger(calls)&&calls>=1&&calls<=(q.panelLimits?310:budget)&&Number.isSafeInteger(until),'invalid night limits');
+        t.budget=calls;t.until=until;t.paid=q.night.paid===true;
+      }
+      check(!t.until||Date.now()<t.until,'night deadline');
       // Inspect only a root user goal, never generated instructions, file
       // bodies, citations or a provider-suggested Work delegation.
       const userGoal=role!=='triage'&&!q.acceptance&&!q.parent&&!discussion&&phase!=='review'&&!q.privateContext?
         prompt.split('\n仅本次引用，')[0]:'';
+      // Kimi's own settled ticket may root a one-level, read-only gathering.
+      const desk=q.parent&&auth?.seatOnly&&!q.turn&&t.attempts.length&&(t.deskParent||t.attempts[0])===job(get,q.parent).id&&
+        job(get,q.parent).position==='triage'?job(get,q.parent):undefined;
+      if(q.panelLimits&&!t.panel){
+        const {members,kimi,finish}=q.panelLimits,cap=deskSettings(p);
+        check(auth?.seatOnly&&(q.night||desk&&!t.until&&t.attempts.every(id=>job(get,id).position==='triage'))&&
+          Number.isInteger(members)&&members>=0&&members<=(t.until?cap.night:cap.day)&&
+          Number.isInteger(kimi)&&kimi>=1&&kimi<=cap.kimi&&Number.isInteger(finish)&&finish>=0&&finish<=100,'invalid panel limits');
+        t.panel={members,kimi,finish,deskPool:quota.bucket(resolvePosition(get,'triage',get(key('positions',project,demo))?.triage).target),workers:0,wakes:t.used};
+        t.budget=Math.min(t.until?t.budget:Infinity,members+kimi);
+      }
+      if(t.panel){
+        check(t.used<t.budget,'task budget spent');
+        check((desk||q.night)&&role,'read-only gathering only');
+        const a=t.panel;
+        check(role==='triage'?a.wakes<a.kimi:a.workers<a.members,'task budget spent');
+      }
       const requested=q.workCap??workCap(userGoal);
       if(requested!==undefined){
         check(Number.isSafeInteger(requested)&&requested>0&&requested<=100,'invalid Work limit');
-        if(!t.attempts.length)t.workCap=requested;
+        if(!t.attempts.length||desk&&t.workCap===undefined)t.workCap=requested;
         check(t.workCap===requested,'Work limit changed');
       }
       check(roomForWork(slots,role,t.workCap),'work_capacity_reached');
@@ -555,10 +713,18 @@ function controller(config){
         x.phase==='rework'&&!notSent(job(get,x.id))).length<2,'rework limit reached, return to user');
       check(t.used<t.budget,'task budget spent');
       let selected,grantId;
+      if(q.acceptance){
+        const pin=get(members)?.triage;
+        if(pin){
+          selected=resolvePosition(get,'triage',pin);
+          check(!role&&q.target===selected.target&&q.expectRoute===selected.id&&q.expectGeneration===get(generation)&&
+            q.previewDigest===hash(prompt)&&step==='final-'+q.candidate&&!clientBusy(get,slots,selected),'Desk confirmation changed');
+        }else check(!config.triage&&!q.expectRoute&&q.target==='kimi','Desk unavailable');
+      }
       if(role){
         const pins=get(members),pin=pins?.[q.position];
         selected=resolvePosition(get,q.position,pin);
-        check(!clientBusy(get,slots,selected,prior?.id),'client busy or awaiting acceptance');
+        check(!clientBusy(get,slots,selected,q.decisionFor?q.parent:prior?.id),'client busy or awaiting acceptance');
         if(q.expectGrant)check(pin.grant?.id===q.expectGrant,'Work grant changed');
         if(pin.grant){
           const g=pin.grant;
@@ -579,15 +745,24 @@ function controller(config){
         check(!q.lead&&!q.acceptance&&!q.retry&&!q.target&&!q.materials&&!q.evidence,'position fixes dispatch');
         const busy=occupied(get,slots,q.position);
         if(busy&&!((prior||q.decisionFor)&&busy.task===task))throw Error(q.position+' busy ticket '+busy.number+' '+busy.state);
-        if(q.parent||q.turn&&background){
+        // Members of a gathering are bounded by their seats and this task's budget.
+        if(!desk&&(q.parent||q.turn&&background)){
           check(slots.filter(x=>x.project===project&&x.demo===demo&&x.position&&x.background&&active(x)).length<2,
             'two child assignments already active');
         }
         if(q.parent){
           const parent=job(get,q.parent);
-          check(parent.task===task&&!parent.discussion&&parent.step==='main'&&parent.position?.split('.')[0]==='lead'&&!parent.closed&&
+          if(desk){
+            // Only a fresh planning turn can succeed a lost initial Desk call.
+            // No member can run against an unsuccessful plan.
+            const recoverPlan=t.until&&role==='triage'&&t.attempts.at(-1)===parent.id&&
+              (['failed','blocked'].includes(parent.state)||parent.reason==='desk_timeout');
+            check(background&&parent.task===task&&(parent.state==='returned'||recoverPlan)&&!parent.stopRequested&&parent.version===t.version&&
+              current(get,parent)&&(role==='triage'?/^(?:replan|summary(?:-(?:[2-9]|[1-9]\d{1,2}))?)$/.test(step)&&phase==='plan':
+                (step===q.position||step.startsWith(q.position+'-')&&/^(?:[2-9]|[1-9]\d{1,2})$/.test(step.slice(q.position.length+1)))&&['discuss','review'].includes(phase)),'inactive gathering');
+          }else check(parent.task===task&&!parent.discussion&&parent.step==='main'&&parent.position?.split('.')[0]==='lead'&&!parent.closed&&
             ['running','waiting','returned'].includes(parent.state)&&parent.version===t.version,'inactive lead');
-          check(role!=='triage'&&step===q.position,'invalid member step');
+          check(desk||role!=='triage'&&step===q.position,'invalid member step');
           if(q.turn)check(parent.state==='returned'&&current(get,parent)&&!parent.stopRequested,'stale lead');
           if(q.decisionFor){
             const part=job(get,q.decisionFor);
@@ -595,20 +770,28 @@ function controller(config){
               part.task===task&&part.position?.split('.')[0]==='work'&&part.state==='returned'&&!part.stopRequested&&
               current(get,part)&&!part.closed,'invalid work receipt');
           }
-          check(!slots.some(x=>x.project===project&&x.demo===demo&&x.task===task&&(role==='review'||x.phase==='review')&&
+          // Kimi may ask the same member again. That is a follow-up, not a second opinion.
+          check(desk||!slots.some(x=>x.project===project&&x.demo===demo&&x.task===task&&(role==='review'||x.phase==='review')&&
             x.sessionKey===sessionKey(selected)),'reviewer must be independent');
         }else check(prior||!t.attempts.length,'use join for an existing task');
-        if(role==='triage')check(phase==='plan'&&!q.parent,'invalid triage');
-      }else check(!t.positioned,'use join for a positioned task');
+        if(role==='triage')check(desk||phase==='plan'&&!q.parent,'invalid triage');
+      }else check(!t.positioned||q.acceptance&&selected&&phase==='review'&&!t.panel,'use join for a positioned task');
       if(role)t.positioned=true;
       const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
-      check(!belowFloor(get,target),'weekly quota below stop line: '+target);
-      const winReview=windowsRoute(selected);
+      if(t.panel&&role!=='triage')check(!pressure(get,target,finishLine(t.panel,target)).holds.length,'收尾线已触发');
+      if(!quota.exhausted(get,target)){
+        check(!pressure(get,target).holds.some(h=>h.kind==='五小时'),'five-hour quota below stop line: '+target);
+        check(!belowFloor(get,target),'weekly quota below stop line: '+target);
+      }
+      // A gathering is read-only, so its Lead runs without native plugins.
+      const pluginLead=!desk&&q.position==='lead'&&selected?.pluginLead===true&&!q.privateContext&&!q.sessionRef;
+      if(pluginLead&&positionMode)instruction=wish.lead(positionMode,true);
+      const winReview=windowsRoute(selected)||!!selected?.pinnedReview;
       if(location==='cli'||winReview){
         check((winReview||clientRoute(selected)&&config.clientRevision===get(catalogKey))&&
-          !q.turn&&!q.includeMemory&&!q.handoff&&!q.retry&&(auth||rollback),'client needs fresh position confirmation');
+          (!q.turn||pluginLead||auth&&selected.noExtraCost)&&!q.includeMemory&&!q.handoff&&!q.retry&&(auth||rollback||pluginLead&&q.turn||q.acceptance&&selected),'client needs fresh position confirmation');
       }
-      check(location==='cloud'||location==='cli'||winReview||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
+      check(location==='cloud'||location==='cli'||winReview||(location==='local'&&(['ds','kimi'].includes(target)&&(role||q.acceptance||q.reason==='local-cli')||(role==='lead'||role==='work'&&grantId||role&&config.triage||q.acceptance)&&target==='agy'&&selected.localLead))||(location==='linux'&&['file','device','desktop','local-cli'].includes(q.reason)),
         'explicit local dependency required');
       const aliases=q.materials??[];
       check(Array.isArray(aliases)&&aliases.length<=4&&aliases.every(valid)&&new Set(aliases).size===aliases.length&&
@@ -616,11 +799,11 @@ function controller(config){
       const allow=selected?[selected.id]:q.allow??t.allow;
       check(Array.isArray(allow)&&allow.every(x=>t.allow.includes(x)),'outside task scope');
       const request={target,location,...(location==='cli'||winReview?{pinned:true}:{}),reason:q.reason,allow,tools:q.tools??['text'],model:q.model,effort:q.effort,
-        general:role?target==='ds':q.general===true,...(role==='triage'?{triage:true}:{}),acceptance:target==='kimi'&&q.acceptance===true&&phase==='review'};
-      if(target==='kimi'&&role!=='triage'){
+        ...(role?{positioned:true}:{}),...(q.acceptance&&selected?{finalDesk:true}:{}),general:role||q.acceptance?target==='ds':q.general===true,...(role==='triage'?{triage:true}:{}),acceptance:q.acceptance===true&&phase==='review'};
+      if(q.acceptance||target==='kimi'&&!role){
         const a=job(get,q.candidate);
         check(request.acceptance&&a.task===task&&a.state==='returned'&&a.digest===q.candidateDigest&&
-          current(get,a)&&a.target!=='kimi'&&!demo,'verify candidate before final review');
+          current(get,a)&&!a.closed&&!a.privateContext&&!a.sessionControl&&a.position!=='triage'&&!a.acceptance&&a.target!==target&&!demo,'verify candidate before final review');
       }
       if(lead){
         if(!t.attempts.length)t.leadTarget=target;
@@ -638,7 +821,7 @@ function controller(config){
       const retry=prev?.version===t.version;
       const payloads=new Map();
       for(const r of routes){
-        if(!role&&r.target==='ds'&&config.levels&&r.effort!==config.levels[r.model]?.[0])continue;
+        if(!role&&!q.acceptance&&r.target==='ds'&&config.levels&&r.effort!==config.levels[r.model]?.[0])continue;
         if(!t.pins.includes(routeKey(r))||!allow.includes(r.id)||(r.manual===true)!==(q.handoff===true)||
           (retry&&prev.manual!==(r.manual===true)))continue;
         const materials=[];
@@ -665,7 +848,8 @@ function controller(config){
         check(sessionRoute(route)&&role&&auth&&!demo&&!q.turn&&!q.parent&&!q.privateContext&&
           require('./native-session.cjs').approved(q,route),'请在桌面「会话」绑定并单独确认原生会话');
       }
-      const privacy=q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
+      check(!q.web||desk&&target==='ds'&&location==='local'&&!demo,'search is only for a gathering');
+      const privacy=q.web?{web:true}:pluginLead?{pluginLead:true}:q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
       if(privacy.privateContext)check(auth&&role&&!demo&&route.location!=='linux'&&!route.manual,
         '本地记忆只能发送到已授权且不另存任务原文的岗位');
       let bindingVersion=null;
@@ -677,33 +861,40 @@ function controller(config){
       }
       const {pool}=describe(routes,usage).find(r=>r.id===route.id);
       const {text,materials}=payloads.get(route.id);
-      check(text.length<=12000,'material too large');
+      check(text.length<=room,'material too large');
       if(q.previewDigest!==undefined)check(q.previewDigest===digestText(text,materials),'preview changed');
       const ref=work.bind(get,{work:{id:root(task),epoch:0}});
       work.begin(get,put,ref,id);
       const number=(p.lastNumber||0)+1;
       p.lastNumber=number;put(key('number',project,demo,number),id);
+      if(route.meter){
+        check(auth?.seatOnly&&!q.turn&&!q.retry&&!q.sessionRef&&(!t.until||t.paid),'按量付费须单独授权，未派发。');
+        check(rollback||auth.paid===route.cli.seal,'未确认按量付费');
+      }
       if(auth||rollback){
         const plan={...privacy,group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
           model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
           ...(route.cli?{profile:route.cli.profile,client:route.cli.label}:{}),
           scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
-            memory.version(get,project),q.task,step,limits,t.workCap,grantId,fp,t.used]))};
+            memory.version(get,project),q.task,step,limits,t.workCap,grantId,fp,t.used,t.until,t.budget,t.panel]))};
         if(rollback){rollback.plan=plan;throw rollback}
-        check(q.turn||auth.plan===hash(JSON.stringify(plan)),'confirmation changed');
+        check(q.turn&&(!sealed(route)||pluginLead)||auth.plan===hash(JSON.stringify(plan)),'confirmation changed');
         const used=key('approval',project,demo,auth.nonce);
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={...privacy,group:t.group,project,task,number,demo,
+      const j={...privacy,...(route.meter?{funds:funds.reserve(get,put,route.meter,id,text)}:{}),group:t.group,project,task,number,demo,
+        ...(desk||role==='triage'&&auth?.seatOnly?{deskWatch:true}:{}),
         ...(t.workCap!==undefined?{workCap:t.workCap}:{}),
         ...(userGoal&&wantsMemory(userGoal)?{needsMeasurement:true}:{}),
-        ...(q.intake?{intake:job(get,q.intake).number}:{}),...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
+        ...(q.intake?{intake:job(get,q.intake).number}:desk?{intake:desk.number}:{}),...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
         memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
         acceptance:request.acceptance,previewDigest:request.acceptance?q.previewDigest:undefined,requestHash:fp,budget:t.budget,bytes:Buffer.byteLength(text),flagship:route.flagship};
       if(role&&q.turn)j.turnGeneration=q.expectGeneration;
+      if(desk&&desk.state!=='returned')t.deskParent=id;
+      if(t.panel)t.panel[role==='triage'?'wakes':'workers']++;
       t.used++;t.attempts.push(id);
       put(root(task),t);
       if(!background){
@@ -722,7 +913,9 @@ function controller(config){
     check(active(j)&&(!j.dispatched||reason==='verified_not_sent'||(reason==='not_started'&&j.local)),
       'delivery uncertain');
     const t=get(root(j.task));check(t.used>0,'budget mismatch');
+    if(t.panel)t.panel[j.position==='triage'?'wakes':'workers']--;
     t.used--;put(root(j.task),t);
+    funds.settle(get,put,j);
     j.state='blocked';j.finished=Date.now();j.reason=reason;
     work.end(get,put,j.ref,j.id,'blocked');save(put,j);
   }
@@ -731,7 +924,7 @@ function controller(config){
       const j=job(get,id);
       if(j.state!=='reserved'||!owns(get,j))return false;
       if(!roomForWork(rows(db),j.position?.split('.')[0],j.workCap,j.id)){block(get,put,j,'work_capacity_reached');return false}
-      if(belowFloor(get,j.target)||!demo&&quota.exhausted(get,j.target)||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
+      if(belowFloor(get,j.target,j)||!demo&&quota.exhausted(get,j.target)||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
       j.state='running';save(put,j);return true;
     });
   }
@@ -739,8 +932,10 @@ function controller(config){
     refreshPolicy();
     return tx((get,put,del,db)=>{
       const j=job(get,id);
+      if(Date.now()>=(get(root(j.task))?.until??Infinity))return false;
+      if(!funds.permits(get,j))return false;
       if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
-      if(belowFloor(get,j.target)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
+      if(belowFloor(get,j.target,j)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
       const slots=rows(db);
       if(!roomForWork(slots,j.position?.split('.')[0],j.workCap,j.id))return false;
       const selected=describe(effective(get),loadUsage(get,slots.filter(s=>s.id!==id),routes)).find(s=>s.id===j.route);
@@ -874,7 +1069,8 @@ function controller(config){
       if(continuations)j.continuations=continuations;
       if(r.semantics)j.semantics=r.semantics;
       if(!active(j)){
-        if(j.position==='triage'||j.position&&j.discussion)j.closed=true;
+        funds.settle(get,put,j);
+        if(j.deskWatch||j.position==='triage'||j.position&&j.discussion)j.closed=true;
         j.finished=Date.now();
         if(Number.isSafeInteger(r.completedAt)&&r.completedAt>=j.started&&r.completedAt<=j.finished){
           j.completedAt=r.completedAt;
@@ -974,7 +1170,7 @@ function controller(config){
       const states=describe(effective(get,readOnly),loadUsage(get,all,routes)).map((r,i)=>{
         // Keep historical limits active in effective(), but a previous
         // account's remaining balance is not a verified profile reading.
-        if(windowsReview(routes[i]))r.quota=balance([],[],Date.now()).quota;
+        if(windowsReview(routes[i])&&!routes[i].pinnedReview)r.quota=balance([],[],Date.now()).quota;
         if(native(routes[i])){
           const b=binding(get,sessionKey(routes[i]));
           if(b.own||b.valid&&b.moving&&[b.meta.sender,b.meta.recipient].includes(mine)){
@@ -985,11 +1181,11 @@ function controller(config){
         return r;
       });
       function observed(target){
-        if(routes.some(r=>windowsReview(r)&&r.target===target))return null;
+        if(routes.some(r=>windowsReview(r)&&!r.pinnedReview&&r.target===target))return null;
         const v=quota.current(get,project,Date.now(),target);
         // A short-window refresh cannot lift an earlier weekly stop or
         // supply the absent weekly percentage, timestamp or reset.
-        if(v&&!v.windows.some(w=>w.id.endsWith('weekly'))&&belowFloor(get,target))v.retainedWeeklyStop=true;
+        if(v&&!v.windows.some(w=>w.id.endsWith('weekly'))&&quota.belowWeeklyFloor(quota.weeklyRemaining(get,project,target),weekly(view(get))))v.retainedWeeklyStop=true;
         return v;
       }
       const prefs=view(get),latest=projectJobs.find(s=>s.task===prefs.task);
@@ -1211,7 +1407,7 @@ function controller(config){
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,onceScope,supplement,sessionAck,installClients,createGroup,weeklyFloor,preview,positions,closePosition,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {board,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
 module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

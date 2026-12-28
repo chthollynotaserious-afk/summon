@@ -10,6 +10,8 @@ use slint::{ModelRc, VecModel};
 #[derive(Clone, Copy)]
 pub enum List {
     Activity,
+    Task,
+    Event,
     Group,
     Member,
     Ticket,
@@ -40,11 +42,66 @@ fn member_body(raw: &str) -> String {
     labels::tier(raw)
 }
 
+// What this member is doing, in one line. The state comes from the host.
+fn activity(item: &Item, english: bool) -> String {
+    let say = |zh: &str, en: &str| if english { en } else { zh }.to_owned();
+    match item.mood.as_str() {
+        "busy" if !item.doing.is_empty() => {
+            format!("{}{}", say("正在做：", "Working on: "), item.doing)
+        }
+        "busy" => say("正在做", "Working"),
+        "done" => say("做完了，等你看", "Done. Ready for you"),
+        "bad" => say("没收到结果", "No result received"),
+        "held" => say("额度不够，先停下来了", "Paused. Low quota"),
+        "off" => say("还没设置，点这里选一个", "Not set up. Select to choose"),
+        _ => say("空闲", "Free"),
+    }
+}
+
 fn localized(item: &Item, kind: List, english: bool) -> Row {
-    if matches!(kind, List::Chat) {
+    let mut r = translated(item, kind, english);
+    match kind {
+        List::Member => r.note = activity(item, english).into(),
+        List::Task | List::Event => {
+            // "Kimi" + fixed phrase + names, all from the ledger.
+            let who = if matches!(kind, List::Task) { &item.origin } else { &item.title };
+            let phrase = labels::label(&item.route, english);
+            let gap = if english || !phrase.starts_with('的') { " " } else { "" };
+            let names = if english { item.subtitle.replace('、', ", ") } else { item.subtitle.clone() };
+            r.note = format!("{who}{gap}{phrase} {names}").trim_end().into();
+            r.tag = labels::label(&item.tag, english).into();
+            r.state = super::ticket_state(&item.actual).into();
+        }
+        List::Activity => {
+            if let Some((name, group)) = item.title.split_once("   ·   ") {
+                r.note = name.into();
+                r.subtitle = if item.origin == "default" {
+                    labels::group("default", group, english).into()
+                } else {
+                    group.into()
+                };
+            }
+        }
+        List::Chat if !item.full.is_empty() && !item.hidden_chat => {
+            // Longer than the excerpt. Show all of it under the same warning.
+            let warning = "回复待核 · 未验收 · 不能直接用作产物";
+            r.display_body = match item.full.strip_prefix(warning) {
+                Some(rest) if item.quotable => {
+                    format!("{}{rest}", labels::label(warning, english)).into()
+                }
+                _ => item.full.as_str().into(),
+            };
+            r.parts = super::typography::code_parts(&r.display_body);
+        }
+        _ => {}
+    }
+    r
+}
+
+fn translated(item: &Item, kind: List, english: bool) -> Row {    if matches!(kind, List::Chat) {
         // Decorate just the visible feed. No formatting of the ledger,
         // previews, selected bytes, commands, or hidden handoff body.
-        let mut result = localized(item, List::Ticket, english);
+        let mut result = translated(item, List::Ticket, english);
         if !item.hidden_chat {
             result.parts = super::typography::code_parts(if result.display_body.is_empty() {
                 &result.body
@@ -87,7 +144,7 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
             // A real reply, even if it equals an interface string, must match
             // the byte-exact fragment independently verified by the host.
             if item.quotable
-                && item.title.split('.').next() == Some("Lead")
+                && (item.seat == "lead" || item.seat.is_empty() && item.title == "Lead")
                 && let Some(answer) = item
                     .body
                     .strip_prefix("回复待核 · 未验收 · 不能直接用作产物\n")
@@ -112,7 +169,15 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
         }
         List::Route => r.subtitle = labels::tier(&item.subtitle).into(),
         List::Catalog => {
-            if let Some((protocol, roles)) = item.body.split_once("    ·    ") {
+            if !item.enabled {
+                r.body = en(&item.body).into();
+            } else if item.body.contains("默认档位") || item.body.contains("按量付费") {
+                r.body = item
+                    .body
+                    .replace("默认档位", "Default effort")
+                    .replace("按量付费", "Metered")
+                    .into();
+            } else if let Some((protocol, roles)) = item.body.split_once("    ·    ") {
                 r.body = format!("{}    ·    {roles}", en(protocol)).into();
             }
             if let Some((state, quota)) = item.stamp.split_once("  ·  ") {
@@ -232,6 +297,9 @@ impl Catalog {
     pub fn paint(&self, app: &super::App) {
         let english = app.get_english();
         app.set_client_info(labels::error(&self.info, english).into());
+        app.set_client_chosen(
+            self.items.iter().filter(|x| x.enabled && x.busy).count() as i32,
+        );
         app.set_client_items(rows(&self.items, List::Catalog, english));
         app.set_client_body(if english {
             inventory(&self.body).into()

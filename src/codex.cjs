@@ -5,13 +5,15 @@ const {execFile}=require('node:child_process');
 const {locate}=require('./paths.cjs');
 const {prompt,receipt}=require('./wish.cjs');
 const {check}=require('./store.cjs');
-function command(q,env){
+function command(q,env,plugins=false){
   check(q.disposable&&!q.checkpoint&&!q.retain&&!q.share?.ops?.length,'Codex must be ephemeral');
   check(/^[\w.-]+$/.test(q.effort),'invalid effort');
   if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME;
   const exe=locate('codex_cli')||(process.platform==='win32'?undefined:'codex');
   check(exe,'missing Codex CLI');
-  return {exe,env,args:readOnlyArgs(q),input:prompt(q)};
+  return {exe,env,args:plugins?['exec','--json','--ephemeral','--skip-git-repo-check',
+    '-c','model_provider="openai"','-c','forced_login_method="chatgpt"','--enable','plugins',
+    '--model',q.model,'-c','model_reasoning_effort='+JSON.stringify(q.effort),'-']:readOnlyArgs(q),input:prompt(q)};
 }
 function readOnlyArgs(q){
   const off=['shell_tool','unified_exec','shell_snapshot','hooks','multi_agent','multi_agent_v2',
@@ -31,11 +33,11 @@ function subscription(cmd,cwd){
       (error,out,err)=>resolve(!error&&[out,err].some(s=>s?.split(/\r?\n/).some(l=>l.trim()==='Logged in using ChatGPT'))));
   });
 }
-function decode(q,events){
+function decode(q,events,plugins=false){
   const done=events.filter(e=>e.type==='turn.completed');
   const items=events.filter(e=>e.type==='item.completed').map(e=>e.item);
   if(done.length!==1||events.some(e=>e.type==='turn.failed'||e.type==='error')||
-    items.some(i=>!['agent_message','reasoning','todo_list'].includes(i?.type)))
+    items.some(i=>!(plugins&&['mcp_tool_call','command_execution','web_search','file_change'].includes(i?.type))&&!['agent_message','reasoning','todo_list'].includes(i?.type)))
     return {state:'failed',error:'no_valid_provider_reply'};
   const text=items.findLast(i=>i.type==='agent_message'&&i.phase!=='commentary')?.text;
   if(typeof text!=='string'||!receipt(text).output.trim())return {state:'failed',error:'empty_body'};

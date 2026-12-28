@@ -104,10 +104,10 @@ function record(event) {
     started=true;
     return write(get,put,event);
   };
-  try{return tx(persist)}
+  try{return tx(persist,false,false)}
   catch(error){
     if(started||error?.code!=='ERR_SQLITE_ERROR'||error.errcode!==5)throw error;
-    return tx(persist);
+    return tx(persist,false,false);
   }
 }
 

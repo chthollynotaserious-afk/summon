@@ -10,6 +10,7 @@ export struct Meter {
     known: bool,
     fraction: float,
     weekly: bool,
+    five: float,
     fresh: bool,
     held: bool,
 }
@@ -43,12 +44,12 @@ export component QuotaRow inherits VerticalLayout {
                 x: 0px;
                 width: root.info.fraction * parent.width;
                 border-radius: 3px;
-                background: root.info.held ? Ink.alert : Ink.text;
+                background: root.info.held ? Ink.alert : Ink.ok;
                 opacity: root.info.fresh ? 1 : 0.4;
             }
         }
-        if root.info.weekly: Rectangle {
-            x: clamp(parent.width * root.floor-percent / 100 - 2px, 0px, parent.width - 4px);
+        if root.info.weekly || root.info.five >= 0: Rectangle {
+            x: clamp(parent.width * (root.info.weekly ? root.floor-percent : root.info.five) / 100 - 2px, 0px, parent.width - 4px);
             width: 4px;
             background: Ink.panel;
             Rectangle { x: 1px; width: 2px; background: Ink.alert; border-radius: 1px; }

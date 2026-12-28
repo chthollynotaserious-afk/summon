@@ -25,7 +25,7 @@ use wire::{Frame, Item, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode, TextPart } from "ui/app.slint";
+    export { App, Ask, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode, TextPart } from "ui/app.slint";
 }
 
 fn meter(q: &wire::Quota) -> Meter {
@@ -37,25 +37,40 @@ fn meter(q: &wire::Quota) -> Meter {
         fraction: fraction.unwrap_or_default(),
         known: fraction.is_some(),
         weekly: q.weekly,
+        five: q.five.unwrap_or(-1.0),
         fresh: q.fresh,
         held: q.held,
+    }
+}
+
+fn ticket_state(tag: &str) -> &'static str {
+    match tag {
+        "待核实" => "unknown",
+        "已回复" => "replied",
+        "待验收" => "pending",
+        "已验证" => "verified",
+        _ => "",
     }
 }
 
 fn row(item: &Item) -> Row {
     Row {
         // Interpret the host's existing status before any display translation.
-        state: match item.tag.as_str() {
-            "已回复" => "replied",
-            "待验收" => "pending",
-            "已验证" => "verified",
-            _ => "",
-        }
-        .into(),
+        state: ticket_state(&item.tag).into(),
         key: item.key.as_str().into(),
+        impression: item.impression.as_str().into(),
+        legacy_note: item.legacy_note,
+        note_key: item.note_key.as_str().into(),
+        handoff: item.handoff,
         provider: item.provider.as_str().into(),
         title: item.title.as_str().into(),
-        initial: item.title.chars().next().unwrap_or('?').to_string().into(),
+        initial: item
+            .title
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "?".into())
+            .into(),
         subtitle: item.subtitle.as_str().into(),
         origin: item.origin.as_str().into(),
         body: item.body.as_str().into(),
@@ -72,6 +87,11 @@ fn row(item: &Item) -> Row {
         hidden_chat: item.hidden_chat,
         thinking: item.thinking(),
         local: item.local,
+        full: item.full.as_str().into(),
+        said: item.said.as_str().into(),
+        mood: item.mood.as_str().into(),
+        note: Default::default(),
+        actual: item.actual.as_str().into(),
     }
 }
 fn restore(app: &App) {
@@ -163,6 +183,7 @@ fn present(app: &App, s: &View) {
         app.set_notice("".into());
         app.set_ticket("".into());
         app.set_detail_text("".into());
+        app.set_summary("".into());
         app.set_citation("".into());
         app.set_quote(Default::default());
         app.set_picked(Default::default());
@@ -200,10 +221,15 @@ fn present(app: &App, s: &View) {
         english,
     ));
     app.set_members(rows(&s.members, List::Member, english));
+    let joined = |yes: bool| s.members.iter().filter(move |m| m.joined == yes);
+    app.set_present(rows(joined(true), List::Member, english));
+    app.set_callable(rows(joined(false), List::Member, english));
     app.set_quick_seats(rows(s.members.iter().take(3), List::Member, english));
     app.set_groups(rows(&s.groups, List::Group, english));
     let tickets = s.jobs.iter().filter(|j| !j.local);
     app.set_jobs(rows(tickets.clone(), List::Ticket, english));
+    app.set_tasks(rows(&s.tasks, List::Task, english));
+    app.set_events(rows(&s.events, List::Event, english));
     let pending = tickets.filter(|j| j.pending);
     app.set_pending_count(pending.clone().count() as i32);
     app.set_recent(rows(pending.take(4), List::Ticket, english));
@@ -213,9 +239,11 @@ fn present(app: &App, s: &View) {
     app.set_quotas(ModelRc::new(VecModel::from(
         s.quotas
             .iter()
+            .filter(|q| q.held || meter(q).known)
             .map(|q| presentation::meter(q, english))
             .collect::<Vec<_>>(),
     )));
+    app.set_quota_missing(s.quotas.iter().filter(|q| !q.held && !meter(q).known).count() as i32);
     app.set_paused(s.paused);
     app.set_halted(s.halted);
     app.set_demo(s.demo);
@@ -230,6 +258,7 @@ fn present(app: &App, s: &View) {
     app.set_can_verify(s.can_verify);
     app.set_can_once(s.can_once);
     app.set_access(s.access.as_str().into());
+    app.set_remember(s.remember);
     app.set_cli_error(s.cli_error);
     app.set_floor(s.floor.to_string().into());
     app.set_running(s.running);
@@ -249,6 +278,7 @@ fn member(app: &App, s: &View, seat: &str) {
     };
     if pin.busy {
         app.set_ticket("".into());
+        app.set_summary("".into());
         app.set_detail_title(format!("{} · {}", pin.title, pin.tag).into());
         app.set_detail_text(
             format!(
@@ -318,6 +348,8 @@ struct Display {
     note: Option<reports::Note>,
     confirmation: Option<String>,
     jump: Option<(String, String)>,
+    // Unsent text per chat. Memory only, never written or sent anywhere.
+    drafts: std::collections::HashMap<String, String>,
 }
 impl Display {
     fn receive(&mut self, app: &App, frame: Frame) {
@@ -340,7 +372,19 @@ impl Display {
                 {
                     app.set_guide_step(4);
                 }
+                let old = app.get_group().to_string();
+                let moved = old != s.group;
+                if moved && !old.is_empty() {
+                    self.drafts.insert(old, app.get_draft().into());
+                }
                 present(app, &s);
+                if moved
+                    && let Some(text) = self.drafts.remove(&s.group)
+                    && !text.is_empty()
+                {
+                    let end = text.len() as i32;
+                    app.invoke_place(text.into(), end);
+                }
                 if let Some((group, number)) = self.jump.take()
                     && s.group == group
                     && s.jobs.iter().any(|job| job.key == number)
@@ -353,6 +397,7 @@ impl Display {
                 id,
                 message,
                 details,
+                brief,
                 setting,
             } => {
                 app.set_setting_confirm(setting);
@@ -363,6 +408,19 @@ impl Display {
                     .and_then(|s| s.groups.iter().find(|g| g.key == s.group))
                     .map(|g| g.title.as_str())
                     .unwrap_or("");
+                app.set_paid_night(false);
+                let choices = brief.as_ref().into_iter().flat_map(|b| b.subscriptions.iter())
+                    .map(|label| NightOption { label: label.as_str().into(), allowed: false })
+                    .collect::<Vec<_>>();
+                app.set_subscriptions(ModelRc::new(VecModel::from(choices)));
+                app.set_can_pay(message.contains("按量付费"));
+                app.set_night_edit(brief.as_ref().is_some_and(|b| b.kind == "night"));
+                app.set_ask(
+                    brief
+                        .and_then(|b| preview::card(&b, english))
+                        .or_else(|| preview::join_card(&message, english))
+                        .unwrap_or_default(),
+                );
                 app.set_question(
                     preview::question(&message, &app.get_group(), name, english).into(),
                 );
@@ -373,7 +431,10 @@ impl Display {
                 app.invoke_signal("approval".into());
             }
             Frame::RestoreDraft { group, text } => {
-                if app.get_group().as_str() == group && app.get_draft().is_empty() {
+                if app.get_group().as_str() != group {
+                    // It belongs to a chat that is not on screen. Keep it there.
+                    self.drafts.entry(group).or_insert(text);
+                } else if app.get_draft().is_empty() {
                     let end = text.len() as i32;
                     app.invoke_place(text.into(), end);
                 }
@@ -382,6 +443,7 @@ impl Display {
                 self.confirmation = None;
                 app.set_question("".into());
                 app.set_preview("".into());
+                app.set_ask(Default::default());
                 if app.get_modal() == "confirm" {
                     app.set_modal("".into());
                 }
@@ -413,6 +475,7 @@ impl Display {
                 app.set_client_stage(stage.as_str().into());
                 self.catalog = presentation::Catalog { info, items, body };
                 self.catalog.paint(app);
+                app.set_balance_entry(id.starts_with("pay-"));
                 app.set_client_id(id.into());
                 app.set_client_project(project.into());
                 app.set_client_folder(folder.into());
@@ -512,7 +575,13 @@ impl Display {
                     }
                 }
             }
-            Frame::Note { title, body, panel } => {
+            Frame::Note { title, body, panel, summary } => {
+                app.set_summary(summary.into());
+                app.set_expanded_report(false);
+                if !matches!(title.as_str(),"任务详情" | "任务进度") {
+                    app.set_ticket("".into());
+                    app.set_ticket_state("".into());
+                }
                 if app.get_modal() == "reading" {
                     app.set_modal("".into());
                 }
@@ -602,12 +671,60 @@ impl Display {
             }
             "update" => pipe.send(json!({"action":"update","op":arg,"group":group,
                 "token":app.get_up_token().as_str()})),
+            "remember" => {
+                pipe.send(json!({"action":"remember","on":!app.get_remember(),"group":group}))
+            }
             "access" => pipe.send(json!({"action":"access","id":arg,"group":group})),
+            "member-note" => {
+                let who = app.get_who();
+                pipe.send(json!({"action":"send","group":group,"noteKey":who.note_key.as_str(),
+                    "line":format!("/skill {} {}",who.key,if arg.is_empty() { "-" } else { arg })}));
+            }
+            "open-demo" => {
+                let launched = std::env::current_exe().ok().and_then(|exe| {
+                    let dir = exe.parent()?;
+                    if dir.join("scripts").join("desktop.cjs").is_file() {
+                        let mut cmd = std::process::Command::new(&exe);
+                        cmd.arg("--demo").current_dir(dir);
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            cmd.creation_flags(0x08000000);
+                        }
+                        return Some(cmd.spawn().is_ok());
+                    }
+                    let mut root = dir;
+                    while let Some(parent) = root.parent() {
+                        let script = parent.join("scripts").join("desktop.cjs");
+                        if script.is_file() {
+                            let mut cmd = std::process::Command::new("node");
+                            cmd.arg(script).arg("--demo").current_dir(parent);
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::process::CommandExt;
+                                cmd.creation_flags(0x08000000);
+                            }
+                            return Some(cmd.spawn().is_ok());
+                        }
+                        root = parent;
+                    }
+                    None
+                });
+                if launched == Some(true) {
+                    app.set_modal("".into());
+                } else {
+                    app.set_notice(
+                        label("无法启动离线演示，请从启动器或命令行运行 --demo。", app.get_english())
+                            .into(),
+                    );
+                }
+            }
+            "handoff" => pipe.send(json!({"action":"handoff","group":group,"id":arg})),
             "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
-            "approve" | "reject" => {
+            "approve" | "reject" | "edit-night" => {
                 if let Some(id) = self.confirmation.take() {
                     pipe.send(
-                        json!({"action":"answer","yes":action=="approve","group":group,"id":id}),
+                        json!({"action":"answer","yes":action=="approve","subscriptions":slint::Model::iter(&app.get_subscriptions()).map(|x|x.allowed).collect::<Vec<_>>(),"paid":app.get_paid_night(),"group":group,"id":id,"edit":action=="edit-night"}),
                     );
                 }
             }
@@ -619,10 +736,12 @@ impl Display {
                     "project" | "scan" => req["folder"] = json!(arg),
                     "approve" => {
                         req["readOnly"] = json!(d.read_only);
-                        req["noOverage"] = json!(d.subscription);
+                        req["noOverage"] = json!(d.subscription && !d.paid);
+                        if d.paid { req["metered"] = json!(d.subscription); }
                     }
+                    "balance" => req["amount"] = json!(d.amount.as_str()),
                     "prepare" => {
-                        let roles = [(d.lead, "lead"), (d.work, "work"), (d.review, "review")]
+                        let roles = [(d.desk, "desk"), (d.lead, "lead"), (d.work, "work"), (d.review, "review")]
                             .into_iter()
                             .filter_map(|(on, id)| on.then_some(id))
                             .collect::<Vec<_>>()
@@ -633,6 +752,10 @@ impl Display {
                             "home":d.home.as_str(),"protocol":d.protocol.as_str(),
                             "model":d.model.as_str(),"effort":d.effort.as_str(),
                             "sessionRoot":d.session_root.as_str(),"args":d.args.as_str(),
+                            "billing":if d.paid {"metered"} else {"subscription"},
+                            "currency":if d.yuan {"CNY"} else {"USD"},
+                            "source":if d.live_balance {"deepseek"} else {"manual"},
+                            "account":d.account.as_str(),"floor":d.floor.as_str(),"rate":d.rate.as_str(),
                             "tier":d.tier.as_str(),"timeout":d.timeout.as_str(),"roles":roles
                         });
                     }
@@ -677,6 +800,7 @@ impl Display {
                             && self.view.as_ref().is_some_and(|s| current(&quote, s))
                     });
                     let Some(number) = number else {
+                        app.set_summary("".into());
                         app.set_detail_title(label("未发送", app.get_english()).into());
                         app.set_detail_text(label("请从本群选择可用消息，点名一个岗位并写明任务。引用不能与其他资料、插话或命令合用。",app.get_english()).into());
                         app.set_ticket("".into());
@@ -696,6 +820,10 @@ impl Display {
                     app.set_interject(false);
                     app.invoke_focus_input();
                 }
+            }
+            "chat-pin" | "chat-rename" | "chat-archive" | "chat-delete" | "chat-restore" | "chat-fork" => {
+                let chat = app.get_chosen_chat();
+                pipe.send(json!({"action":"group-edit","group":group,"id":chat.key.as_str(),"op":&action[5..],"name":arg}));
             }
             "create" => pipe.send(json!({"action":"create","name":arg})),
             "jump" => {

@@ -56,7 +56,11 @@ function validate(route){
 function execute(exe,args,env,cwd,input,timeout){
   return new Promise(resolve=>{
     const child=execFile(exe,args,{env,cwd,windowsHide:true,timeout,maxBuffer:1024*1024},
-      (error,out,err)=>resolve({ok:!error,code:error?.code,out,err}));
+      (error,out,err)=>{
+        try{relay.checkProxyEcho(out,env);relay.checkProxyEcho(err,env)}
+        catch{return resolve({ok:false,out:'',err:''})}
+        resolve({ok:!error,code:error?.code,out,err});
+      });
     child.stdin?.on('error',()=>{});
     child.stdin?.end(input);
   });

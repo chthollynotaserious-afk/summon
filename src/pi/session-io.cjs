@@ -11,7 +11,11 @@ const gone='操作超时。请检查原会话，不会重试。';
 const denied='原生客户端拒绝请求，请核对版本、授权和当前回合。';
 const untrusted='未向原生客户端授予工具或文件操作权限';
 const max=2*1024*1024;
-const decode=body=>parseStrictJson(new TextDecoder('utf8',{fatal:true}).decode(body));
+function decode(body){
+  const data=parseStrictJson(new TextDecoder('utf8',{fatal:true}).decode(body));
+  require('../summon.cjs').checkProxyEcho(JSON.stringify(data));
+  return data;
+}
 function start({route:r,program:p,root},params){
   const env=environment(p.home,r.cli.profile);
   if(r.cli.protocol.startsWith('codex-')){env.CODEX_HOME=p.sessionRoot;env.CODEX_DISABLE_UPDATE_CHECK='1'}

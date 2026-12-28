@@ -46,7 +46,7 @@ fn record(line: &str) -> String {
 fn ticket(raw: &str) -> String {
     // Kimi's direct reply has no record section. A literal delimiter in
     // that reply must not cause part of the message to be interpreted as UI.
-    if raw.starts_with("Kimi #") {
+    if raw.starts_with("Kimi #") || raw.starts_with("Desk · ") {
         return raw.into();
     }
     const HINT: &str = "看完后可点「结束」释放岗位。结束不会标记为验收通过。";
@@ -168,7 +168,7 @@ fn result(raw: &str) -> String {
 
 fn note_body(title: &str, body: &str, english: bool) -> String {
     // Never translate the model's text even when it equals a label.
-    if title == "Kimi" {
+    if title == "Kimi" || title == "Desk" {
         return body.into();
     }
     if matches!(title, "未执行" | "设置未完成" | "会话操作未完成") {

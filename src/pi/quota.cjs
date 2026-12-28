@@ -2,7 +2,7 @@
 const {execFile}=require('node:child_process');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {root,check,tx,hash}=require('../store.cjs');
-const {systemEnv}=require('../summon.cjs');
+const {cliEnv}=require('../summon.cjs');
 const {parseStrictJson}=require('../strict-json.cjs');
 const {poolOf,balance}=require('./routing.cjs');
 const bucket=t=>['ds','kimi'].includes(t)?'go':t;
@@ -18,7 +18,7 @@ const key=(project,target)=>'pi:quota:'+bucket(target)+':'+hash(project);
 function read(){
   const exe=process.platform==='win32'?path.join(os.homedir(),'.local','bin','agy.exe'):'agy';
   return new Promise((resolve,reject)=>{
-    const p=execFile(exe,['usage','--json'],{env:systemEnv(),cwd:root,windowsHide:true,timeout:20000,maxBuffer:65536},
+    const p=execFile(exe,['usage','--json'],{env:cliEnv(),cwd:root,windowsHide:true,timeout:20000,maxBuffer:65536},
       (err,out)=>err?reject(Error('usage metadata unavailable')):resolve(out));
     p.stdin?.end();
   });
@@ -43,6 +43,24 @@ const weeklyKey=(project,target)=>key(project,target)+':last-week';
 function weeklyRemaining(get,project,target){
   const last=get(weeklyKey(project,target));
   return last?.remaining??get(key(project,target))?.windows.find(w=>w.id.endsWith('weekly'))?.remaining;
+}
+// Preserve a stop until a positive reading of the same window replaces it.
+function limits(get,project,target,weekly,five,finish=0){
+  const data=current(get,project,Date.now(),target);
+  const windows=[...(data?.windows||[])];
+  for(const [suffix,k] of [['weekly',weeklyKey(project,target)],['5h',key(project,target)+':last-five']]){
+    const previous=get(k);
+    if(previous&&!windows.some(w=>w.id.endsWith(suffix)))windows.push({...previous,id:suffix});
+  }
+  const holds=[];
+  for(const w of windows){
+    const short=w.id.endsWith('5h'),week=w.id.endsWith('weekly');
+    const hard=w.remaining===0||belowWeeklyFloor(w.remaining,short?five:week?weekly:0);
+    const reserve=week&&belowWeeklyFloor(w.remaining,finish);
+    if(hard||reserve)holds.push({kind:short?'五小时':week?'周':'月',reset:w.resetAt,reserve:!hard});
+  }
+  if((data?.held||exhausted(get,target))&&!holds.some(x=>!x.reserve))holds.push({kind:'共享',reset:null});
+  return {holds,fresh:!!data?.fresh,at:data?.at};
 }
 function snapshot(project,now){
   if(!fs.existsSync(path.join(root,'room.sqlite')))return null;
@@ -119,7 +137,9 @@ function save(target,project,source,windows,now,signals=[]){
     if(!old||old.at<=now){
       const week=windows.filter(w=>w.id.endsWith('weekly')).sort((a,b)=>a.remaining-b.remaining)[0];
       const prior=weeklyRemaining(get,project,target);
-      if(week||prior!==undefined)put(weeklyKey(project,target),{remaining:week?.remaining??prior});
+      if(week||prior!==undefined)put(weeklyKey(project,target),week||get(weeklyKey(project,target))||{remaining:prior});
+      const short=windows.find(w=>w.id.endsWith('5h'));
+      if(short)put(local+':last-five',short);
       put(local,{source,at:now,windows});
     }
     return current(get,project,arrived,target);
@@ -127,7 +147,7 @@ function save(target,project,source,windows,now,signals=[]){
 }
 function codexLimits(){
   const {spawn}=require('node:child_process');
-  const env=systemEnv();
+  const env=cliEnv();
   if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME;
   const exe=require('../paths.cjs').locate('codex_cli')||(process.platform==='win32'?null:'codex');
   check(exe,'set CODEX_CLI');
@@ -183,7 +203,7 @@ async function updateCodex(project,exec=codexLimits,now=Date.now()){
   check(windows.length||signals.some(([,empty])=>empty),'no windows');
   return save('codex',project,'codex account/rateLimits/read',windows,now,signals);
 }
-module.exports={save,ttl,bucket,belowWeeklyFloor,weeklyRemaining,snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
+module.exports={limits,save,ttl,bucket,belowWeeklyFloor,weeklyRemaining,snapshot,update,updateCodex,current,exhausted,clockUncertain,remember,policies,constrain,policyChanged};
 
 // One anonymous subscription constraint per canonical pool in this ledger.
 // Persist observations separately from a tentative reservation: a rejected

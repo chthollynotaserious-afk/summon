@@ -3,13 +3,13 @@ const {spawn}=require('node:child_process');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {check}=require('../store.cjs');
 const {parseStrictJson}=require('../strict-json.cjs');
-const {systemEnv}=require('../summon.cjs');
+const {cliEnv}=require('../summon.cjs');
 const {snapshot}=require('./clients.cjs');
 
 // A child gets OS settings and an optional private login home. No API keys,
 // inherited loader flags, registry path, Pi config, prompt argv or shell.
 function environment(home,profile){
-  const env=systemEnv();
+  const env=cliEnv();
   if(home){
     for(const k of Object.keys(env))if(/^(home|userprofile|homedrive|homepath|appdata|localappdata|xdg_.*)$/i.test(k))delete env[k];
     Object.assign(env,{HOME:home,USERPROFILE:home,XDG_CONFIG_HOME:path.join(home,'.config'),
@@ -75,7 +75,13 @@ async function run({executable,args,timeoutMs},env,input,signal,permit,decode){
         clearTimeout(timer);signal.removeEventListener('abort',cancel);
         if(reason||code!==0)return resolve({state:reason==='cli_timeout'||reason==='cli_interrupted'?'unknown':'failed',
           reason:reason||'cli_exit_failed'});
-        try{resolve(decode(Buffer.concat(chunks)))}
+        try{
+          const bytes=Buffer.concat(chunks);
+          require('../summon.cjs').checkProxyEcho(bytes,env);
+          const result=decode(bytes);
+          require('../summon.cjs').checkProxyEcho(JSON.stringify(result),env);
+          resolve(result);
+        }
         catch{resolve({state:'failed',reason:'cli_invalid_receipt'})}
       });
       child.stdin.end(input);

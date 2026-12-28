@@ -32,7 +32,8 @@ async function claude(project,read=claudeData){
   return q.save('claude',project,'Claude · 本机采集',windows,at);
 }
 async function goData(){
-  const env={...require('../summon.cjs').systemEnv(),OPENCODE_DISABLE_CLAUDE_CODE:'1',OPENCODE_DISABLE_PROJECT_CONFIG:'1'};
+  if(process.env.SUMMON_PI_PIN_FILE)check(require('./windows-pin.cjs').approved('ds'),'OpenCode client changed');
+  const env={...require('../summon.cjs').cliEnv(),OPENCODE_DISABLE_CLAUDE_CODE:'1',OPENCODE_DISABLE_PROJECT_CONFIG:'1'};
   const {stdout}=await require('node:util').promisify(execFile)(process.env.SUMMON_PI_OPENCODE||'opencode',
     ['api','GET','/api/experimental/usage/limits','--standalone'],
     {cwd:root,env,windowsHide:true,timeout:25000,maxBuffer:262144}).catch(()=>{throw Error('Go 额度读取失败')});

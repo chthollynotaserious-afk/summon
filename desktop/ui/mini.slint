@@ -19,7 +19,7 @@ export component Mini inherits Window {
         HorizontalLayout {
             spacing: 12px;
             Label { text: "Summon"; font-weight: 700; font-size: 18px; }
-            Small { text: L.t("运行中 ", "Running ") + root.count; horizontal-stretch: 1; }
+            Small { text: L.t("正在做 ", "Running ") + root.count; horizontal-stretch: 1; }
             Badge { label: root.status; strong: true; }
         }
         HorizontalLayout {
@@ -27,7 +27,7 @@ export component Mini inherits Window {
             Action { label: L.t("打开", "Open"); line: true; clicked => { root.command("show"); } }
             Action { label: L.t("隐藏", "Hide"); clicked => { root.command("hide"); } }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: L.t("■   急停", "■   Stop"); width: 110px; danger: true; clicked => { root.command("stop"); } }
+            Action { label: "STOP"; width: 110px; danger: true; clicked => { root.command("stop"); } }
         }
     }
 }

@@ -84,12 +84,16 @@ fn candidates(line: &str, caret: i32, members: ModelRc<Row>, mode: ComposeMode) 
             ("summon usage", "查看用量", true),
             ("summon show", "查看工单 · 填单号", true),
             ("summon check", "核对原单 · 填单号", true),
+            ("limits", "配置停派线与次数", mode.desk),
+            ("night", "只读值守 · 次数 HH:MM 需求", mode.desk),
+            ("add", "补充值守任务 · #单号 内容", mode.desk),
+            ("skill", "用户印象 · 岗位 备注", mode.desk),
             ("chat", "交给 Lead 讨论", lead),
             ("work", "交给 Work 执行", work),
             ("mixed", "交给 Lead 综合处理", lead),
             (
                 "summon once",
-                "问诊一次 · 填只读任务",
+                "Desk 一次 · 填只读任务",
                 mode.can_once && ready("triage") && (lead || work),
             ),
             ("summon verify", "验证工单 · 填单号", mode.can_verify),
@@ -124,7 +128,7 @@ fn candidates(line: &str, caret: i32, members: ModelRc<Row>, mode: ComposeMode) 
             let note = if m.controlled {
                 super::labels::label("已绑定会话", mode.english)
             } else if m.key == "triage" {
-                super::labels::label("问诊", mode.english)
+                super::labels::label("Desk", mode.english)
             } else {
                 m.body.as_str()
             };
@@ -151,6 +155,11 @@ fn replace(line: &str, caret: usize, choice: &str) -> Option<(String, i32)> {
 
 pub fn bind(app: &App) {
     app.on_can_address(|member, mode| eligible(&member, &mode));
+    app.on_events_of(|task, events| {
+        ModelRc::new(VecModel::from(
+            events.iter().filter(|e| e.origin == task).collect::<Vec<_>>(),
+        ))
+    });
     app.on_suggest(|line, caret, members, mode| candidates(&line, caret, members, mode));
     let weak = app.as_weak();
     app.on_insert(move |caret, value| {

@@ -18,7 +18,7 @@ function configure(raw,env=process.env){
     (raw.routes||[]).map(input=>{
       check(!input.cli&&valid(input.id)&&targets.includes(input.target),'invalid route');
       const route={...input,noExtraCost:false,creditsOff:false,balanceOff:false};
-      delete route.blocker;
+      delete route.pluginLead;delete route.blocker;delete route.localLead;delete route.pinnedReview;
       delete route.windowsText; // Runtime capability, never supplied by a project.
       try{
         check(route.manual===undefined||route.manual===false||
@@ -37,6 +37,12 @@ function configure(raw,env=process.env){
           check(!route.remote&&env.SUMMON_PI_LOCAL_AGY===project&&route.model==='gemini-4-neon-'+route.effort&&
             ['low','medium','high'].includes(route.effort),'require_authorized_local_neon');
           route.localLead=true;
+        }else if(windowsReview(route)&&env.SUMMON_PI_WINDOWS===project&&project==='summon-local-ai'){
+          // Preserve the two pre-existing pinned rc.6 seats only. Never fall back from an rc.8 manifest.
+          check(env.SUMMON_PI_PIN_FILE&&path.isAbsolute(env.SUMMON_PI_PIN_FILE)&&route.pinnedOnly===true&&
+            !route.remote&&!route.materials&&!route.manual&&!route.globalSwitch&&valid(route.model)&&valid(route.effort)&&
+            route.id===(route.target==='claude'?'opus':'astra'),'requires_authorized_windows');
+          route.pinnedReview=route.target==='claude'?'review':'review.b';
         }else if(windowsReview(route)){
           check(env.SUMMON_PI_WINDOWS,'requires_authorized_windows');
           windows??=require('./windows-text.cjs').catalog(env,raw);
@@ -53,6 +59,9 @@ function configure(raw,env=process.env){
           if(route.target==='agy')check(route.model==='gemini-4-neon-'+route.effort,'require_neon');
         }
       }catch(e){route.online=false;route.blocker=e.message}
+      if(process.platform==='win32'&&project==='summon-local-ai'&&env.SUMMON_PI_LEAD_PLUGINS===project&&
+        route.online&&env.SUMMON_PI_PIN_FILE&&path.isAbsolute(env.SUMMON_PI_PIN_FILE)&&(route.localLead||route.pinnedReview))
+        route.pluginLead=true;
       return route;
     });
   check(new Set(routes.map(r=>r.id)).size===routes.length,'duplicate route');
@@ -84,6 +93,7 @@ function readConfig(){
       config.clientError=catalog.error||'duplicate_client_route';
     }else{
       config.routes.push(...catalog.routes);
+      if(catalog.routes.some(r=>r.cli.roles.includes('desk')))config.triage=true;
       config.clientRevision=catalog.revision;
     }
   }

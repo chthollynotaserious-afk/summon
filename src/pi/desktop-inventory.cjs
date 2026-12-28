@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const {parseStrictJson}=require('../strict-json.cjs');
 const {hash,check}=require('../store.cjs');
-const {external,proposed,approved,absolute,sessionProtocols}=require('./clients.cjs');
+const {external,proposed,approved,absolute,sessionProtocols,preset,programKind}=require('./clients.cjs');
 const {regular}=require('./read-text.cjs');
 const {locate,within}=require('./desktop-project.cjs');
 const changed='配置、程序或授权已改变，请还原原文件或重新核验清单。';
@@ -72,7 +72,10 @@ function entry(config,f){
   for(const file of [executable,script,home,sessionRoot])if(file)outside(config,file);
   // An interpreter and bridge script are separate absolute paths. Arguments
   // are literal tokens, never a shell command or a quoting language.
-  const args=f.args?.trim()?f.args.trim().split(/ +/):[];
+  const supplied=f.args?.trim()?f.args.trim().split(/ +/):[];
+  const fixed=protocol==='text'&&preset(programKind(executable,script),model);
+  check(!fixed||!supplied.length||JSON.stringify(supplied)===JSON.stringify(fixed),'只需填写型号，固定参数请留空。');
+  const args=fixed||supplied;
   const tier=Number(f.tier),timeoutMs=Number(f.timeout)*1000;
   check(/^[1-8]$/.test(f.tier)&&/^\d{1,3}$/.test(f.timeout)&&timeoutMs>=1000&&timeoutMs<=600000,
     '档位序号用 1–8，超时用 1–600 整秒。');
@@ -82,12 +85,18 @@ function entry(config,f){
   check(!native||sessionRoot&&home&&!args.length,'原生会话需要两个专用目录，不支持额外参数。');
   check(native||!sessionRoot,'普通 CLI 不使用会话目录。');
   check(profile==='default'||home,'独立 profile 需要私有主目录。');
+  const paid=f.billing==='metered';
+  check(!f.billing||paid||f.billing==='subscription','请选择计费方式。');
+  const meter=paid?{account:f.account,currency:f.currency,floor:f.floor,rate:f.rate,source:f.source}:undefined;
+  if(paid)require('./metered.cjs').policy(meter);
   return {id:'local-'+uid(),label,profile,executable,...(home?{home}:{}),...(script?{script}:{}),
-    ...(sessionRoot?{sessionRoot}:{}),protocol,roles,timeoutMs,enabled:true,readOnly:true,subscription:'no-overage',
+    ...(sessionRoot?{sessionRoot}:{}),protocol,roles,timeoutMs,enabled:true,readOnly:true,subscription:paid?'metered':'no-overage',...(paid?{meter}:{}),
     variants:[{id:'v1',model,effort,tier,args}]};
 }
 function details(c,item){
-  const lines=[c.label+'  /  '+c.profile+'     ·     '+c.protocol,
+  const m=item.route.meter;
+  const lines=[...(m?[require('./metered.cjs').label(m),m.rate?'每千 token 估价 '+m.rate/1e6:'每次预留 USD 0.25',
+    ...(m.digest?['DeepSeek 用户账户 /user/balance · 独立脚本 SHA-256 '+m.digest]:[])]:[]),c.label+'  /  '+c.profile+'     ·     '+c.protocol,
     '程序  '+c.executable,...(c.script?['固定脚本  '+c.script]:[]),
     '账号目录  '+(c.home||'当前用户默认目录，使用原 CLI 登录'),
     ...(c.sessionRoot?['会话目录  '+c.sessionRoot]:[]),
@@ -115,7 +124,7 @@ function proposal(config,{op,id,form}){
     if(prior){
       check(['label','profile','protocol','sessionRoot'].every(k=>prior[k]===client[k])&&
         (prior.timeoutMs??90000)===client.timeoutMs&&prior.roles.join()===client.roles.join()&&
-        prior.enabled===true&&prior.readOnly===true&&prior.subscription==='no-overage'&&!prior.args?.length,
+        prior.enabled===true&&prior.readOnly===true&&prior.subscription===client.subscription&&JSON.stringify(prior.meter)===JSON.stringify(client.meter)&&!prior.args?.length,
         '已有相同程序与账号。使用相同权限、超时和标签添加档位，或选择其他独立目录。');
       const v=client.variants[0];
       check(!prior.variants.some(x=>x.model===v.model&&x.effort===v.effort),'此账号已有相同模型和档位。');
@@ -132,7 +141,28 @@ function proposal(config,{op,id,form}){
   if(add)item=next.entries.find(x=>x.route.cli.id===client.id);
   const data=encode(input);
   check(Buffer.byteLength(data)<=max,'清单过大。请先移除不用的 CLI。');
-  return {file,raw,data,proof:next.proof,add,id:client.id,body:details(client,item)};
+  return {file,raw,data,proof:next.proof,add,paid:!!client.meter,id:client.id,body:details(client,item)};
+}
+function batch(config,rows,desk,reviewTaken){
+  const {file,raw,input}=current(config),pins=[],parts=[];
+  for(const [i,x] of rows.entries()){
+    const seat=desk?'triage':i||reviewTaken?'review.'+uid():'review';
+    if(x.route){pins.push([seat,x.route]);continue}
+    const variant=x.variants[x.index];
+    const client=entry(config,{label:x.name,profile:'default',executable:x.executable,...(x.script?{script:x.script}:{}),
+      protocol:'text',tier:'1',timeout:'240',roles:'desk lead work review',...variant});
+    input.clients.push(client);
+    pins.push([seat,client.id+'.v1']);
+  }
+  const next=proposed(file,input);
+  for(const [seat,id] of pins){
+    const item=next.entries.find(x=>x.route.id===id);
+    const client=input.clients.find(x=>x.id===item.route.cli.id);
+    parts.push(seat+' · '+item.route.model+' '+item.route.effort+'\n'+details(client,item));
+  }
+  const data=encode(input);
+  check(Buffer.byteLength(data)<=max,'清单过大');
+  return {pins,file,raw,data,proof:next.proof,body:parts.join('\n\n')};
 }
 function replace(file,data){
   const tmp=file+'.'+randomUUID()+'.tmp';
@@ -147,7 +177,7 @@ function commit({config,c},p,generation){
   check(p.file===old.file&&old.raw.every((x,i)=>x===p.raw[i]),changed);
   const {file}=p,next=proposed(file,parseStrictJson(p.data));
   check(next.proof===p.proof,changed);
-  const grant={proof:p.proof,stamp:randomUUID(),...(config.managed&&next.entries.length?
+  const grant={proof:p.proof,stamp:randomUUID(),metered:[...new Set(next.entries.filter(e=>e.route.meter).map(e=>e.route.cli.seal))],...(config.managed&&next.entries.length?
     {desktop:config.project,subscription:'no-overage'}:{})};
   const env=config.managed?{SUMMON_PI_SUBSCRIPTION:grant.subscription}:process.env;
   const catalog=approved(config.project,next,grant,env);
@@ -178,4 +208,4 @@ function commit({config,c},p,generation){
     else delete process.env.SUMMON_PI_SUBSCRIPTION;
   }
 }
-module.exports={current,details,programs,proposal,commit};
+module.exports={batch,current,details,programs,proposal,commit};

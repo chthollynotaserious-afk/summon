@@ -49,6 +49,7 @@ function initialize(config,scope){
     trust(file,empty.proof);
   }
   config.clientsEnabled=true;
+  config.triage=true;
   config.managed=scope;
   process.env.SUMMON_PI_CLIENTS=file;
   delete process.env.SUMMON_PI_SUBSCRIPTION;

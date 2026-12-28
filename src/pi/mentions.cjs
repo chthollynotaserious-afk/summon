@@ -86,7 +86,7 @@ function withheld(zh,en,single){
     // A named recipient can be told to complete the job without help.
     // With no addressee this also withholds permission to consult Desk.
     if(!single&&/^找人/.test(object))return true;
-    if(/^(?:问诊|通知|打扰|转派|调用(?:任何|真实|外部)?(?:大?模型|AI|CLI))/i.test(object))return true;
+    if(/^(?:问诊|desk|通知|打扰|转派|调用(?:任何|真实|外部)?(?:大?模型|AI|CLI))/i.test(object))return true;
     if(/^(?:派|发(?:给|送(?!邮件)|出|[，。！；]|$)|转交|分派|下发|交给|给|让|安排|启动|开始|开工|参与|参加|接收|接单)/.test(object))return true;
     // A negated action without an object withholds the assignment. With
     // a concrete object it may narrow the task ("不必看附录", "不要查密码").
@@ -221,4 +221,4 @@ function compatible(line,{target,position,pins,group=false,mixed=false}={}){
   if(position)return input.refs.every(ref=>resolve(ref,pins)===position);
   return !!target&&input.refs.every(ref=>ref.name===target);
 }
-module.exports={mentions,compatible,clarify};
+module.exports={resolve,mentions,compatible,clarify};

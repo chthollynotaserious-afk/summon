@@ -23,11 +23,11 @@ function receipt(text) {
 
 // Pi normally handles input before the host model loop. Read just the
 // packaged policy block on demand, never an arbitrary workspace skill.
-function lead(mode){
+function lead(mode,plugins=false){
   const label={chat:'Chat · 仅讨论',work:'Work · 已请求交付',mixed:'混合 · 前提验证通过才实施'}[mode];
   if(!['chat','work','mixed'].includes(mode))throw Error('unknown lead mode');
   const policy=leadPolicy();
-  return leadFormat(mode,label,policy);
+  return leadFormat(mode,label,policy,plugins);
 }
 function leadPolicy(){
   const source=require('node:fs').readFileSync(require('node:path').join(__dirname,
@@ -36,9 +36,9 @@ function leadPolicy(){
   if(!policy)throw Error('reinstall packaged lead policy');
   return policy;
 }
-function leadFormat(mode,label,policy){
+function leadFormat(mode,label,policy,plugins){
   return ['Summon Lead 0.5 · '+label,policy,
-    '只读，不能派单、安装或写回。回单个 JSON。s=OK|PARTIAL|BLOCKED|FAIL，非 OK 补 handover。'+
+    (plugins?'可按用户本单授权使用本机已启用的插件。只用订阅内或确认免费的能力，计费不明、超额或需额外授权立即停止说明，不自行派单。':'只读，不能派单、安装或写回。')+'回单个 JSON。s=OK|PARTIAL|BLOCKED|FAIL，非 OK 补 handover。'+
     'goal,result,basis,why,limit,next 各一句，sources 为带版本的短名数组。decision=supported|refuted|uncertain。'+
     (mode==='chat'?'choice=stop。':'choice=use|configure|adapt|build|stop。就给定样本判定，不能外推到真实部署。只读可回文本。已有接口能做就直接调用，适配或自研写 gap。获准且有据才交候选，必填 rollback 和 artifact 字符串。只放正文，无围栏，原生 JSON 须转义。用法与验证另列。OK 仅表示候选可测。'),
     '用户原话如下。'].join('\n');

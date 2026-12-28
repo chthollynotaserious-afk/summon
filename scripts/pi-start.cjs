@@ -19,8 +19,8 @@ function launch(args){
   const isolated=demo||raw?.demo===true;
   const home=isolated?path.join(os.homedir(),'.summon','pi-demo'):
     path.resolve(process.env.SUMMON_ROOM_HOME||path.join(os.homedir(),'.summon','rooms'));
-  const {systemEnv}=require('../src/summon.cjs');
-  const env={...systemEnv(),SUMMON_ROOM_HOME:home,PI_CODING_AGENT_DIR:path.join(home,'pi-host'),
+  const {systemEnv,cliEnv}=require('../src/summon.cjs');
+  const env={...(isolated?systemEnv():cliEnv()),SUMMON_ROOM_HOME:home,PI_CODING_AGENT_DIR:path.join(home,'pi-host'),
     PI_OFFLINE:'1',SUMMON_PI_CONFIG:config};
   if(!isolated){
     for(const k of ['SUMMON_PI_ENABLE','SUMMON_PI_SUBSCRIPTION','SUMMON_PI_LINUX','SUMMON_PI_CLAUDE','SUMMON_PI_WINDOWS','SUMMON_PROJECT_ROOT',

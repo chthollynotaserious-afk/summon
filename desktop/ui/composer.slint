@@ -53,8 +53,8 @@ export component Composer inherits Rectangle {
     }
     border-width: 1px;
     border-color: Ink.rule;
-    border-radius: 6px;
-    background: Ink.dark ? Ink.panel : Ink.paper;
+    border-radius: 14px;
+    background: Ink.card;
     ContextMenuArea {
         x: 10px; width: root.width - 15px;
         y: 9px; height: root.height - 18px;
@@ -83,7 +83,7 @@ export component Composer inherits Rectangle {
                 color: Ink.text;
                 selection-background-color: Ink.text;
                 selection-foreground-color: Ink.paper;
-                font-size: 18px;
+                font-size: 17px;
                 font-family: root.cjk ? Ink.cjk : "";
                 line-height-factor: 1.12;
                 edited => { root.dismissed = false; root.index = 0; }
@@ -108,6 +108,7 @@ export component Composer inherits Rectangle {
                             return accept;
                         }
                     }
+                    if e.text == Key.Return && !e.modifiers.shift && !e.modifiers.alt { root.send(); return accept; }
                     return reject;
                 }
             }
@@ -122,8 +123,8 @@ export component Composer inherits Rectangle {
     }
     if input.has-focus: Rectangle {
         height: 2px; y: parent.height - 2px;
-        width: parent.width - 6px; x: 3px;
-        background: Ink.text;
+        width: parent.width - 28px; x: 14px;
+        background: Ink.accent;
     }
     if root.options.length > 0: Rectangle {
         x: 0px;

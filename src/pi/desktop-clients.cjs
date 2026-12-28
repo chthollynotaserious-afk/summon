@@ -18,7 +18,7 @@ function reason(e){
 const denied='当前清单、程序或账号目录异常。外部派单已拦截，恢复原配置后请刷新。';
 const scopes={text:'标准输入 / 文本','json-v1':'JSON v1','codex-proxy':'已有服务 · 同轮核验',
   'codex-stdio':'独立进程 · 空闲交接','claude-resume':'空闲续聊','agy-acp':'仅发现'};
-function catalog(runtime,emit,launch){
+function catalog(runtime,emit,launch,welcome){
   const {c,config,clients}=runtime;
   const root=config.projectRoot||'';
   const editable=!!config.clientsEnabled&&!config.demo&&!config.libraryOnly;
@@ -27,7 +27,7 @@ function catalog(runtime,emit,launch){
     emit({kind:'catalog',stage,info,items,body,id,project:config.project,folder:root,editable});
   }
   function clear(){
-    selected=null;epoch++;visible.clear();
+    selected=null;epoch++;visible.clear();picks=[];
   }
   function close(){clear();frame('clear')}
   function page(info=''){
@@ -70,7 +70,7 @@ function catalog(runtime,emit,launch){
     const pins=c.positions().filter(p=>inspect.entries.some(x=>x.route.cli.id===id&&p.route===x.route.id));
     const note=pins.length?'已绑定 '+pins.map(p=>'@'+p.name+(p.number?' #'+p.number:'')).join('、')+'，移除前请先解绑。':
       '本次检查已比对文件和清单，未运行程序。移除会撤销该 profile 的所有档位。';
-    frame('detail',note,[],details(target,item),pins.length?'':key);
+    frame('detail',note,[],details(target,item),item.route.meter?'pay-'+key:pins.length?'':key);
   }
   function prepare(form){
     checkIdle();
@@ -80,7 +80,37 @@ function catalog(runtime,emit,launch){
     selected={p,id:randomUUID(),generation:c.board().generation,expires:Date.now()+300000};
     frame('review','已发现 · 尚未授权。程序会以你的本机权限运行，可能向服务商发送任务。',[],p.body,selected.id);
   }
-  function act({op,id,folder,form,readOnly,noOverage}){
+  let picks=[],first=false;
+  function providerOf(x){
+    const s=(x.name||'').toLowerCase();
+    if(s==='codex'||s.includes('codex'))return 'codex';
+    if(s==='claude'||s.includes('claude'))return 'claude';
+    if(s==='kimi'||s.includes('kimi'))return 'kimi';
+    if(s==='agy'||s==='gemini'||s.includes('gemini')||s.includes('antigravity'))return 'agy';
+    if(s==='ds'||s==='deepseek'||s.includes('deepseek'))return 'ds';
+    return '';
+  }
+  function selection(){
+    const ordered=[...picks.filter(x=>x.variants.length),...picks.filter(x=>!x.variants.length)];
+    frame(first?'choose':'invite','',ordered.map(x=>{
+      const v=x.variants[x.index];
+      const effort=v&&v.effort==='default'?'默认档位':v?.effort;
+      return {key:x.key,title:x.name,provider:providerOf(x),subtitle:x.location,enabled:!!v,busy:!!x.checked,
+        local:x.variants.length>1,
+        tag:!v?'不可用':x.route?'已登记':'已找到',
+        body:v?[v.model,effort,x.meter?'按量付费':''].filter(Boolean).join(' · '):x.name==='kimi'?'暂不支持 · 非交互只读未确认':'需要手动设置'};
+    }));
+  }
+  function discover(){
+    if(!editable)return page();
+    clear();first=!c.positions().some(x=>x.name==='triage'&&x.target);
+    const used=new Set(c.positions().map(x=>x.route));
+    const {inspect}=current(config);
+    rev=config.clientRevision;
+    picks=require('./discover.cjs').choices(config,inspect.entries,first).filter(x=>!used.has(x.route));
+    selection();
+  }
+  function act({op,id,folder,form,readOnly,noOverage,metered,amount}){
     if(op==='dismiss'){close();return}
     // Opening a card may detect drift but must never adopt a replacement
     // profile. Only the explicit refresh action can switch catalogs.
@@ -120,6 +150,49 @@ function catalog(runtime,emit,launch){
       };
     }
     check(editable,'此窗口不能管理本机 CLI。');
+    if(op==='discover')return discover();
+    if(['pick','variant','join'].includes(op)){
+      check(rev===config.clientRevision&&picks.length,changed);
+      if(op!=='join'){
+        const x=picks.find(x=>x.key===id);check(x?.variants.length,changed);
+        if(op==='variant')x.index=(x.index+1)%x.variants.length;
+        else{
+          if(first)for(const y of picks)y.checked=false;
+          x.checked=!x.checked;
+        }
+        return selection();
+      }
+      const chosen=picks.filter(x=>x.checked);
+      check(chosen.length&&(first?chosen.length===1:chosen.length<=12),'请先选好程序。');
+      checkIdle();
+      const generation=c.board().generation,plan=require('./desktop-inventory.cjs').batch(config,chosen,first,c.positions().some(p=>p.name==='review'));
+      const gen=epoch;
+      return async confirm=>{
+        if(!await confirm('确认只读权限和计费并加入？先核对服务商条款是否允许非交互调用及自动化。新程序仅按套餐无额外扣费或本机离线登记，按量付费请先到设置单独添加。已登记程序沿用原授权。未运行任何程序。\n'+plan.body))return selection();
+        check(gen===epoch&&generation===c.board().generation,changed);
+        if(chosen.some(x=>!x.route))commit(runtime,plan,generation);
+        else clients.verify();
+        c.bindBatch(plan.pins);
+        picks=[];close();
+        welcome(first);
+        if(first)discover();
+      };
+    }
+    if(op==='balance'){
+      check(rev===config.clientRevision&&id.startsWith('pay-')&&visible.has(id.slice(4)),changed);
+      const m=config.routes.find(x=>x.target===visible.get(id.slice(4)))?.meter;
+      check(m,changed);
+      const funds=require('./metered.cjs'),since=Date.now();
+      if(m.source==='manual')funds.money(amount);
+      return async confirm=>{
+        if(!await confirm(funds.label(m)+'\n'+(m.source==='manual'?'将账户余额校正为 '+m.currency+' '+amount+'，仍扣除在途预留。':'运行已核对指纹的 DeepSeek 余额查询脚本？')))return;
+        clients.verify();check(rev===config.clientRevision,changed);
+        if(m.source==='manual')funds.update(m,{balance:amount,currency:m.currency,at:Date.now()},since);
+        else await funds.refresh(m);
+        page(funds.label(m));
+      };
+    }
+    if(op==='remove'&&id.startsWith('pay-'))id=id.slice(4);
     if(op==='scan'){
       try{
         const list=programs(config,folder);
@@ -143,7 +216,7 @@ function catalog(runtime,emit,launch){
         pending={p,generation:c.board().generation};
       }else{
         check(op==='approve'&&selected&&selected.id===id&&Date.now()<selected.expires,changed);
-        check(readOnly===true&&noOverage===true,'请分别核实只读权限与费用。');
+        check(readOnly===true&&(selected.p.paid?metered===true&&noOverage!==true:noOverage===true&&!metered),'请分别核实只读权限与费用。');
         pending=selected;selected=null;
       }
     }catch(e){page(reason(e));return}
@@ -152,7 +225,7 @@ function catalog(runtime,emit,launch){
       const {p,generation}=pending;
       try{
         check(gen===epoch&&generation===c.board().generation,changed);
-        const title=p.add?'保存本机授权？\n已声明只读且订阅无额外计费。授权持续到撤销或程序变更。仍需另行绑定和确认派单。':
+        const title=p.paid&&p.add?'保存本机授权？按量付费，仅允许只读。估算不能保证最终账单金额。':p.add?'保存本机授权？\n请核对服务商是否允许非交互调用及自动化。已声明只读且订阅无额外计费。授权持续到撤销或程序变更。仍需另行绑定和确认派单。':
           '移除此 CLI 和该 profile 下的全部档位？\n只撤销本项目中的授权，保留外部程序、账号和原单。';
         if(!await confirm(title+'\n项目 '+(root||config.project)+'\n'+p.body)){
           if(gen===epoch)page('已取消，原配置未变。');
@@ -166,6 +239,6 @@ function catalog(runtime,emit,launch){
       }
     };
   }
-  return {act,close,clear};
+  return {act,close,clear,discover};
 }
 module.exports={catalog};

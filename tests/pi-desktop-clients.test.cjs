@@ -259,3 +259,165 @@ test('a managed project cannot reuse its old subscription declaration on an oper
   assert.equal(r.config.clientRevision,old);
   assert.deepEqual(f.calls(f.a),[]);
 });
+
+test('metered desktop registration requires distinct consent and a funded balance even in full mode',async t=>{
+  const a=setup(t),form={...a.a,roles:'desk work',billing:'metered',account:'paid',currency:'USD',source:'manual',floor:'',rate:''};
+  const review=async()=>a.op('prepare',{form});
+  const before=await review();
+  assert.equal(before.stage,'review');
+  await a.op('approve',{id:before.id,readOnly:true,noOverage:true});
+  assert.equal(a.last('question'),undefined);
+  await a.op('approve',{id:(await review()).id,readOnly:true,metered:true});
+  assert.match(a.last('question').message,/按量付费/);
+  await a.answer();
+  const item=a.last('catalog').items[0];
+  assert(item);
+  const view=await a.op('check',{id:item.key});
+  assert.match(view.body,/余额|未知/);
+  await a.op('balance',{id:view.id,amount:'5.25'});
+  await a.answer();
+  const q=await a.ask('/summon slot set work '+item.origin);
+  assert(q);await a.answer();
+  await a.req('access',{id:'full'});
+  const paid=await a.ask('@Work 核对标题');
+  assert.match(paid.message,/按量付费.*5\.25/);
+  assert.equal(a.c.board().jobs.length,0);
+  await a.answer();
+  await until(()=>a.c.board().jobs[0]?.state==='returned');
+  assert.match(a.c.feeLabel(item.origin),/USD 5 ·/);
+  assert.equal(a.f.calls(a.f.a).length,1);
+  a.c.closePosition(1);
+  const next=await a.ask('@Work 再核对');
+  assert(next);await a.answer();
+  assert.equal(a.c.board().jobs.length,1);
+  assert.equal(a.f.calls(a.f.a).length,1);
+});
+
+test('onboarding: find npm bridge without executing shim, bind Desk then members only after review',async t=>{
+  const a=setup(t),{op,f,c,answer}=a,dir=f.home('discover');
+  const saved=process.env.PATH;
+  process.env.PATH=dir;
+  t.after(()=>{process.env.PATH=saved});
+  const script=path.join(dir,'node_modules','@anthropic-ai','claude-code','cli.js');
+  fs.mkdirSync(path.dirname(script),{recursive:true});
+  const flag=path.join(dir,'executed');
+  f.write(script,'require("fs").writeFileSync('+JSON.stringify(flag)+',"unexpected")');
+  f.write(path.join(dir,'claude.cmd'),'@echo off\r\n"%dp0%\\node.exe" "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n');
+  f.write(path.join(dir,'qwen.cmd'),'"%dp0%\\..\\outside.js"');
+  const form={...a.a,roles:'desk lead work review'};
+  await a.propose(form);
+  await a.propose({...a.b,roles:form.roles});
+  await a.ask('看看还有谁能用');
+  const card=a.last('catalog');
+  assert.equal(card.stage,'choose');
+  const row=card.items.find(x=>x.title==='claude');
+  assert.equal(row.subtitle,script);
+  assert(!card.items.some(x=>x.title==='qwen'));
+  assert((await op('variant',{id:row.key})).items.find(x=>x.key===row.key).body.includes('low'));
+  await op('pick',{id:row.key});
+  await op('join');assert.equal(c.positions().length,0);
+  const review=a.last('question');
+  assert(review.message.includes(script)&&!review.message.includes('.cmd'));
+  await answer(true,review.id);
+  assert.equal(c.positions()[0]?.name,'triage');
+  assert.equal(c.positions()[0]?.effort,'low');
+  const members=a.last('catalog');assert.equal(members.stage,'invite');
+  assert.equal(members.items.length,2);
+  for(const x of members.items)await op('pick',{id:x.key});
+  await op('join');assert.equal(c.positions().length,1);
+  await answer();
+  assert.equal(c.positions().length,3);
+  assert.equal(c.board().jobs.length,0);
+  assert(!fs.existsSync(flag));
+  assert.deepEqual(f.calls(f.a),[]);
+  assert(a.last('restoreDraft')?.text.includes('请找一位成员'));
+});
+
+test('onboarding: two independent custom CLI processes, no built-in providers',async t=>{
+  const a=setup(t),{op,answer,c,f}=a;
+  f.write(f.a.script,[
+    "const raw=require('fs').readFileSync(0,'utf8');",
+    "const plan={action:'gather',parts:[{seat:'review',ask:'核算总数'}],more:true};",
+    "console.log(JSON.stringify(raw.includes('只读调研，下面是')?{action:'chat',reply:'汇总完毕'}:plan));"
+  ].join('\n'));
+  const roles='desk lead work review';
+  const x=(await a.propose({...a.a,roles})).items[0].origin;
+  const y=(await a.propose({...a.b,roles})).items[1].origin;
+  assert((await a.ask('/summon slot set triage '+x)).setting!==true);
+  await answer();
+  assert.equal(a.last('catalog').stage,'invite');
+  const row=a.last('catalog').items.find(item=>item.title===f.b.label);
+  assert(row);await op('pick',{id:row.key});await op('join');await answer();
+  assert.deepEqual(c.positions().map(p=>p.route),[x,y]);
+  await a.req('access',{id:'full'});
+  await a.ask('请组织一次讨论');
+  await until(()=>c.board().jobs.some(j=>j.step==='summary'&&j.state==='returned'));
+  assert.deepEqual([1,2,3].map(n=>c.job(n).route),[x,y,x]);
+  assert.equal(c.job(3).output,JSON.stringify({action:'chat',reply:'汇总完毕'})+'\n');
+  assert.equal(f.calls(f.b).length,1);
+});
+
+test('hotplug: local once accepts explicitly approved CLI bindings and checks each program',async t=>{
+  const a=setup(t),{f,c}=a;
+  const roles='desk lead work review';
+  f.write(f.a.script,'require("fs").readFileSync(0);console.log(JSON.stringify({action:"dispatch"}))');
+  const first=(await a.propose({...a.a,roles})).items[0].origin;
+  const work=(await a.propose({...a.b,roles})).items[1].origin;
+  const lead=(await a.propose({...a.other,roles})).items[2].origin;
+  c.positions('triage',first);c.positions('work',work);c.positions('lead',lead);
+  const questions=[];
+  const outcome=await require('../src/pi/commands.cjs').command(a.r,'once 核算总数',async s=>{questions.push(s);return true});
+  assert.deepEqual(JSON.parse(outcome).tickets,[1,2]);
+  assert.equal(questions.length,3);
+  assert.equal(c.job(2).route,work);
+});
+
+test('typed model IDs use locked read-only args in the existing settings form',async t=>{
+  const a=setup(t),dir=a.f.home('model choices');
+  for(const [name,model,flag] of [['qwen','qwen3.7-plus','plan'],['codex','future-123','read-only']]){
+    const executable=path.join(dir,name+(process.platform==='win32'?'.exe':''));
+    a.f.write(executable,'not executed');fs.chmodSync(executable,0o700);
+    const form={...a.a,executable,script:'',args:'',model};
+    const card=await a.op('prepare',{form});
+    assert.equal(card.stage,'review',card.info);
+    assert(card.body.includes(flag)&&card.body.includes('"--model","'+model+'"'));
+    for(const override of [{args:'--yolo'},{model:'--help'},{model:'x --yolo'}])
+      assert.equal((await a.op('prepare',{form:{...form,...override}})).stage,'form');
+  }
+  const rows=require('../src/pi/discover.cjs').candidates({projectRoot:a.project},{PATH:dir},dir);
+  assert.equal(rows.find(x=>x.name==='qwen').variants[0].model,'qwen3.7-plus');
+});
+test('manual registration rejects both Moonshot Kimi Code packages',async t=>{
+  const a=setup(t);
+  for(const name of ['kimi-code','kimi-cli']){
+    const script=path.join(a.f.home(name),'node_modules','@moonshot-ai',name,'dist','index.js');
+    fs.mkdirSync(path.dirname(script),{recursive:true});
+    a.f.write(script,'not executed');
+    const card=await a.op('prepare',{form:{...a.a,script,args:''}});
+    assert.equal(card.stage,'form');assert.match(card.info,/暂不支持/);
+  }
+});
+test('proxies reach the worker and CLI but echoed values are rejected before storage',async t=>{
+  const a=setup(t);
+  const mock={HTTP_PROXY:'http://alice:synthetic-pass@mock.invalid:81',HTTPS_PROXY:'http://mock.invalid:82',NO_PROXY:'test.invalid'};
+  for(const [key,value] of Object.entries(mock)){
+    const prior=process.env[key];process.env[key]=value;
+    t.after(()=>{if(prior===undefined)delete process.env[key];else process.env[key]=prior});
+  }
+  a.f.write(a.f.a.script,[
+    "const text=require('fs').readFileSync(0,'utf8');",
+    "for(const [k,v] of Object.entries("+JSON.stringify(mock)+")) if(process.env[k]!==v)process.exit(81);",
+    "console.log(text.includes('echo')?process.env.HTTP_PROXY:'present');"
+  ].join('\n'));
+  const bind=await a.ask('/summon slot set work '+(await a.propose(a.a)).items[0].origin);
+  await a.answer(true,bind.id);
+  for(const [i,word] of ['check','echo'].entries()){
+    const q=await a.ask('@Work 核对标题 '+word);
+    if(q)await a.answer(true,q.id);
+    assert.equal(a.c.board().jobs.length,i+1);
+    const j=await settle(a.c,i+1);
+    assert.equal(j.state,i?'failed':'returned');
+    if(!i){assert.equal(j.output.trim(),'present');a.c.closePosition(1)}
+    assert(!/synthetic-pass|mock\.invalid|test\.invalid/.test(JSON.stringify([j,a.frames])));
+  }
+});

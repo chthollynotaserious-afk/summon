@@ -67,8 +67,22 @@ function digest(file,kind,cache){
   const value=h.digest('hex');
   cache.set(file,value);return value;
 }
+function programKind(executable,script){
+  const file=(script||executable).replace(/\\/g,'/').toLowerCase();
+  if(/\/(?:kimi(?:[-_](?:cli|code))?(?:\.exe)?|@moonshot-ai\/kimi-(?:cli|code)\/.+)$/.test(file))return 'kimi';
+  if(/\/(?:qwen(?:\.exe)?|@qwen-code\/qwen-code\/cli(?:-entry)?\.js)$/.test(file))return 'qwen';
+  if(/\/(?:codex(?:\.exe)?|@openai\/codex\/bin\/codex\.js)$/.test(file))return 'codex';
+}
+function preset(kind,model){
+  if(!['codex','qwen'].includes(kind))return;
+  check(token(model)&&publicName(model)&&/^[a-z0-9]/i.test(model),'请填写有效型号。');
+  if(kind==='codex')
+    return ['exec','--ephemeral','--ignore-user-config','--sandbox','read-only','--skip-git-repo-check','--color','never','--model',model,'-'];
+  if(kind==='qwen')
+    return ['--model',model,'--approval-mode','plan','--output-format','text','--telemetry=false','--core-tools','none'];
+}
 function argv(args){
-  check(Array.isArray(args)&&args.length<=32&&args.every(s=>typeof s==='string'&&s.length<=160&&
+  check(Array.isArray(args)&&args.length<=32&&args.every(s=>s==='--strict-mcp-config'||typeof s==='string'&&s.length<=160&&
     /^[a-z0-9_.-][a-z0-9_.,+=:@/-]*$/i.test(s)&&
     !/(?:^|[-_])(?:token|password|secret|auth|key|api[-_]?key|eval|command|shell|exec|require|import|loader|inspect|config|env|profile|login|unsafe|dangerously|bypass)(?:[-_=]|$)|^-[cerp]$|sk-[\w-]{12}/i.test(s)),
     'unsafe client argument');
@@ -90,7 +104,7 @@ function proposed(file,input){
   const entries=[];
   for(const c of input.clients){
     shape(c,['id','label','profile','home','executable','script','protocol','args','roles','variants','timeoutMs',
-      'enabled','readOnly','subscription','sessionRoot']);
+      'enabled','readOnly','subscription','sessionRoot','meter']);
     const {id,profile,executable,script,protocol,roles,home,timeoutMs=90000,label=id}=c;
     check([id,label,profile].every(publicName)&&clientId(id)&&!seen.has(id)&&slug(profile)&&typeof label==='string'&&/^[\p{L}\p{N} ._-]{1,42}$/u.test(label),'invalid client identity');
     seen.add(id);
@@ -106,7 +120,7 @@ function proposed(file,input){
       login.push(c.sessionRoot,st.dev,st.ino);
     }
     check((native||['text','json-v1'].includes(protocol))&&Number.isInteger(timeoutMs)&&timeoutMs>=200&&timeoutMs<=600000,'invalid client protocol');
-    check(Array.isArray(roles)&&roles.length>0&&roles.every(x=>['lead','work','review'].includes(x))&&
+    check(Array.isArray(roles)&&roles.length>0&&roles.every(x=>['lead','work','review'].includes(x)||!native&&x==='desk')&&
       Array.isArray(c.variants)&&c.variants.length>0&&c.variants.length<=12,'invalid client capabilities');
     const exeHash=digest(executable,'executable',cache);
     fs.accessSync(executable,fs.constants.X_OK);
@@ -114,23 +128,39 @@ function proposed(file,input){
     check((!windows||/\.exe$/i.test(executable))&&!/^(?:(?:ba|da|tc|fi|k|z|c|pw|a)?sh|cmd|powershell.*|wscript|cscript|mshta|rundll32|env|busybox|sudo|start|explorer|wsl|osascript)$/.test(base),'shell clients forbidden');
     const node=/^(node|nodejs)$/.test(base),python=/^python(?:3(?:\.\d+)?)?$/.test(base);
     check(script?(node&&/\.[cm]?js$/i.test(script)||python&&/\.py$/i.test(script)):!node&&!python,'use a fixed external script');
+    const kind=programKind(executable,script);
+    check(kind!=='kimi','暂不支持 Kimi Code，非交互只读未确认。');
     const scriptHash=script?digest(script,'script',cache):undefined;
     const identity=hash(JSON.stringify([executable,script,login]));
     check(!profiles.has(identity),'duplicate client profile');profiles.add(identity);
-    const seal=hash(JSON.stringify([c,identity,exeHash,scriptHash]));
+    const meter=c.subscription==='metered'?require('./metered.cjs').policy(c.meter):undefined;
+    check(meter?!native:!c.meter,'invalid billing mode');
+    if(meter){
+      for(const {route} of entries){
+        const a=route.meter;
+        if(a?.account===meter.account&&a.currency===meter.currency)
+          check(a.source===meter.source&&a.floor===meter.floor,'同一账户和币种须使用同一个底线与来源。');
+        if(a?.source==='deepseek'&&meter.source==='deepseek')
+          check(a.account===meter.account,'DeepSeek 余额查询仅支持一个账户代号。');
+      }
+    }
+    const seal=hash(JSON.stringify([c,identity,exeHash,scriptHash,...(meter?[meter]:[])]));
     const names=new Set();
     for(const v of c.variants){
       shape(v,['id','model','effort','tier','args']);
       check([v.id,v.model,v.effort].every(publicName)&&slug(v.id)&&!names.has(v.id)&&token(v.model)&&slug(v.effort)&&Number.isInteger(v.tier)&&v.tier>=1&&v.tier<=8,'invalid client variant');
       names.add(v.id);
-      const args=[...(script?(python?['-I',script]:[script]):[]),...argv(c.args??[]),...argv(v.args??[])];
+      const fixed=!native&&preset(kind,v.model);
+      const exact=fixed&&!c.args?.length&&JSON.stringify(v.args)===JSON.stringify(fixed);
+      check(!fixed||exact,'Codex 和 Qwen Code 仅支持固定只读参数。');
+      const args=[...(script?(python?['-I',script]:[script]):[]),...argv(c.args??[]),...(exact?fixed:argv(v.args??[]))];
       // Session commands have a fixed protocol vocabulary, reviewed with
       // the executable. Only a verified native id or project can vary.
       if(native)check(!c.args?.length&&!v.args?.length,'session flags are fixed');
-      const cli={id,label,profile,protocol,roles,tier:v.tier,identity,seal};
+      const cli={id,label,profile,protocol,roles,tier:v.tier,identity,seal,...(kind?{overnightConsent:true}:{})};
       const route={id:id+'.'+v.id,target:id,location:'cli',model:v.model,effort:v.effort,cli,tools:['text'],
         pool:'cli-'+identity.slice(0,24),pinnedOnly:true,authorized:c.enabled===true,readOnlyVerified:c.readOnly===true,
-        billing:c.subscription==='no-overage'?'subscription':'unknown'};
+        ...(meter?{meter}:{}),billing:meter?'metered':c.subscription==='no-overage'?'subscription':'unknown'};
       entries.push({route,exec:{executable,args,home,timeoutMs,...(native?{sessionRoot:c.sessionRoot}:{})}});
     }
   }
@@ -170,14 +200,15 @@ function approved(project,manifest,approval,env){
     const revision=hash(JSON.stringify(approval)),programs=new Map();
     const routes=manifest.entries.map(({route,exec})=>{
       const blocker=!route.authorized?'disabled':!route.readOnlyVerified?'read_only_unknown':
+        route.meter?(approval.metered?.includes(route.cli.seal)?undefined:'billing_unknown'):
         route.billing!=='subscription'||env.SUMMON_PI_SUBSCRIPTION!=='no-overage'?'subscription_unknown':undefined;
-      const r={...route,online:!blocker,noExtraCost:!blocker,blocker};
+      const r={...route,online:!blocker,noExtraCost:!blocker&&!route.meter,blocker};
       if(!blocker)programs.set(r.id,exec);
       return r;
     });
     return {configured:true,revision,routes,programs};
 }
-module.exports={builtins,sessionRoute,sessionProtocols,targetIds,clientId,clientRoute,windowsReview,windowsRoute,absolute,inspect,trust,snapshot,external,proposed,approved};
+module.exports={programKind,preset,builtins,sessionRoute,sessionProtocols,targetIds,clientId,clientRoute,windowsReview,windowsRoute,absolute,inspect,trust,snapshot,external,proposed,approved};
 
 // Only the summaries below are exposed to the UI. Commands can inspect or
 // reload this single launcher-selected source. They cannot change trust.
@@ -210,6 +241,10 @@ function manager(config,c){
   }
   function verify(position){
     const r=pinned(position);
+    if(r?.pinnedReview){
+      check((position===r.pinnedReview||position==='lead'&&r.pluginLead||config.triage&&['triage','lead','work','review'].includes(position)&&r.readOnlyVerified&&r.noExtraCost)&&require('./windows-pin.cjs').approved(r.target),'client changed');
+      return;
+    }
     if(windowsRoute(r)){
       require('./windows-text.cjs').verify(project,r);
       return;
@@ -219,9 +254,9 @@ function manager(config,c){
     check(!config.clientError,'client catalog changed, refresh required');
   }
   function bound(position){
-    if(!position||!enabled&&!config.routes.some(windowsRoute))return false;
+    if(!position||!enabled&&!config.routes.some(x=>x.pinnedReview||windowsRoute(x)))return false;
     const r=pinned(position);
-    return windowsRoute(r)||enabled&&clientRoute(r);
+    return !!r?.pinnedReview||windowsRoute(r)||enabled&&clientRoute(r);
   }
   return {enabled,list,refresh,bound,verify};
 }

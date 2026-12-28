@@ -5,7 +5,19 @@ const path=require('node:path');
 const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'relay-test-'));
 process.env.SUMMON_SESSIONS=root;
 require('./mock.cjs');
-const {relay}=require('../src/summon.cjs');
+const {relay,checkProxyEcho}=require('../src/summon.cjs');
+test('proxy hosts, ports, exclusions and short password substrings are ordinary text',()=>{
+  const env={NO_PROXY:'localhost',HTTP_PROXY:'http://127.0.0.1:7890',HTTPS_PROXY:'http://user:1234@proxy.invalid:7890'};
+  for(const text of ['localhost','http://127.0.0.1:7890','proxy.invalid:7890','12345','1234','http://user@proxy.invalid:7890'])
+    assert.doesNotThrow(()=>checkProxyEcho(text,env));
+  assert.throws(()=>checkProxyEcho(env.HTTPS_PROXY,env),/invalid client output/);
+});
+test('credentialed proxy addresses and long raw or escaped passwords stay out of replies',()=>{
+  const env={http_proxy:'http://user:long%20fixture@localhost:7890'};
+  for(const value of [env.http_proxy,'long fixture','long%20fixture','http:\\/\\/user:long%20fixture@localhost:7890'])
+    assert.throws(()=>checkProxyEcho(value,env),/invalid client output/);
+  assert.doesNotThrow(()=>checkProxyEcho('http://localhost:7890',env));
+});
 test('Summon config wins over the legacy launcher setting',()=>{
   const {localConfigEnv,legacyConfigKey}=require('../src/paths.cjs');
   assert.equal(localConfigEnv({}),undefined);

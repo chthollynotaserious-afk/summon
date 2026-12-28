@@ -33,7 +33,7 @@ async function worker(){
   catch{notStarted(token);}
 }
 function launch(token){
-  const env={...relay.systemEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
+  const env={...relay.cliEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
   const config=require('./paths.cjs').localConfigEnv();
   if(config)env.SUMMON_LOCAL_CONFIG=path.resolve(config);
   for(const name of ['CODEX_HOME','CODEX_CLI'])

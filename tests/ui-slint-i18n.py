@@ -13,6 +13,7 @@ LITERAL_LABEL = re.compile(r"(?<![-\w])(?:placeholder-text|label|text|hint|descr
 UNCHANGED = {
     "English", "Profile", "Lead", "Work", "Review", "Codex", "Claude", "AGY",
     "Summon", "Summon Mini", "Summon Notice", "Summon Desktop   /", "Ctrl + Enter",
+    "STOP", "Ctrl + Shift + S  STOP",
 }
 # Includes the anchors for dynamic values appended outside the call. Preserve
 # counts even when the two languages put a value in a different position.
@@ -27,11 +28,16 @@ EXAMPLES = {
 
 
 def check(name, source):
+    # Preserve both sides of Slint's interpolated count as checked placeholders.
+    def normalize_count(match):
+        call = re.sub(r'"\s*\+\s*(root\.[\w-]+)\s*\+\s*"', r'{\1}', match[0])
+        return re.sub(r'"\s*\+\s*(root\.[\w-]+)(?=\s*[,)])', r'{\1}"', call)
+    source = re.sub(CALL + r'(?:"(?:[^"\\]|\\.)*"|[^"()])*\)', normalize_count, source)
     pairs = PAIR.findall(source)
     assert len(pairs) == len(re.findall(CALL, source)), f"{name}: expected two literal strings"
     for zh, en in pairs:
         assert HAN.search(zh) and en.strip() and not HAN.search(en), (name, zh, en)
-        assert Counter(TOKENS.findall(zh)) == Counter(TOKENS.findall(en)), (name, zh, en)
+        assert Counter(TOKENS.findall(zh.replace("一次额度", "1次额度") if "1 call" in en else zh)) == Counter(TOKENS.findall(en)), (name, zh, en)
     untranslated = PAIR.sub('""', source)
     for label in LITERAL_LABEL.findall(untranslated):
         if re.search(r"[a-zA-Z]", label):
@@ -64,7 +70,7 @@ def main():
         text = (UI / f"{path}.slint").read_text(encoding="utf-8")
         assert "english <=> L.english" in text, path
     states = re.findall(r'ticket-state\s*==\s*"([^"]+)"', app)
-    assert set(states) == {"pending", "verified", "replied"}
+    assert set(states) == {"pending", "verified", "replied", "unknown"}
     assert not re.search(r"ticket-state\s*==\s*(?:L|self)\.t\(", app)
     assert not re.search(r"root\.inspect\([^)]*\.tag", app)
     # The localized summary and the original selection are separate.
@@ -73,6 +79,9 @@ def main():
         assert re.search(rf'root\.selected\("{part}",\s*root\.info\.{part},', kit)
     assert "display-body" not in app
     for bad in ['L.t("任务")', 'L.t("任务", "")', 'L.t("票 #", "Ticket")',
+                'L.t("会用一次额度", "Uses 2 calls")',
+                'L.t("邀请 " + root.chosen-count + " 位", "Invite " + root.other-count)',
+                'L.t("邀请 " + root.chosen-count + " 位", "Invite")',
                 'L.t("60 秒", "5 seconds")', 'text: "遗漏"', 'label: "Missing"']:
         try:
             check("example", bad)

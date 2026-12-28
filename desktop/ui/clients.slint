@@ -1,5 +1,5 @@
 import { LineEdit, TextEdit, ScrollView, CheckBox, ComboBox } from "std-widgets.slint";
-import { L, Ink, Action, Label, Small, Hit, Row, Badge, Rule } from "kit.slint";
+import { L, Ink, Action, Label, Small, Hit, Row, Badge, Rule, Avatar } from "kit.slint";
 
 // Ephemeral fields only. Individual argv tokens are parsed and checked by
 // the host. None of these fields are ever copied into the chat transcript.
@@ -8,9 +8,10 @@ export struct ClientDraft {
     executable: string, script: string, args: string,
     model: string, effort: string, tier: string, timeout: string,
     protocol: string, session-root: string,
-    lead: bool, work: bool, review: bool,
+    desk: bool, lead: bool, work: bool, review: bool,
     folder: string, scan-dir: string,
-    read-only: bool, subscription: bool,
+    read-only: bool, subscription: bool, paid: bool, yuan: bool, live-balance: bool,
+    account: string, floor: string, rate: string, amount: string,
 }
 
 component Field inherits HorizontalLayout {
@@ -34,12 +35,17 @@ export component Clients inherits VerticalLayout {
     in property <string> folder;
     in property <string> body;
     in property <string> id;
+    in property <bool> balance-entry;
     in property <bool> editable;
     in property <bool> show-help;
+    in property <int> chosen-count;
+    in property <length> max-list-height: 360px;
     in-out property <[Row]> entries;
     in property <[string]> protocols;
     private property <bool> native: root.draft.protocol != "text" && root.draft.protocol != "json-v1";
+    private property <string> expanded-key;
     callback request(string,string);
+    callback open-demo();
     function go(page:string) {
         root.stage = page;
         root.info = "";
@@ -53,6 +59,214 @@ export component Clients inherits VerticalLayout {
         color: root.stage == "form" ? Ink.alert : Ink.mute;
         font-size: 13px;
         wrap: word-wrap;
+    }
+    if root.stage == "choose" || root.stage == "invite": VerticalLayout {
+        spacing: 12px;
+        if root.entries.length > 0: Small {
+            wrap: word-wrap;
+            text: root.stage == "choose"
+                ? L.t("以后随时能换，需要帮手时它会叫人。", "You can switch anytime. It will call in helpers when needed.")
+                : L.t("可以多选。需要帮手时，Desk 会从这些成员里选人。", "Select any you want. Desk can call on them when needed.");
+        }
+        if root.entries.length == 0 && root.stage == "choose": Rectangle {
+            background: Ink.panel;
+            border-radius: 12px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Label {
+                    text: L.t("这台电脑上还没找到可用的命令行程序", "No ready command-line AI found yet");
+                    font-size: 15px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                Small {
+                    wrap: word-wrap;
+                    text: L.t("请先安装并登录一个命令行程序（如 Claude Code、Codex、Qwen 或 Ollama），再点重新查找；也可以手动添加或先看离线演示。",
+                        "Install and sign in to a CLI (such as Claude Code, Codex, Qwen or Ollama), then search again. You can also add one manually or try the offline demo.");
+                }
+            }
+        }
+        if root.entries.length == 0 && root.stage == "invite": Rectangle {
+            background: Ink.panel;
+            border-radius: 12px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Label {
+                    text: L.t("没有更多可加入的程序", "No more programs found");
+                    font-size: 15px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                Small {
+                    wrap: word-wrap;
+                    text: L.t("Desk 已经就位。以后随时可以在设置里添加更多成员。",
+                        "Desk is ready. You can add more members anytime in Settings.");
+                }
+            }
+        }
+        if root.entries.length > 0: options := ScrollView {
+            height: min(cards.preferred-height, root.max-list-height);
+            horizontal-scrollbar-policy: always-off;
+            cards := VerticalLayout {
+                width: options.visible-width;
+                alignment: start;
+                spacing: 8px;
+                for item in root.entries: Rectangle {
+                    border-radius: 12px;
+                    border-width: item.enabled && item.busy ? 2px : 1px;
+                    border-color: item.enabled && item.busy ? Ink.accent : Ink.rule;
+                    background: !item.enabled ? Ink.panel :
+                        item.busy ? (Ink.dark ? #2c2640 : #f4f1fc) :
+                        card-hit.has-hover ? Ink.hover : Ink.card;
+                    opacity: item.enabled ? 1 : 0.55;
+                    VerticalLayout {
+                        spacing: 0px;
+                        card-hit := TouchArea {
+                            enabled: item.enabled;
+                            mouse-cursor: item.enabled ? MouseCursor.pointer : MouseCursor.default;
+                            clicked => { if item.enabled { root.request("pick", item.key); } }
+                            HorizontalLayout {
+                                padding: 12px;
+                                spacing: 12px;
+                                Avatar {
+                                    provider: item.provider;
+                                    letter: item.initial;
+                                    round: true;
+                                    size: 36px;
+                                    solid: item.enabled;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Label {
+                                            text: item.title;
+                                            font-size: 15px;
+                                            font-weight: 600;
+                                        }
+                                        if item.enabled: Badge { label: item.tag; strong: item.busy; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Small {
+                                            text: item.body;
+                                            font-size: 13px;
+                                            height: item.enabled && item.local ? 28px : self.preferred-height;
+                                            vertical-alignment: center;
+                                            wrap: word-wrap;
+                                        }
+                                        if item.enabled && item.local: Action {
+                                            label: L.t("切换预设", "Switch");
+                                            small: true;
+                                            clicked => { root.request("variant", item.key); }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                }
+                                Action {
+                                    label: root.expanded-key == item.key ? L.t("收起", "Less") : L.t("详情", "Details");
+                                    small: true;
+                                    y: (parent.height - self.height) / 2;
+                                    clicked => {
+                                        root.expanded-key = root.expanded-key == item.key ? "" : item.key;
+                                    }
+                                }
+                                if item.enabled: Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    y: (parent.height - 22px) / 2;
+                                    border-radius: root.stage == "choose" ? 11px : 6px;
+                                    border-width: item.busy ? 0px : 1.5px;
+                                    border-color: Ink.off;
+                                    background: item.busy ? Ink.accent : transparent;
+                                    if item.busy: Path {
+                                        width: 22px;
+                                        height: 22px;
+                                        viewbox-width: 22;
+                                        viewbox-height: 22;
+                                        commands: "M 5.5 11.5 L 9.5 15.5 L 16.5 7";
+                                        stroke: Ink.on-accent;
+                                        stroke-width: 2.4px;
+                                        fill: transparent;
+                                    }
+                                }
+                            }
+                        }
+                        if root.expanded-key == item.key: VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-bottom: 10px;
+                            spacing: 6px;
+                            Rule {}
+                            Small {
+                                text: item.subtitle;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            Small {
+                                text: L.t("查找不会运行程序。加入前会核对路径、参数和费用。", "Discovery never runs programs. You’ll review path, arguments and billing before adding.");
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if root.stage == "choose" && root.entries.length == 0: Action {
+                label: L.t("稍后", "Later");
+                clicked => { root.request("dismiss", ""); }
+            }
+            if root.stage == "choose" && root.entries.length == 0: Action {
+                label: L.t("重新查找", "Search again");
+                clicked => { root.request("discover", ""); }
+            }
+            if root.entries.length > 0: Action {
+                label: L.t("稍后", "Later");
+                clicked => { root.request("dismiss", ""); }
+            }
+            Action {
+                label: L.t("手动添加", "Add manually");
+                line: root.stage == "choose" && root.entries.length == 0;
+                clicked => { root.request("open", ""); }
+            }
+            if root.stage == "invite": Action {
+                label: L.t("试一句（会用一次额度）", "Try once (uses 1 call)");
+                clicked => { root.request("probe", ""); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.stage == "choose" && root.entries.length == 0: Action {
+                label: L.t("看离线演示", "Try offline demo");
+                primary: true;
+                clicked => { root.open-demo(); }
+            }
+            if root.stage == "invite" && root.entries.length == 0: Action {
+                label: L.t("开始聊天", "Start chatting");
+                primary: true;
+                clicked => { root.request("dismiss", ""); }
+            }
+            if root.entries.length > 0 && root.stage == "choose": Action {
+                label: L.t("就选它", "Use this one");
+                primary: true;
+                active: root.chosen-count > 0;
+                clicked => { root.request("join", ""); }
+            }
+            if root.entries.length > 0 && root.stage == "invite": Action {
+                label: root.chosen-count > 0
+                    ? L.t("邀请 " + root.chosen-count + " 位", "Invite " + root.chosen-count)
+                    : L.t("邀请成员", "Invite");
+                primary: true;
+                active: root.chosen-count > 0;
+                clicked => { root.request("join", ""); }
+            }
+        }
     }
     if root.stage == "project": VerticalLayout {
         spacing: 12px;
@@ -134,6 +348,7 @@ export component Clients inherits VerticalLayout {
         }
         HorizontalLayout {
             spacing: 8px;
+            Action { label: L.t("查找成员", "Find members"); line: true; clicked => {root.request("discover","");} }
             Action { label: L.t("刷新列表", "Refresh list"); line: true; clicked => { root.request("refresh",""); } }
             Rectangle { horizontal-stretch: 1; }
             Action { label: L.t("查找 CLI", "Find CLIs"); line: true; clicked => { root.go("scan"); } }
@@ -223,9 +438,31 @@ export component Clients inherits VerticalLayout {
                     Field { label: L.t("档位序号", "Tier"); hint: "1–8"; value: root.draft.tier;
                         changed-value(t) => { root.draft.tier = t; } }
                 }
+                CheckBox {
+                    text: L.t("按量付费（默认关闭，使用本机 CLI 账号）", "Metered billing (off by default, local CLI account)");
+                    checked: root.draft.paid;
+                    toggled => { root.draft.paid = self.checked; }
+                }
+                if root.draft.paid: VerticalLayout {
+                    spacing: 9px;
+                    Field { label: L.t("账户代号", "Account"); hint: L.t("小写字母开头，同账户填相同代号，不填密钥", "Same alias for shared accounts. Lowercase, never a key."); value: root.draft.account;
+                        changed-value(t) => {root.draft.account = t;} }
+                    HorizontalLayout {
+                        CheckBox { text: L.t("人民币（默认美元）", "CNY (default USD)"); checked: root.draft.yuan;
+                            toggled => {root.draft.yuan = self.checked; root.draft.floor = ""; root.draft.rate = "";} }
+                        CheckBox { text: L.t("DeepSeek 实读（默认手填）", "Read DeepSeek (default manual)"); checked: root.draft.live-balance;
+                            toggled => {root.draft.live-balance = self.checked;} }
+                    }
+                    Field { label: L.t("保留余额", "Keep"); hint: L.t("美元留空为 5，人民币必填", "USD defaults to 5, CNY required"); value: root.draft.floor;
+                        changed-value(t) => {root.draft.floor = t;} }
+                    Field { label: L.t("估算单价", "Unit cost"); hint: L.t("每千 token，美元留空每次预留 0.25，人民币必填", "Per thousand tokens. Blank USD reserves 0.25 per call. Required for CNY."); value: root.draft.rate;
+                        changed-value(t) => {root.draft.rate = t;} }
+                    Small { wrap: word-wrap; text: L.t("授权后在详情校正余额。实读仅适用于使用同一 Windows 用户环境变量 DEEPSEEK_API_KEY 的账户。", "Set the balance in Details after approval. Live queries require the same Windows user account variable DEEPSEEK_API_KEY."); }
+                }
                 HorizontalLayout {
                     height: 32px; spacing: 14px;
                     Label { text: L.t("可用成员", "Roles"); width: 63px; font-size: 13px; }
+                    CheckBox { text: L.t("主管 Desk", "Desk"); checked: root.draft.desk; toggled => { root.draft.desk = self.checked; } }
                     CheckBox { text: "Lead"; checked: root.draft.lead; toggled => { root.draft.lead = self.checked; } }
                     CheckBox { text: "Work"; checked: root.draft.work; toggled => { root.draft.work = self.checked; } }
                     CheckBox { text: "Review"; checked: root.draft.review; toggled => { root.draft.review = self.checked; } }
@@ -248,13 +485,18 @@ export component Clients inherits VerticalLayout {
     if root.stage == "detail" || root.stage == "review": VerticalLayout {
         spacing: 9px;
         TextEdit { read-only: true; wrap: word-wrap; font-size: 14px; text: root.body; }
+        if root.stage == "detail" && root.balance-entry: HorizontalLayout {
+            height: 36px; spacing: 8px;
+            LineEdit { placeholder-text: L.t("填当前余额，实读时留空", "Current balance, blank for live query"); text <=> root.draft.amount; }
+            Action { label: L.t("核对余额", "Update balance"); clicked => {root.request("balance",root.id);} }
+        }
         if root.stage == "review": CheckBox {
             text: L.t("我已核对程序、参数和账号，只允许执行只读任务", "I checked the program, arguments and account. I allow read-only tasks only.");
             checked: root.draft.read-only;
             toggled => { root.draft.read-only = self.checked; }
         }
         if root.stage == "review": CheckBox {
-            text: L.t("我已确认订阅不会额外收费，或程序只在本机离线运行", "I confirmed there’s no extra charge or the program runs entirely offline.");
+            text: root.draft.paid ? L.t("我单独开启此程序的按量付费，已核对账户和底线", "Enable metered billing for this program with the reviewed account and floor") : L.t("我已确认订阅不会额外收费，或程序只在本机离线运行", "I confirmed there’s no extra charge or the program runs entirely offline.");
             checked: root.draft.subscription;
             toggled => { root.draft.subscription = self.checked; }
         }

@@ -6,6 +6,9 @@ const {locate}=require('../paths.cjs');
 function clientState(r){
   const {clientRoute,windowsRoute}=require('./clients.cjs');
   if(clientRoute(r)||windowsRoute(r))return r.online?'approved':'unchecked';
+  if(process.env.SUMMON_PI_PIN_FILE&&r.location==='local'){
+    try{return require('./windows-pin.cjs').approved(r.target)?'found':'missing'}catch{return 'missing'}
+  }
   if(r.manual)return 'manual';
   const win=process.platform==='win32',go=['ds','kimi'].includes(r.target);
   let name;

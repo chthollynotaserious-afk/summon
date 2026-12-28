@@ -6,7 +6,7 @@ const bg=require('../background.cjs');
 const {hash,root,check}=require('../store.cjs');
 const {controller,digestText,routeKey,lookupKey,active}=require('./control.cjs');
 const cloud=require('./cloud.cjs'),go=require('./go.cjs');
-const {systemEnv}=require('../summon.cjs');
+const {cliEnv}=require('../summon.cjs');
 const {poolPolicy}=require('./routing.cjs');
 const {windowsRoute}=require('./clients.cjs');
 
@@ -14,7 +14,8 @@ const {windowsRoute}=require('./clients.cjs');
 // reserved text turn and its selected route, on a private pipe.
 function launch(payload){
   return new Promise(resolve=>{
-    const env={...systemEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
+    const env={...cliEnv(),SUMMON_ROOM_HOME:path.resolve(root)};
+    if(payload.route.pluginLead&&process.platform==='win32')env.Path=process.env.Path;
     if(windowsRoute(payload.route)){
       for(const key of ['SUMMON_PI_WINDOWS','SUMMON_PI_CONFIG','SUMMON_PROJECT_ROOT','SUMMON_PI_ENABLE','SUMMON_PI_CLAUDE','SUMMON_PI_SUBSCRIPTION'])
         if(process.env[key])env[key]=process.env[key];
@@ -22,7 +23,7 @@ function launch(payload){
       env.SUMMON_PI_CLIENTS=process.env.SUMMON_PI_CLIENTS;
       env.SUMMON_PI_SUBSCRIPTION=process.env.SUMMON_PI_SUBSCRIPTION;
     }
-    if(!payload.route.cli)for(const key of ['CODEX_HOME','CODEX_CLI','SUMMON_LOCAL_CONFIG','SUMMON_PI_OPENCODE'])
+    if(!payload.route.cli)for(const key of ['SUMMON_PI_PIN_FILE','CODEX_HOME','CODEX_CLI','SUMMON_LOCAL_CONFIG','SUMMON_PI_OPENCODE'])
       if(process.env[key])env[key]=path.resolve(process.env[key]);
     const child=spawn(process.execPath,[__filename,'worker'],{env,cwd:__dirname,
       windowsHide:true,detached:true,stdio:['pipe','ignore','ignore']});
@@ -65,16 +66,19 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
   const c=controller({project,routes:[route,...policy],demo,clientRevision});
   const j=c.job(id);
   check(routeKey(route)===j.routeHash&&j.material===digestText(prompt,j.materials),'binding changed');
-  if(j.target==='kimi'&&j.position!=='triage')check(j.acceptance&&j.previewDigest===j.material,'unverified final preview');
+  if(j.acceptance||j.target==='kimi'&&!j.position)check(j.acceptance&&j.previewDigest===j.material,'unverified final preview');
   if(!c.claim(id))return;
   const permit=()=>c.permit(id);
-  const q={id,prompt,permit,preflight:()=>{c.checkBinding(id);return true},phase:j.phase,acceptance:j.acceptance,triage:j.position==='triage'};
+  const q={id,prompt,permit,preflight:()=>{c.checkBinding(id);return true},phase:j.phase,acceptance:j.acceptance,triage:j.position==='triage',positioned:!!j.position,web:j.web===true};
   try{
     if(demo){
       check(route.model==='offline'&&permit());
       await delay(900);
       const reply=require('./demo.cjs').demoReply(j,prompt);
       return c.receive(id,{state:'returned',output:'[DEMO '+route.target+'] '+reply,source:'demo'});
+    }
+    if(route.location==='local'&&!route.cli&&(route.pinnedReview||process.env.SUMMON_PI_PIN_FILE)){
+      check(require('./windows-pin.cjs').approved(route.target),'client changed');
     }
     if(route.location==='linux'){
       check(process.platform==='linux'&&route.authorized&&route.noExtraCost&&route.billing==='subscription');
@@ -92,8 +96,11 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
       return c.receive(id,{state:'unknown',reason:'inspect_local_room'});
     }
     const plugin=route.location==='cli',windows=windowsRoute(route);
+    const lead=j.position==='lead'&&route.pluginLead===true&&project==='summon-local-ai';
+    const textSeat=(route.pinnedReview||windows)&&(j.acceptance||['triage','work','lead','review'].includes(j.position))&&!j.pluginLead;
+    const plugins=lead&&j.pluginLead===true&&!j.privateContext;
     if(route.location==='local'&&['codex','claude'].includes(j.target))
-      check(windows&&j.position===route.cli.position&&j.position.split('.')[0]==='review','invalid Windows review');
+      check(textSeat||lead&&route.pinnedReview||(route.pinnedReview&&j.position===route.pinnedReview||windows&&j.position===route.cli.position)&&j.position.split('.')[0]==='review','invalid Windows review');
     const adapter=windows?require('./windows-text.cjs'):plugin?require('./cli-adapter.cjs'):route.location==='local'?go:cloud;
     // The dispatched worker owns its child. Never kill a PID read from disk.
     let timer,result;
@@ -105,13 +112,27 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
       },300);
     }
     try{
+      if(route.location==='local'&&route.pinnedReview){
+        check(process.platform==='win32'&&['codex','claude'].includes(j.target)&&j.target===route.target&&
+          route.online&&route.authorized&&route.noExtraCost&&route.readOnlyVerified&&route.pinnedOnly&&
+          route.billing==='subscription'&&!route.remote&&(textSeat||lead||j.position===route.pinnedReview)&&project==='summon-local-ai'&&
+          (j.target!=='claude'||route.creditsOff),'unverified Windows route');
+        if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
+        const a=await require('../summon.cjs').relay({target:j.target,model:j.model,effort:j.effort,
+          authorized:true,credits_off_confirmed:route.creditsOff,disposable:true,mode:'raw',prompt},q.signal,plugins);
+        const actual=a.provider?.model;
+        const matches=!actual||actual===j.model||(j.target==='claude'&&j.model==='opus'&&/^claude-opus-/.test(actual));
+        const ok=a.state==='returned'&&matches&&(!a.provider?.effort||a.provider.effort===j.effort);
+        return c.receive(id,ok?{...a,source:'windows-cli'}:{state:'unknown',source:'windows-cli',reason:'inspect_original_windows_turn'});
+      }
       if(route.location==='local'&&j.target==='agy'){
         check(route.localLead&&route.noExtraCost&&(j.position?.split('.')[0]==='lead'||
+          route.readOnlyVerified&&(j.acceptance||['triage','work','review'].includes(j.position))||
           j.grantId&&j.position.startsWith('work.')&&route.effort==='low')&&
           route.model==='gemini-4-neon-'+route.effort&&!route.remote,'invalid local Lead');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
         const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,
-          authorized:true,disposable:true,mode:'raw',prompt},q.signal);
+          authorized:true,disposable:true,mode:'raw',prompt},q.signal,plugins);
         const valid=a.state==='returned'&&(!a.provider?.model||a.provider.model===j.model)&&
           (!a.provider?.effort||a.provider.effort===j.effort);
         return c.receive(id,{...a,state:valid?'returned':'unknown',source:'agy-local',
@@ -135,9 +156,14 @@ function runtime(config){
     return r;
   }
   async function submit(request,prior){
+    if(request.acceptance&&clients.bound('triage'))clients.verify('triage');
     if(clients.bound(request.position))clients.verify(request.position);
-    if(request.target==='kimi')check(request.acceptance===true&&typeof request.prompt==='string'&&
+    if(request.acceptance||request.target==='kimi')check(request.acceptance===true&&typeof request.prompt==='string'&&
       request.step==='final-'+request.candidate&&request.previewDigest===hash(request.prompt),'unverified final preview');
+    if(request.uiApproval?.paid){
+      const paid=routes.find(x=>x.cli?.seal===request.uiApproval.paid);
+      if(paid?.meter?.source==='deepseek')await require('./metered.cjs').refresh(paid.meter);
+    }
     const j=c.reserve({...request,viaPi:true},prior),route=bound(j);
     const {id,prompt}=j;
     if(request.sessionRef)return require('./native-session.cjs').dispatch(c,j,request,route);
@@ -193,7 +219,9 @@ function runtime(config){
     const os=require('node:os');
     return {total:os.totalmem(),free:os.freemem()};
   };
-  return {c,config,submit,inspect,manual,recover,local,clients,readMemory};
+  // General facts about this computer, for any request that depends on them.
+  const machine=readMemory&&(()=>require('./machine.cjs').facts({memory:readMemory}));
+  return {c,config,submit,inspect,manual,recover,local,clients,readMemory,machine};
 }
 module.exports={runtime,worker,openLocal};
 if(require.main===module&&process.argv[2]==='worker'){

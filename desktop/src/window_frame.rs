@@ -69,7 +69,7 @@ mod native {
             ScreenToClient,
         },
         UI::{
-            Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass},
+            Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
     };
@@ -99,12 +99,10 @@ mod native {
                 return false;
             };
             let hwnd = handle.hwnd.get() as HWND;
-            let mut old = 0;
             // SAFETY: owned, live top-level HWND on its UI thread. The
             // identical callback and ID update data without stacking hooks.
             unsafe {
-                (GetWindowSubclass(hwnd, Some(caption), ID, &mut old) != 0 && old == data)
-                    || SetWindowSubclass(hwnd, Some(caption), ID, data) != 0
+                SetWindowSubclass(hwnd, Some(caption), ID, data) != 0
             }
         });
         if installed == Some(false) {

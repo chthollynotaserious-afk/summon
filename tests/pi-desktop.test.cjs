@@ -188,7 +188,7 @@ test('interjection explicitly asks for one new independent ticket and STOP bypas
   assert.match(w.view().jobs[1].body,/待核实/);
 });
 
-test('native quota notice contains no body or identifier, low Codex balance leaves independent CLI available',async t=>{
+test('quota changes stay in the sidebar without notifications, low Codex balance leaves independent CLI available',async t=>{
   const f=setup(t),w=f.connect();
   await w.bind('lead',f.a);
   const q=await w.preview('@Lead 不能出现在通知中的文字');
@@ -198,7 +198,7 @@ test('native quota notice contains no body or identifier, low Codex balance leav
   await until(()=>w.view().quotas.some(q=>q.tag.includes('停派')));
   assert.equal(w.view().halted,false);
   assert.equal(w.view().floor,10);
-  assert.deepEqual(w.last('notify'),{kind:'notify',event:'quota'});
+  assert.notEqual(w.last('notify')?.event,'quota');
   await w.answer(q);
   await until(()=>f.calls(f.a).length===1);
   await settle(f.c,1);
@@ -404,9 +404,10 @@ test('weekly floor follows confirmed settings, balances keep their own pool, win
   assert.equal(row('Go · 周余量').held,false);
   assert.equal(row('Go · 周余量').fresh,true);
   assert.match(row('Go · 周余量').subtitle,/重置 \d\d-\d\d \d\d:\d\d/);
-  assert.match(row('Claude · 5 小时').subtitle,/重置未知/);
+  assert.match(row('Claude · 5 小时').subtitle,/未提供重置时间/);
   assert.equal(row('Codex · 120 分钟').weekly,false);
-  assert.equal(row('Go · 5 小时').held,false);
+  assert.equal(row('Go · 5 小时').held,true);
+  assert.equal(row('Go · 5 小时').five,10);
   assert.equal(row('Go · 月余量').weekly,false);
   const change='/summon floor 13.5';
   await w.answer(await w.preview(change),false);
@@ -566,7 +567,7 @@ test('member suggestions use the actual seat, quota and pause state without prob
     [{id:'weekly',remaining:.08,resetAt:Date.now()+100000}],Date.now());
   await w.act('refresh');
   assert.equal(member('lead').mentionable,false);
-  assert.deepEqual(w.last('notify'),{kind:'notify',event:'quota'});
+  assert.notEqual(w.last('notify')?.event,'quota');
   const pool=name=>w.view().quotas.find(x=>x.title.endsWith('/ '+name));
   assert.equal(pool('blue').tag,'未知 · 停派');
   assert.equal(pool('blue').remaining,undefined);
@@ -594,4 +595,139 @@ test('a long receipt can be quoted using only the clipped chat excerpt, never th
   await w.answer(question);
   assert.equal((await settle(f.c,2)).state,'returned');
   assert.deepEqual([f.a,f.b].map(x=>f.calls(x).length),[1,1]);
+});
+
+test('Codex weekly-only readings never imply a 5h balance or a hold',async t=>{
+  const f=setup(t),w=f.connect(),quota=require('../src/pi/quota.cjs');
+  const now=Date.now(),weekly={id:'weekly',remaining:.13,resetAt:now+86400000};
+  quota.save('codex',f.project,'mock',[weekly],now);
+  await w.act('refresh');
+  const rows=()=>w.view().quotas.filter(q=>q.title==='Codex · 5 小时');
+  assert.equal(rows().length,1);
+  assert.equal(rows()[0].remaining,undefined);
+  assert.equal(rows()[0].held,false);
+  assert.match(rows()[0].subtitle,/未返回此时段额度/);
+  quota.save('codex',f.project,'mock',[weekly,{id:'5h',remaining:.5,resetAt:now+3600000}],now+1);
+  await w.act('refresh');
+  assert.deepEqual(rows().map(q=>q.remaining),[.5]);
+  assert.match(require('../src/pi/chat-view.cjs').friendly('close the settled root assignment'),/核对原单/);
+});
+
+test('chat management preserves the original ticket and renders separate summaries',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);
+  await w.act('create',{name:'原会话'});
+  const id=w.view().group;
+  const edit=(op,name,source=id)=>w.act('group-edit',{id:source,op,name});
+  await edit('pin');
+  assert.equal(w.view().groups.find(g=>g.key===id).route,'pin');
+  await edit('rename','甲');
+  assert.equal(w.view().groups.find(g=>g.key===id).title,'甲');
+  await w.agree('@Lead 检查原始材料');
+  await settle(f.c,1);
+  await w.send('/summon show 1');
+  assert.match(w.last('note').summary,/请求模型/);
+  await w.send('/summon usage');
+  assert.match(w.last('note').summary,/已知 Token/);
+  await edit('delete');
+  assert.match(w.last('note').body,/未结任务/);
+  await edit('fork','乙');
+  const fork=w.view().group;
+  assert.notEqual(fork,id);
+  assert.equal(w.view().jobs[0].local,true);
+  assert.match(w.view().jobs[0].body,/plain blue/);
+  assert.equal(w.view().jobs[0].quotable,false);
+  await edit('archive',null,fork);
+  assert.equal(w.view().group,'default');
+  assert.equal(w.view().groups.find(g=>g.key===fork).route,'archive');
+  await edit('delete',null,fork);
+  assert.equal(w.view().groups.find(g=>g.key===fork).route,'trash');
+  await edit('restore',null,fork);
+  await w.act('switch',{group:fork});
+  assert.equal(w.view().group,fork);
+  assert.equal(f.c.board().jobs.length,1);
+  assert.equal(f.c.job(1).group,id);
+});
+
+test('approval card facts come from the plan, not from display text',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('work',f.b);
+  await w.bind('review',f.a);
+  const line='@Work 原话　发给 X · 结束 #9';
+  const q=await w.preview(line);
+  assert.equal(q.brief.kind,'send');
+  assert.equal(q.brief.text,line);
+  assert.equal(q.brief.seats.length,1);
+  assert.deepEqual([q.brief.seats[0].seat,q.brief.seats[0].target,q.brief.seats[0].model,q.brief.seats[0].effort],['work',f.b.id,'stone','low']);
+  assert.equal(q.brief.seats[0].files,0);
+  assert.ok(q.details,'the full text stays available');
+  await w.answer(q);
+  await settle(f.c,1);
+  const close=await w.preview('/summon close 1');
+  assert.deepEqual([close.brief.kind,close.brief.number,close.brief.seats[0].seat],['end',1,'work']);
+  await w.answer(close);
+  const both=await w.preview('@Work 和 @Review 各自检查');
+  assert.deepEqual(both.brief.seats.map(x=>x.seat).sort(),['review','work']);
+  await w.answer(both,false);
+  await w.send('/summon pause');
+  assert.equal((await w.preview('/summon resume')).brief.kind,'resume');
+});
+
+test('a long reply is complete on screen while its quotable excerpt stays short',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('work',f.b);
+  await w.agree('@Work __long_quote__');
+  await settle(f.c,1);
+  await until(()=>w.view().jobs[0]?.full);
+  const j=w.view().jobs[0];
+  assert.match(j.full,/SYNTHETIC-HIDDEN-TAIL/);
+  assert.doesNotMatch(j.body,/SYNTHETIC-HIDDEN-TAIL/);
+  assert.equal(w.view().members.find(m=>m.key==='work').mood,'done');
+});
+
+test('redo works for a long, multi-line request, and again for its new version',async t=>{
+  const f=setup(t),w=f.connect(),line='@Work 第一行\n第二行 '+'很长的要求'.repeat(60);
+  await w.bind('work',f.a);
+  await w.agree(line);
+  await settle(f.c,1);
+  assert.equal(w.view().jobs[0].said,line);
+  assert.ok(w.view().jobs[0].origin.length<=161);
+  const q=await w.preview('/summon revise #1');
+  assert.deepEqual([q.brief.kind,q.brief.number],['redo',1]);
+  await w.answer(q);
+  await settle(f.c,2);
+  await w.agree('/summon revise #2');
+  await settle(f.c,3);
+  assert.equal(f.c.job('#2').state,'stale');
+  assert.equal(f.calls(f.a).length,3);
+});
+
+test('an unsent request returns to the chat it was typed in',async t=>{
+  const f=setup(t),w=f.connect(),home=w.view().group;
+  await w.bind('work',f.a);
+  await w.preview('@Work 先别丢');
+  await w.act('create',{name:'另一个'});
+  assert.notEqual(w.view().group,home);
+  assert.deepEqual([w.last('restoreDraft').group,w.last('restoreDraft').text],[home,'@Work 先别丢']);
+  assert.equal(f.calls(f.a).length,0);
+});
+
+test('typed messages are kept only while the user asks for it, and deleted when turned off',async t=>{
+  const f=setup(t),w=f.connect(),home=w.view().group;
+  await w.bind('work',f.a);
+  assert.equal(w.view().remember,false);
+  await w.act('remember',{on:true});
+  await w.agree('@Work 记得这句');
+  await settle(f.c,1);
+  await w.act('create',{name:'另一个'});
+  await w.act('switch',{group:home});
+  assert.equal(w.view().jobs[0].origin,'@Work 记得这句');
+  w.close();
+  const v=f.connect(runtime(readConfig()));
+  assert.equal(v.view().jobs[0].origin,'@Work 记得这句');
+  await v.act('remember',{on:false});
+  v.close();
+  const z=f.connect(runtime(readConfig()));
+  assert.equal(z.view().remember,false);
+  assert.equal(z.view().jobs[0].origin,'');
 });
