@@ -47,7 +47,7 @@ When one model can finish the job, use it directly. Summon earns its place when 
 This branch contains preview source. Older [release downloads](https://github.com/chthollynotaserious-afk/summon/releases) may have different features. Install Git, Node.js 24 and a Rust toolchain with 2024 edition support. The first build downloads dependencies. On Linux, use a graphical desktop with fonts for your chosen language.
 
 ```sh
-git clone --branch trial/preview-02 https://github.com/chthollynotaserious-afk/summon.git
+git clone --branch main https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 cargo build --release --locked --manifest-path desktop/Cargo.toml
 node scripts/desktop.cjs --demo

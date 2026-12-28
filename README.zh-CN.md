@@ -47,7 +47,7 @@
 这是预览版源码。[Releases](https://github.com/chthollynotaserious-afk/summon/releases) 中的旧包和本分支功能可能不同。准备 Git、Node.js 24 和支持 Rust 2024 的工具链。首次构建需要下载依赖，Linux 还需桌面图形环境和中文字体。
 
 ```sh
-git clone --branch trial/preview-02 https://github.com/chthollynotaserious-afk/summon.git
+git clone --branch main https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 cargo build --release --locked --manifest-path desktop/Cargo.toml
 node scripts/desktop.cjs --demo
