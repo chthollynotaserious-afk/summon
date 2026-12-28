@@ -1,12 +1,29 @@
-# Summon
+**You might like Claude’s interface designs, prefer Codex for backend work and want Gemini to question both.** Summon lets you bring those choices together on one task.
 
-**Bring your AI command-line tools into one group chat.** Tell Desk what you need, or @ a member directly. Desk can invite people for specific parts of the work, ask follow-up questions and bring their answers together.
+[Desktop app](#try-one-task-offline) · [Codex plugin](plugins/summon/README.md) · [English](README.md) / [简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
-**English** · [简体中文](README.zh-CN.md) · Desktop **1.1.0-preview.2** · [Windows guide](desktop/PREVIEW.en.md) · [MIT](LICENSE)
+## Why Summon?
 
-> I want a desktop expense tracker. I pay in pounds and yuan. Sketch the home screen and work out how to show what I spent this month.
+> Build me an expense tracker. I spend in pounds and yuan and want to see this month’s total as soon as I open it.
 
-One member can sketch the screen while another works through exchange rates and refunds. When the replies arrive, add “Leave reimbursed travel out of personal spending” or quote a paragraph for an independent review. The task timeline shows who took each part, who replied and what needs your attention.
+You could ask Claude to sketch the home screen and Codex to design the ledger and currency conversion. Once you have both proposals, ask Gemini to compare them.
+
+Suppose the screen shows one monthly total, but the backend converts every purchase at today’s exchange rate. Why did yesterday’s spending change when you bought nothing today?
+
+Add one instruction to the conversation. **“Keep the exchange rate from the day of each purchase.”** The decision stays with the proposals. For the next review, quote just the rule and the relevant code to check whether they agree.
+
+### What makes Summon useful?
+
+- **Invite people as needed.** Mention one member for a quick calculation. For a larger task, Desk can choose members, divide the work, ask follow-up questions and summarize. The assignments above are examples you can change.
+- **Choose what goes forward.** Share both drafts to uncover inconsistencies, or send only the original brief for an independent opinion. The task timeline shows who replied and what still needs you.
+- **Keep the role, swap the model.** Connect the command-line tools you already use. Change an idle role’s CLI, model or effort level without losing earlier replies. Members that draw from one quota can share a usage pool.
+- **Step in where you work.** Add a constraint, mention someone or pause in the desktop chat. Already coding in Codex? Ask another provider for a review through the plugin without moving your project.
+
+When one model can finish the job, use it directly. Summon earns its place when you repeatedly carry drafts, questions and decisions between tools.
+
+## Desktop app · 1.1.0-preview.2
+
+[Windows guide](desktop/PREVIEW.en.md)
 
 ![English offline desktop demo showing a budget sent to Lead and a second check requested from Review](docs/desktop/ui-i18n/demo-review-en-1280.png)
 
@@ -17,10 +34,8 @@ One member can sketch the screen while another works through exchange rates and 
 | What you want to do | Where to start |
 | --- | --- |
 | Chat, inspect tasks, switch models and check usage in one window | **Desktop**, available in English and Chinese. Try the offline example below. |
-| Ask another provider to review work without leaving Codex | **MCP plugin**, which runs independently of the desktop app |
+| Ask another provider to review work without leaving Codex | [**Codex plugin**](plugins/summon/README.md), which runs independently of the desktop app |
 | Work in a terminal | [Pi command guide](USAGE.md) |
-
-Summon is useful when you keep copying requests, answers and corrections between windows. You can change the CLI and model behind an idle role and still find earlier replies on the original task. If one tool handles most of your work, you may prefer to use it directly.
 
 ## Try one task offline
 
@@ -57,18 +72,11 @@ To connect a real tool, sign in through its CLI first. Run `node scripts/desktop
 
 Role names grant no file permissions. Direct mentions can work with fewer roles than `/summon once`, which needs Desk, a local Lead and Work configured. Kimi here uses OpenCode Go. Non-interactive read-only use of Kimi Code remains unverified.
 
-## Install just the Codex plugin
+## Summon for Codex · 0.9.0-rc.1
 
-After cloning the repository, run these commands from its root with a plugin-capable Codex CLI. You can skip the Rust build.
+In an existing Codex session, try “Use Summon to have Claude review this conversion function. Separately ask AGY for three cases where it could give the wrong answer. Leave the files untouched.”
 
-```sh
-npm ci --prefix server --ignore-scripts
-npm run plugin:prepare
-codex plugin marketplace add ./.summon-market
-codex plugin add summon@summon-cli
-```
-
-Keep the checkout in place because the generated plugin uses absolute paths. Start a new Codex session and follow the [plugin guide](plugins/summon/skills/delegate/SKILL.md) to configure a recipient. Try “Use Summon to ask Claude to review just this change and list any missing edge cases.”
+[Install only the plugin and skip the desktop source](plugins/summon/README.md) · [Background commands (Chinese)](docs/usage.zh-CN.md)
 
 ## Before you step away
 
