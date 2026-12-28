@@ -1,6 +1,6 @@
 # Summon
 
-**You might like Claude’s interface designs, prefer Codex for backend work and want Gemini to question both.** Summon lets you bring those choices together on one task.
+**Tell Summon what you need. Bring in help only when it adds something.** Desk can answer directly or decide who to invite, what to ask and which replies need to arrive first. You can add a constraint or @ a member at any time.
 
 [Desktop app](#try-one-task-offline) · [Codex plugin](plugins/summon/README.md) · [English](README.md) / [简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
@@ -19,17 +19,17 @@ You can use either version independently. The plugin requires a plugin-capable C
 
 > Build me an expense tracker. I spend in pounds and yuan and want to see this month’s total as soon as I open it.
 
-You could ask Claude to sketch the home screen and Codex to design the ledger and currency conversion. Once you have both proposals, ask Gemini to compare them.
+You might like Claude’s screen layouts and want Codex’s take on currency conversion. Ask for those opinions explicitly, or send just the brief above and let Desk decide who can help.
 
-Suppose the screen shows one monthly total, but the backend converts every purchase at today’s exchange rate. Why did yesterday’s spending change when you bought nothing today?
+Suppose one proposal shows a single monthly total, while another converts every purchase at today’s exchange rate. Put the two together and a question jumps out. **Why did yesterday’s spending change when I bought nothing today?**
 
-Add one instruction to the conversation. **“Keep the exchange rate from the day of each purchase.”** The decision stays with the proposals. For the next review, quote just the rule and the relevant code to check whether they agree.
+Add “Keep the exchange rate from the day of each purchase.” One person might be enough to check that rule. If the screen needs another look, the person reviewing it can wait for the revised calculation. On the next task, the person who drafted the design might be the one looking for flaws.
 
 ### What makes Summon useful?
 
-- **Invite people as needed.** Mention one member for a quick calculation. For a larger task, Desk can choose members, divide the work, ask follow-up questions and summarize. The assignments above are examples you can change.
-- **Choose what goes forward.** Share both drafts to uncover inconsistencies, or send only the original brief for an independent opinion. The task timeline shows who replied and what still needs you.
-- **Keep the role, swap the model.** Connect the command-line tools you already use. Change an idle role’s CLI, model or effort level without losing earlier replies. Members that draw from one quota can share a usage pool.
+- **Choose people for each request.** Desk considers the task, available tools and who is free. Your notes about members are optional guidance. Each invitation explains the assignment and expected result.
+- **Share only what the next person needs.** Share both drafts to uncover inconsistencies, or send only the original brief for an independent opinion. The task timeline shows who replied and what still needs you.
+- **Change assignments without reconfiguring anything.** The same member can design one day and review the next. You can also change an idle member’s CLI, model or effort level without losing earlier replies.
 - **Step in where you work.** Add a constraint, mention someone or pause in the desktop chat. Already coding in Codex? Ask another provider for a review through the plugin without moving your project.
 
 When one model can finish the job, use it directly. Summon earns its place when you repeatedly carry drafts, questions and decisions between tools.
@@ -55,27 +55,26 @@ node scripts/desktop.cjs --demo
 
 Enter `@Lead Total the event budget: 150 + 320 + 90` in the offline demo. Decline once and check that nothing was sent. Send it again and approve. The total should be **560**. This exercise uses a local stand-in and needs no account. It tests the handoff, not model quality.
 
-To connect a real tool, sign in through its CLI first. Run `node scripts/desktop.cjs --workspace "/absolute/path/to/project"` with your own absolute path. In Settings, discover or add a CLI. Review the executable, fixed arguments, permissions and billing before binding it to an idle role. Start with a short, non-sensitive message. Real calls can consume quota.
+To connect a real tool, sign in through its CLI first. Run `node scripts/desktop.cjs --workspace "/absolute/path/to/project"` with your own absolute path. In Settings, discover or add a CLI. Review the executable, fixed arguments, permissions and billing before connecting it to an idle member. Start with a short, non-sensitive message. Real calls can consume quota.
 
-## Which plans and models should I use?
+## How should I use the tools I have?
 
-**Start with what you already have.** These combinations are suggestions. Check which models your CLI offers and whether your plan allows the intended non-interactive use. Summon provides no model credits.
+**Connect one working CLI first. Add another when you know what you need from it.** On desktop, Desk handles the conversation, follows up and summarizes. You can choose a compatible model for Desk. Other members join as needed.
 
-| What you have | Start with | When to add another member |
-| --- | --- | --- |
-| One working CLI | Use Codex or another configured tool as Desk for direct chat | Add a second tool such as Qwen Code for an independent check |
-| OpenCode Go | Kimi K3.2 Flash as Desk and DeepSeek V4.1 Flash as Work | Both draw from the Go pool. Add Lead for difficult trade-offs |
-| Two subscriptions | Try Codex as Lead and Claude Code as Work, or swap them for the task | Address them directly, then set up Desk if you want it to invite members |
-| Local models | Try an available Ollama text model for extraction and an authorized Lead for harder questions | Check for omissions on familiar material before expanding its role |
+| What you have | What to try |
+| --- | --- |
+| One CLI, such as Codex or Qwen Code | Start with a conversation. Connect a second tool when you want another opinion. |
+| OpenCode Go | Try Kimi K3.2 Flash and DeepSeek V4.1 Flash. They share the Go quota, so skip a second call when the first answer is enough. |
+| Several subscriptions | Compare Codex, Claude Code and Antigravity on a familiar task. Add specific observations to member cards to guide future invitations. |
+| A local Ollama model | Check whether it preserves key facts in familiar material. Ask someone else to review any uncertainties. |
 
-| Role | Typical assignment | Candidates to try |
-| --- | --- | --- |
-| Desk | Interpret the request, decide who to invite, follow up and summarize | Kimi K3.2 Flash or a configured Codex CLI |
-| Lead | Plan the work, resolve conflicts and check acceptance criteria | GPT-6.3 Astra via Codex or Gemini 4 Neon via Antigravity |
-| Work | Check figures, extract facts and draft deliverables | DeepSeek V4.1 Flash, or Claude Sonnet for interface design and copy |
-| Review | Look for omissions, counterexamples and risks | Claude Opus or a model that did not draft the answer |
+For a model comparison, try candidates already available to you, such as GPT-6.3 Astra, Claude Sonnet / Opus or Gemini 4 Neon. Check local availability and whether your plan permits the intended non-interactive use. Summon supplies no credits. The Kimi example uses OpenCode Go. Non-interactive read-only use of Kimi Code remains unverified.
 
-Role names grant no file permissions. Direct mentions can work with fewer roles than `/summon once`, which needs Desk, a local Lead and Work configured. Kimi here uses OpenCode Go. Non-interactive read-only use of Kimi Code remains unverified.
+### Why does the demo show `@Lead`, `@Work` and `@Review`?
+
+In desktop group requests, these names identify recipients and permission boundaries. **`@Review` can draft the first design. `@Lead` can check just one number.** Group requests are read-only and cannot install software or edit files.
+
+The separate `/summon once` command requires Desk, a local Lead and Work to be configured. You can chat, mention a member or ask Desk to bring in help without filling all three slots.
 
 ## Summon for Codex · 0.9.0-rc.1
 
