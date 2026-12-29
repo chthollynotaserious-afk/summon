@@ -67,9 +67,15 @@ function summarize(r,get){
     const pending=job.state==='queued'||job.state==='running';
     const state=pending&&Date.now()>=job.expires?'unconfirmed':stale.has(e.id)?
       (pending?'stopping':'stale'):result?.state??job.state;
+    const room=job.request.room;
+    const draft=implementation.inspect(get,room,e.id);
+    if(draft?.state==='staged'){
+      const offline=require('./offline.cjs').summary(get,{room,revision:r.revision,id:e.id,candidate:draft.candidate});
+      if(offline)draft.offline=offline;
+    }
     return {id:e.id,target:e.target,model:e.model,effort:e.effort,feedback:e.feedback,
       parent:e.parent,step:e.step,resume:e.resume,depends:e.depends,
-      draft:implementation.inspect(get,job.request.room,e.id),
+      draft,
       children:e.children?{...e.children,used:r.events.filter(x=>x.type==='grant'&&x.parent===e.id).length}:undefined,
       files:e.aliases,state,queued:e.at,finished:receipt?.at,
       provider:result?.provider,tokens:result?.tokens,cleanup:result?.localSession,
@@ -117,6 +123,7 @@ function local(action,q){
       const j=get('job:'+id);
       if(!j.cancelled){
         j.cancelled=true;
+        if(selected.draft?.offline)require('./offline.cjs').revoke(get,put,selected.draft.candidate);
         if(j.generation)generation.revoke(get,put,room,id);
         r.events.push({type:'grant_revoked',id,at:now()});
         if(j.state==='queued'){
@@ -169,7 +176,8 @@ function recent(){
     FROM records WHERE k GLOB 'background:*' OR k GLOB 'trace:*'
     ORDER BY rowid DESC LIMIT 25`).all(),true);
 }
-async function run(action,q){
+async function run(action,q,signal){
+  if(action?.startsWith('offline_'))return require('./offline.cjs').run(action,q,signal);
   if(action==='list')return recent();
   if(['stage','draft','verify','discard','recover_draft'].includes(action))return implementation.run(action,q);
   if(['preview','approve','revoke','refresh'].includes(action))return generation.local(action,q);
@@ -190,7 +198,11 @@ async function run(action,q){
 module.exports={run,worker};
 if(require.main===module){
   const cmd=process.argv[2];
-  const main=cmd==='_worker'?worker():(cmd==='list'?run(cmd):input().then(q=>run(cmd,q))).then(v=>console.log(JSON.stringify(v)));
+  const control=new AbortController();
+  if(cmd==='offline_run'){
+    for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>control.abort());
+  }
+  const main=cmd==='_worker'?worker():(cmd==='list'?run(cmd):input().then(q=>run(cmd,q,control.signal))).then(v=>console.log(JSON.stringify(v)));
   main.catch(e=>{
     // Never echo malformed JSON, provider errors, local paths or grant data.
     const message=e.constructor===Error&&/^[a-z0-9 ,.:_-]{1,120}$/i.test(e.message)?e.message:'request or storage error';

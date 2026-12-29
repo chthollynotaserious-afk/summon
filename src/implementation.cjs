@@ -51,6 +51,11 @@ function inspect(get,room,id){
   if(!item)return;
   return {state:item.state,candidate:item.record?.id??item.pending,checks:item.checks,hash:item.hash};
 }
+function offlineDraft(get,q){
+  const item=get(key(q.room,q.id));
+  check(item?.state==='staged'&&item.revision===q.revision&&item.record.id===q.candidate,'unknown draft');
+  return item;
+}
 function run(action,q){
   check(q.authorized===true&&typeof q.id==='string','local approval required');
   const k=key(q.room,q.id);
@@ -116,17 +121,19 @@ function run(action,q){
     },true);
   }
   check(action==='discard','unknown action');
-  const result=sandbox.dispose(item.record);
-  tx((get,put)=>put(k,{state:'discarded',hash:item.hash}));
-  return result;
+  return tx((get,put)=>{
+    offlineDraft(get,q);
+    require('./offline.cjs').assertIdle(get,q.candidate);
+    const result=sandbox.dispose(item.record);
+    put(k,{state:'discarded',hash:item.hash});
+    return result;
+  });
 }
 function checkClose(get,room,id,adopt){
   const item=get(key(room,id));
   if(!item)return;
   check(item.state!=='preparing','draft still being prepared');
-  if(adopt){
-    check(item.state==='staged','missing draft');
-    sandbox.verify(item.record);
-  }
+  if(item.record)require('./offline.cjs').checkClose(get,room,id,item,adopt);
+  else check(!adopt,'missing draft');
 }
-module.exports={run,inspect,checkClose};
+module.exports={run,inspect,checkClose,offlineDraft,valid};

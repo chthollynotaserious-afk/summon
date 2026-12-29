@@ -44,6 +44,18 @@
 3. Git 工程用独立的 detached worktree，仅写入选中文件，不检出整仓。按宿主要求关联到当前对话。非 Git 使用本地临时目录。使用 `draft` 加任务 ID 取目录，不能依赖临时目录永久存在。用 `verify` 加 ID、结果 digest、`candidate` 候选编号复核原件和候选。结单后也必须提供同一回执的输出摘要。归档缺少该摘要时仍可查看 `trace`，但无法通过复核。仅验内容一致性，功能验收由 Lead 在获准环境完成。不会执行模型提供的命令或自动合入。
 4. 候选写入中断时先核实原进程已停止，`recover_draft` 加任务及候选编号、`verified_idle=true` 可恢复完整回执。没有回执时必须先检查残留，`inspected_partial=true` 仅解除占用，不清理残留。结单保留候选供复核。另行确认清理范围后，用 `discard` 加任务及候选编号清理未变化的副本。原件和用户改动不自动删除。
 
+## 可选的离线候选检查
+
+在 `stage` 之后、`close` 之前使用。检查默认关闭。只有受信任的本地操作者可以提交授权 JSON，不要把模型回复拼成授权请求。每个动作都带 `room`、`revision`、任务 `id`、暂存返回的 `candidate`（即候选的 `id`）和 `authorized:true`。仅传列出的字段。
+
+1. `offline_status` 可加 `lang:"zh"`、`details:true`。对照本地项目路径的 SHA-256、`draft` 文件清单和 `verify` 的 `hash`。检查 `requested`。可用性预检只说明当前配置。
+2. `offline_approve` 另带刚查到的 `project`、`hash`、`validator`、`scope` 和 `expiresAt`（Unix 毫秒，未来 15 分钟内）。确认一次只发一个 `checkId`。重新授权需先更新预览。
+3. `offline_run` 另带 `checkId`，在前台等本次结果。只执行随工具登记的 `text-hygiene@1`，检查空文件、行尾空格或制表符和行首冲突标记。不会运行候选代码。运行要求非特权 Linux x64、Bubblewrap、prlimit、mawk 和受支持的系统库布局。其他环境保留候选，不降级。源码检出可运行 `node tests/fixtures/offline-demo.cjs`。
+4. `status` 的 `turns[].draft.offline` 显示进度。用 `offline_status` 的详情查最近一次回执、限制和时间。只有有效期内的真实 `passed` 才允许已选择离线检查的候选进入 `close.adopted`。Lead 仍要独立审查，检查不会自动采纳、写回或部署。旧 `trace` 仅供追溯。
+5. `offline_revoke` 另带 `checkId` 撤销本次检查，原 `stop` 会废止整轮。中断后查原号。若为 `unknown`，必须核实已无执行进程，才可用 `offline_resolve` 加 `checkId` 和 `verified_idle:true` 解除占用。任何新检查都要重新授权。
+
+**English** · After staging, use the local background CLI with `room`, `revision`, turn `id`, `candidate` and `authorized:true`. Inspect `offline_status` with `details:true`. To opt in, send `offline_approve` with the current `project`, `hash`, `validator`, `scope` and `expiresAt` (Unix ms within 15 minutes). Supply its `checkId` to `offline_run` or `offline_revoke`. Only the fixed text check runs in Bubblewrap on supported Linux hosts. A real pass still requires separate review. If the outcome is unknown, check the original process before using `offline_resolve` with `checkId` and `verified_idle:true`. Never retry an unresolved check.
+
 ## 接管和留痕
 
 - 可在 `open` 传入已有的 `work`，默认用 room 作为 work ID，初始 epoch 为 0。整单改向或接管用同目录 `work.cjs`。先传 `id` 和 `action=status`，再带当前版本 `expected` 和授权执行 `revise`、`takeover` 或 `handback`。交还后按新 work 引用补缺。遇到中断先查原记录，只有人工确认遗留工作已停止，才能在交还时声明 `verified_idle=true`。

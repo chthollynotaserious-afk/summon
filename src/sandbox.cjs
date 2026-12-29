@@ -49,7 +49,7 @@ function git(source,empty,...args){
       stdio:['ignore','pipe','pipe']}).trim();
 }
 const receipt=id=>path.join(root,'stage-'+id+'.json');
-function validate(record){
+function validate(record,snapshot){
   const {dir,files,kind}=record;
   directory(path.dirname(dir));directory(dir);
   const known=new Map(files.map(f=>[f.path,f.sha256]));
@@ -62,7 +62,10 @@ function validate(record){
         check(files.some(f=>f.path.startsWith(rel+'/')),'unexpected folder');
         visit(file,rel+'/');folders.push(file);
       }else{
-        check(known.has(rel)&&hash(bytes(file))===known.get(rel),'candidate changed');
+        check(known.has(rel),'candidate changed');
+        const content=bytes(file);
+        check(hash(content)===known.get(rel),'candidate changed');
+        if(snapshot&&rel!=='.git')snapshot.set(rel,content);
         known.delete(rel);
       }
     }
@@ -152,9 +155,9 @@ function owner(record){
   check(digest===hash(JSON.stringify(record)),'candidate receipt mismatch');
   return source;
 }
-function verifyFiles(record,source,cleaning=false){
+function verifyFiles(record,source,cleaning=false,snapshot){
   const {dir,kind,files}=record,empty=path.join(path.dirname(dir),'hooks');
-  const folders=validate(record);
+  const folders=validate(record,snapshot);
   if(!cleaning){
     directory(source);
     for(const file of files)baseline(source,file);
@@ -172,6 +175,13 @@ function verifyFiles(record,source,cleaning=false){
 function verify(record){
   verifyFiles(record,owner(record));
   return {verified:true,id:record.id};
+}
+// Keep the exact bytes that passed verification. Never pass a path or the
+// worktree's administrative marker to the offline validator.
+function snapshot(record){
+  const source=owner(record),contents=new Map();
+  verifyFiles(record,source,false,contents);
+  return {project:hash(source),files:record.files.map(file=>contents.get(file.path))};
 }
 function remove(record,source){
   const {dir,kind,files}=record,bucket=path.dirname(dir),empty=path.join(bucket,'hooks');
@@ -198,4 +208,4 @@ function recover(id){
   verify(record);
   return record;
 }
-module.exports={stage,verify,dispose,recover};
+module.exports={stage,verify,dispose,recover,snapshot};
