@@ -59,18 +59,25 @@ function decode(raw,expected,step=false){
 // the counts of every step belong to this ticket.
 function searched(raw,expected){
   const rows=raw.trim().split(/\r?\n/),steps=[];
+  let searchEvidence='absent';
   let id;
   for(const row of rows){
     const e=parseStrictJson(row);
     id??=e.sessionID;
     if(e.type==='step_start')steps.push([]);
     check(steps.length&&steps.length<=8&&e.sessionID===id);
-    if(e.type==='tool_use'){check(e.part?.tool==='websearch');continue}
+    if(e.type==='tool_use'){
+      check(e.part?.tool==='websearch');
+      const state=e.part.state;
+      if((!state?.status||state.status==='completed')&&typeof state?.output==='string'&&state.output.trim())searchEvidence='completed';
+      else if(searchEvidence!=='completed')searchEvidence=state?.status==='error'?'failed':'event';
+      continue;
+    }
     steps.at(-1).push(row);
   }
   const read=steps.map((x,i)=>decode(x.join('\n'),expected,i<steps.length-1)),last=read.at(-1),tokens={};
   for(const r of read)for(const [k,n] of Object.entries(r.tokens))tokens[k]=(tokens[k]||0)+n;
-  return {...last,tokens};
+  return {...last,tokens,searchEvidence};
 }
 // The version-specific client counters are mutually exclusive. They may
 // describe context size, not billable usage. Never infer a provider price.

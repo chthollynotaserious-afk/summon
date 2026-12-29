@@ -1302,3 +1302,74 @@ test('quota replan failure reports the unavailable member rather than a format e
   assert(!d.last('state').jobs.some(j=>j.local&&j.body.includes('格式错误')));
   assert.deepEqual(d.f.calls,['kimi']);
 });
+
+test('AGY worker keeps only progress codes and never retries a permission failure',async t=>{
+  const f=fixture(t),view=require('../src/pi/chat-view.cjs');
+  let calls=0,live;
+  require('../src/summon.cjs').relay.mock.mockImplementation(async(q,signal,plugins,notify)=>{
+    calls++;
+    for(const code of ['ready','auth','drive','drive','fixture-secret'])notify(code);
+    const job=f.c.job(1);
+    live=view.assistant(job,job);
+    return {state:'unknown',error:'agy_permission'};
+  });
+  const j=await f.submit({position:'lead',phase:'execute',prompt:'synthetic'});
+  assert.equal(calls,1);
+  assert.match(live.body,/Google Drive/);
+  assert.equal(live.thinking,false);
+  assert.equal(j.state,'unknown');
+  assert.match(view.assistant(j,j).body,/权限不足.*别重复/);
+  f.c.agyProgress(j.id,'reply');
+  assert.deepEqual(f.c.job(j.id).agyStages.map(x=>x.code),['ready','auth','drive']);
+  assert.match(await command(f,'show 1'),/等待原生授权.*\n.*Google Drive.*\n.*权限不足/);
+});
+
+
+test('#75 named roles survive a conflicting proposal and a blind dependency',async t=>{
+  const d=desk(t,{parts:two});
+  await d.ready();
+  await d.act('send',{line:'Codex 做内核，DS 做 UI，最后 Gemini 盲审'});
+  await d.act('answer',{id:d.last('question').id,yes:true});
+  await d.until(()=>d.prompts.some(q=>q.step==='summary'));
+  const jobs=d.prompts.filter(q=>q.position!=='triage');
+  assert.equal(jobs.length,3);
+  const ask=seat=>JSON.parse(jobs.find(x=>x.position===seat).prompt.split('\n').at(-1));
+  assert.equal(ask('review').你的问题,'做内核');
+  assert.equal(ask('work').你的问题,'做 UI');
+  assert.equal(jobs.at(-1).position,'lead');
+  assert.match(ask('lead').你的问题,/独立盲审/);
+  assert.equal(ask('lead').其他成员的回复,undefined);
+  assert.ok(!jobs.some(x=>x.web));
+});
+test('#75 unavailable named member cannot be silently substituted',async t=>{
+  const d=desk(t,{parts:two});
+  await d.ready();d.f.occupy('lead','unknown');
+  await d.act('send',{line:'Codex 做内核，Gemini 做复核'});
+  assert.equal(d.prompts.length,0);
+  assert.match(d.last('note').body,/上一条任务一直没收到结果/);
+});
+test('#75 dynamic aliases, ambiguity and blind isolation even with explicit see',()=>{
+  const {aliases,parse}=require('../src/pi/assignments.cjs');
+  const p={name:'work',route:'red',model:'vendor/azalea-3-luna',free:true};
+  p.aliases=aliases(p,{cli:{label:'Willow'}},{alias:()=> '小月'});
+  for(const name of ['work','azalea','azalea-3-luna','vendor/azalea-3-luna','Willow','小月'])
+    assert.equal(parse(name+' 做接口',[p]).parts[0].seat,'work');
+  assert.throws(()=>parse('小月 做接口',[p,{...p,name:'review'}]),/多个岗位/);
+  assert.throws(()=>parse('小月 做接口，XYZ 做界面',[p]),/未匹配/);
+  const panel=require('../src/pi/gather.cjs');
+  const [q]=panel.requests([{seat:'work',blind:true,ask:'泄露甲',see:[8]}],{goal:'目标',root:{},list:[p],got:[{number:8,output:'泄露乙'}]});
+  assert.doesNotMatch(q.prompt,/泄露|其他成员的回复/);
+});
+
+
+test('#77 blocked dependency never starts, Desk gets authorized alternatives and original goal',async t=>{
+  const d=desk(t,{parts:two});
+  d.f.plan={s:'BLOCKED',result:'空工作区，缺少编译器'};
+  await d.ready();
+  await d.act('send',{line:'Gemini 做排序函数，然后 Codex 做复核'});
+  await d.act('answer',{id:d.last('question').id,yes:true});
+  await d.until(()=>d.prompts.some(q=>q.step==='summary'));
+  assert.deepEqual(d.prompts.map(x=>x.position),['triage','lead','triage']);
+  const summary=d.prompts.at(-1).prompt;
+  for(const s of ['排序函数','依赖失败','子步骤未完成','当前岗位状态','本轮不可派','直接交付'])assert.ok(summary.includes(s),s);
+});

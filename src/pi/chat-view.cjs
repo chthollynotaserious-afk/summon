@@ -9,6 +9,10 @@ function friendly(reason=''){
   const low=/weekly quota below stop line: ([\w-]+)/.exec(reason);
   if(low)return low[1].toUpperCase()+' 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。';
   const messages=new Map([
+    ['paused or task budget spent','任务已暂停或原预算已耗尽，保留原单。'],
+    ['rework limit reached, return to user','已达到两次返工上限，请核对原单。'],
+    ['worker_missing','工作进程已退出，执行结果待核实，请勿重发。'],
+    ['product tests failed or incomplete','检查未通过或不完整，请在原单中核对失败证据。'],
     ['close the settled root assignment','任务尚未结算或已失效。请核对原单状态，勿重复发送。'],
     ['original revision unavailable','这条记录不支持原单重做。需要修改时，请另发一条新消息。'],
     ['use the exact original request','重做需要完整原文，请重新输入原来的请求。'],
@@ -18,7 +22,7 @@ function friendly(reason=''){
     ['run approved product tests before review','请先验证结果，再进行验收。'],
     ['configure a reviewed verification suite first','这个项目还没有配置验证工具。'],
     ['请先处理当前请求','上一条消息仍在处理，请稍后再发。'],
-    ['paused','当前已暂停，请先点右上角的「恢复派活」。'],
+    ['paused','当前已暂停，请先点右上角的「恢复任务」。'],
     ['unknown target or command','没有找到这个成员或命令，输入 @ 可以选人。']
   ]);
   return messages.get(reason)||reason;
@@ -38,18 +42,37 @@ function waitUntil(row,info){
   if(!Number.isFinite(info.started)||!['reserved','running','waiting'].includes(row.state))return Infinity;
   return info.started+(row.position==='triage'?90000:240000);
 }
+// What a member is really doing, from the ticket itself. Never a guess about
+// the model's thoughts and never a made-up percentage.
+function stage(row){
+  if(row.state==='waiting')return '排队中，轮到就开始';
+  if(row.state==='reserved')return '正在发送';
+  if(row.position==='triage')return row.step?.startsWith('summary')?'正在汇总大家的结论':row.step==='replan'?'正在重新安排分工':'正在理解你的需求';
+  if(row.phase==='rework')return '正在按意见修改';
+  if(/^review(\.|$)/.test(row.position||''))return '正在核对结果';
+  return '正在处理';
+}
 function assistant(row,info,loaded=true){
+  if(info.briefFor&&info.output)return {hiddenChat:true,thinking:false,generated:true,body:''};
   const desk=row.position==='triage'&&info.output?deskMessage(info.output):null;
   const running=['reserved','running','waiting'].includes(row.state);
   const hiddenChat=!!desk?.hiddenChat||!loaded&&!running;
   const expired=Date.now()>=waitUntil(row,info);
-  const thinking=!hiddenChat&&running&&!expired&&!row.stopRequested&&!row.reason&&!info.output;
+  const agy=require('./agy-tools.cjs');
+  const progress=running&&!expired&&!row.stopRequested&&agy.stages[info.agyStages?.at(-1)?.code];
+  const reasonCode=info.reason||row.reason;
+  const reasons=require('./native-tools.cjs').reasons;
+  const problem=Object.hasOwn(agy.errors,reasonCode)?agy.errors[reasonCode]:Object.hasOwn(reasons,reasonCode)&&reasons[reasonCode];
+  const thinking=!progress&&!hiddenChat&&running&&!expired&&!row.stopRequested&&!row.reason&&!info.output;
   const generated=!!desk?.generated||!info.output;
   let body='';
   if(!hiddenChat&&!thinking){
-    if(row.state==='unknown')body='结果待核实，请核对原单，勿重复派发。';
+    if(progress)body=progress;
+    else if(row.state==='unknown'&&problem)body=problem+'。执行结果待核实，请查看原单，别重复发送。';
+    else if(row.state==='unknown')body='结果待核实，请核对原单，勿重复派发。';
     else if(row.stopRequested&&running)body=progressText.stopped;
     else if(expired)body='等待时间较长，还没收到结果。请查看原来的记录。';
+    else if(reasonCode==='search_unconfirmed')body='未取得搜索执行证据，未采纳正文。请核对原单。';
     else if(desk)body=desk.body;
     else if((info.reason||row.reason)==='abandoned')body='没收到结果，你已经不等它了。';
     else if(info.output)body=chatReply(info);
@@ -59,7 +82,7 @@ function assistant(row,info,loaded=true){
       body=detail!==reason&&detail?detail:progressText[row.state]||progressText.unknown;
     }
   }
-  return {hiddenChat,thinking,generated,body:text(body)};
+  return {hiddenChat,thinking,generated,...(desk?.plan&&!hiddenChat?{plan:true}:{}),body:text(body)};
 }
 
 // Browser sessions receive snippets only for their own submissions and
@@ -75,4 +98,4 @@ function feed(runtime,board,session){
     return [{number:row.number,hiddenChat,thinking,generated,body:body.length>2000?body.slice(0,1999).toWellFormed()+'…':body}];
   });
 }
-module.exports={friendly,chatReply,assistant,waitUntil,feed};
+module.exports={stage,friendly,chatReply,assistant,waitUntil,feed};

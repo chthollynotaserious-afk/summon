@@ -29,11 +29,17 @@ pub fn set_ui_fonts(app: &super::App) {
     // Slint takes ONE named family and then uses Fontique's system fallbacks.
     // Preserve explicit Slint overrides and the stripped-system fallback.
     if env::var_os("SLINT_DEFAULT_FONT").is_none() && env::var_os("SLINT_FONT_PATH").is_none() {
-        if dir.join("segoeui.ttf").is_file() {
+        let segoe = dir.join("segoeui.ttf").is_file();
+        if segoe {
             app.set_latin_font("Segoe UI".into());
         }
-        if dir.join("msyh.ttc").is_file() || dir.join("msyh.ttf").is_file() {
-            app.set_chinese_font("Microsoft YaHei UI".into());
+        // YaHei has only regular and bold. Noto Sans SC, which ships with current
+        // Windows 11, has the medium weight the interface asks for.
+        if dir.join("NotoSansSC-VF.ttf").is_file() {
+            app.set_chinese_font("Noto Sans SC".into());
+        } else if dir.join("msyh.ttc").is_file() || dir.join("msyh.ttf").is_file() {
+            // Segoe UI for letters and digits; Chinese falls back to YaHei.
+            app.set_chinese_font(if segoe { "Segoe UI" } else { "Microsoft YaHei UI" }.into());
         }
     } else if env::var_os("SLINT_DEFAULT_FONT").map(PathBuf::from)
         == Some(dir.join("NotoSansCJK-Regular.ttc"))

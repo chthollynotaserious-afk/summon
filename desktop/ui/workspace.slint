@@ -1,0 +1,243 @@
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Ink, L, Row, Label, Small, Action, Hit, Rule } from "kit.slint";
+
+component Chip inherits Hit {
+    in property <string> label;
+    in property <string> count;
+    in property <bool> on;
+    hint: root.label + " " + root.count;
+    height: 28px; border-radius: 14px;
+    preferred-width: words.preferred-width;
+    background: root.on ? Ink.accent : root.hover ? Ink.hover : Ink.dim;
+    words := HorizontalLayout {
+        padding-left: 11px; padding-right: 11px; spacing: 6px;
+        Text { text: root.label; font-size: 13px; vertical-alignment: center; color: root.on ? Ink.on-accent : Ink.text; }
+        if root.count != "": Text { text: root.count; font-size: 13px; font-weight: 600; vertical-alignment: center; color: root.on ? Ink.on-accent : Ink.mute; }
+    }
+}
+// Up to three choices that belong to one row.
+component Choices inherits HorizontalLayout {
+    in property <Row> info;
+    callback choose(string);
+    spacing: 6px; alignment: end;
+    if root.info.tag != "": Action { small:true; primary:root.info.enabled; line:!root.info.enabled; label:root.info.tag; clicked=>{root.choose(root.info.key);} }
+    if root.info.origin != "": Action { small:true; line:true; label:root.info.origin; clicked=>{root.choose(root.info.route);} }
+    if root.info.said != "": Action { small:true; line:true; label:root.info.said; clicked=>{root.choose(root.info.full);} }
+}
+component Card inherits Rectangle {
+    in property <Row> info;
+    callback choose(string);
+    background: Ink.card; border-radius: 10px; clip: true;
+    height: max(56px, body.preferred-height);
+    Rectangle { x: 0px; width: 4px; background: root.info.mood == "wait" ? Ink.wait : root.info.mood == "bad" ? Ink.alert : root.info.mood == "ok" ? Ink.ok : root.info.mood == "busy" ? Ink.accent : transparent; }
+    body := HorizontalLayout {
+        padding: 10px; padding-left: 14px; spacing: 10px;
+        if root.info.busy: VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Ink.accent; accessible-role: text; accessible-label: L.t("有新进展","New activity"); } }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 3px; alignment: center;
+            Text { text: root.info.title; color: Ink.text; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+            if root.info.subtitle != "": Text { text: root.info.subtitle; color: Ink.mute; wrap: char-wrap; font-size: 13px; }
+            if root.info.actual != "": Text { text: root.info.actual; wrap: word-wrap; font-size: 13px; font-weight: 600;
+                color: root.info.mood == "bad" ? Ink.alert : root.info.mood == "wait" ? Ink.wait : root.info.mood == "ok" ? Ink.ok : Ink.mute; }
+        }
+        if root.info.stamp != "": Small { text: root.info.stamp; font-size: 13px; }
+        VerticalLayout { alignment: center; Choices { info: root.info; choose(k) => { root.choose(k); } } }
+    }
+}
+// Something said: mine on the right, a member's on the left.
+component Said inherits Rectangle {
+    in property <Row> info;
+    callback choose(string);
+    private property <bool> mine: root.info.mood == "me";
+    height: box.height + foot.preferred-height + 6px;
+    box := Rectangle {
+        width: min(parent.width - 60px, max(words.preferred-width, 120px));
+        x: root.mine ? parent.width - self.width : 0px; y: 0px;
+        height: words.preferred-height;
+        background: root.mine ? Ink.mine : Ink.card; border-radius: 14px;
+        words := VerticalLayout {
+            padding: 11px; padding-left: 14px; padding-right: 14px; spacing: 4px;
+            if !root.mine: Text { text: root.info.title; color: Ink.mute; font-size: 13px; font-weight: 600; }
+            Text { text: root.info.body; color: Ink.text; font-size: 14px; wrap: word-wrap; }
+        }
+    }
+    foot := HorizontalLayout {
+        y: box.height + 3px; width: 100%; height: self.preferred-height; spacing: 8px;
+        alignment: root.mine ? end : start;
+        Choices { info: root.info; choose(k) => { root.choose(k); } }
+        Text { text: root.info.actual + (root.info.actual != "" && root.info.stamp != "" ? "   " : "") + root.info.stamp; color: Ink.mute; font-size: 13px; vertical-alignment: center; }
+    }
+}
+component EventLine inherits HorizontalLayout {
+    in property <Row> info;
+    padding-top: 2px; padding-bottom: 2px; spacing: 10px; alignment: center;
+    Text { text: root.info.stamp; color: Ink.mute; font-size: 13px; }
+    Text { text: root.info.title; color: Ink.mute; font-size: 13px; }
+    if root.info.actual != "": Text { text: root.info.actual; color: Ink.mute; font-size: 12px; font-family: Ink.mono; }
+}
+// A decision: what will happen, then the buttons that decide it.
+component Gate inherits Rectangle {
+    in property <Row> info;
+    callback choose(string);
+    background: Ink.card; border-radius: 12px; border-width: 2px; border-color: Ink.accent;
+    VerticalLayout {
+        padding: 14px; spacing: 9px;
+        Text { text: root.info.title; color: Ink.text; font-size: 15px; font-weight: 650; wrap: word-wrap; }
+        if root.info.body != "": Text { text: root.info.body; color: Ink.text; font-size: 14px; wrap: char-wrap; }
+        HorizontalLayout { alignment: start; Choices { info: root.info; choose(k) => { root.choose(k); } } }
+    }
+}
+component Result inherits Rectangle {
+    in property <Row> info;
+    callback choose(string);
+    background: Ink.card; border-radius: 12px; border-width: 1px; border-color: Ink.ok;
+    VerticalLayout {
+        padding: 14px; spacing: 7px;
+        HorizontalLayout { spacing: 10px;
+            Text { text: root.info.title; color: Ink.text; font-size: 15px; font-weight: 650; horizontal-stretch: 1; wrap: word-wrap; }
+            Text { text: root.info.stamp; color: Ink.mute; font-size: 13px; }
+            Choices { info: root.info; choose(k) => { root.choose(k); } }
+        }
+        if root.info.body != "": Text { text: root.info.body; color: Ink.text; font-size: 14px; wrap: word-wrap; }
+    }
+}
+component Code inherits Rectangle {
+    in property <string> body;
+    background: Ink.panel; border-radius: 8px;
+    HorizontalLayout { padding: 10px; Text { text: root.body; color: Ink.text; font-family: Ink.mono; font-size: 13px; wrap: char-wrap; } }
+}
+// One numbered line. The whole line is the target for a comment.
+component DiffLine inherits Hit {
+    in property <Row> info;
+    private property <bool> head: root.info.mood == "hunk";
+    active: root.info.key != "";
+    hint: root.info.stamp + " " + root.info.actual + " " + root.info.body;
+    border-radius: 0px;
+    height: max(24px, text.preferred-height + 6px);
+    background: root.info.enabled ? Ink.accent.with-alpha(0.28) : root.hover ? Ink.hover : root.info.mood == "add" ? Ink.ok.with-alpha(0.16) : root.info.mood == "del" ? Ink.alert.with-alpha(0.14) : root.head ? Ink.panel : Ink.card;
+    Text { x: 4px; width: 42px; y: 3px; horizontal-alignment: right; text: root.info.stamp; color: Ink.mute; font-family: Ink.mono; font-size: 13px; }
+    Text { x: 50px; width: 42px; y: 3px; horizontal-alignment: right; text: root.info.actual; color: Ink.mute; font-family: Ink.mono; font-size: 13px; }
+    Text { x: 102px; y: 3px; text: root.info.mood == "add" ? "+" : root.info.mood == "del" ? "−" : ""; color: root.info.mood == "add" ? Ink.ok : Ink.alert; font-family: Ink.mono; font-size: 13px; font-weight: 700; }
+    text := Text { x: root.head ? 12px : 118px; y: 3px; width: root.width - self.x - 8px; text: root.info.body; color: root.head ? Ink.mute : Ink.text; font-family: Ink.mono; font-size: 13px; wrap: char-wrap; }
+}
+component Note inherits Rectangle {
+    in property <Row> info;
+    callback choose(string);
+    height: inner.preferred-height + 8px;
+    Rectangle {
+        x: 50px; y: 4px; width: parent.width - 58px; height: inner.preferred-height;
+        background: root.info.provider == "expired" ? Ink.alert-back : Ink.wait-back; border-radius: 10px;
+        inner := HorizontalLayout {
+            padding: 10px; spacing: 10px;
+            VerticalLayout { horizontal-stretch: 1; spacing: 3px;
+                if root.info.title != "": Text { text: root.info.title; color: Ink.mute; font-size: 13px; wrap: char-wrap; }
+                Text { text: root.info.body; color: Ink.text; font-size: 14px; wrap: word-wrap; }
+                Text { text: root.info.actual; color: root.info.provider == "expired" ? Ink.alert : Ink.mute; font-size: 13px; wrap: word-wrap; }
+            }
+            VerticalLayout { alignment: center; Choices { info: root.info; choose(k) => { root.choose(k); } } }
+        }
+    }
+}
+export component ProjectPanel inherits VerticalLayout {
+    in property <[Row]> items;
+    in property <[Row]> filters;
+    in property <[Row]> buttons;
+    in property <string> page;
+    in property <string> heading;
+    in property <string> context;
+    in property <string> preview;
+    // Problems belong next to the button that caused them, not behind the panel.
+    in property <string> message;
+    in property <string> hint;
+    in property <string> send;
+    in-out property <string> goal;
+    private property <bool> typed;
+    callback choose(string);
+    spacing: 9px;
+    // Unsent words survive a restart without a save button.
+    // After sending, show the message that was just sent.
+    private property <bool> sent;
+    Timer { interval: 350ms; running: root.sent; triggered => { root.sent = false; list.viewport-y = min(0px, list.visible-height - list.content-height); } }
+    changed heading => { list.viewport-y = 0px; }
+    // A decision always appears at the top, so go there when one is due.
+    private property <string> due: root.page == "thread" && root.items.length > 0 ? root.items[0].provider : "";
+    changed due => { if root.due == "todo" || root.due == "check" { list.viewport-y = 0px; } }
+    Timer { interval: 600ms; running: root.typed; triggered => { root.typed = false; root.choose("draft"); } }
+    HorizontalLayout {
+        spacing: 5px;
+        Action { small:true; primary:root.page=="threads"||root.page=="thread"||root.page=="review"; label:L.t("讨论串","Threads"); clicked=>{root.choose("threads");} }
+        Action { small:true; primary:root.page=="plans"; label:L.t("计划","Plans"); clicked=>{root.choose("plans");} }
+        Action { small:true; primary:root.page=="plan"; label:L.t("安排修改","Plan changes"); clicked=>{root.choose("plan");} }
+        Action { small:true; primary:root.page=="files"; label:L.t("文件","Files"); clicked=>{root.choose("files");} }
+        Action { small:true; primary:root.page=="access"; label:L.t("权限","Access"); clicked=>{root.choose("access");} }
+        Action { small:true; primary:root.page=="home"; label:L.t("项目","Projects"); clicked=>{root.choose("home");} }
+        Rectangle { horizontal-stretch:1; }
+        if root.page=="home": Action { small:true; line:true; label:L.t("打开文件夹","Open folder"); clicked=>{root.choose("pick");} }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        Text { text:root.heading; color:Ink.text; font-weight:650; font-size:16px; overflow:elide; }
+        if root.context!="": Text { text:root.context; color:Ink.mute; overflow:elide; font-size:13px; }
+    }
+    if root.filters.length > 0: HorizontalLayout {
+        spacing: 6px; alignment: start;
+        for f in root.filters: Chip { label: f.title; count: f.tag; on: f.enabled; clicked => { root.choose(f.key); } }
+    }
+    if root.message!="": Rectangle {
+        private property <bool> calm: root.message.starts-with(L.t("正在打开","Opening"));
+        background: self.calm ? Ink.panel : Ink.alert-back; border-width:1px; border-color: self.calm ? Ink.rule : Ink.alert; border-radius:10px;
+        HorizontalLayout { padding:10px; Text { text:root.message; color:Ink.text; font-size:14px; wrap:word-wrap; } }
+    }
+    if root.preview!="": TextEdit { text:root.preview; wrap:char-wrap; read-only:true; font-size:14px; height: 174px; }
+    list := ScrollView {
+        horizontal-scrollbar-policy:always-off;
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: list.visible-width;
+            spacing: root.page == "review" ? 0px : 7px; alignment:start;
+            for r in root.items: VerticalLayout {
+                if r.mood=="add"||r.mood=="del"||r.mood=="ctx"||r.mood=="hunk": DiffLine { info:r; clicked=>{root.choose(r.key);} }
+                if r.mood=="note": Note { info:r; choose(k)=>{root.choose(k);} }
+                if r.mood=="me"||r.mood=="say": Said { info:r; choose(k)=>{root.choose(k);} }
+                if r.mood=="ev": EventLine { info:r; }
+                if r.mood=="gate": Gate { info:r; choose(k)=>{root.choose(k);} }
+                if r.mood=="result": Result { info:r; choose(k)=>{root.choose(k);} }
+                if r.mood=="code": Code { body:r.body; }
+                if r.mood=="state": Rectangle {
+                    background: r.provider=="todo" ? Ink.wait-back : Ink.panel; border-radius: 10px;
+                    VerticalLayout { padding: 11px; spacing: 3px;
+                        Text { text:r.title; color: r.provider=="todo" ? Ink.wait : Ink.text; font-size:15px; font-weight:650; wrap:word-wrap; }
+                        Text { text:r.subtitle; color:Ink.mute; font-size:13px; wrap:word-wrap; }
+                    }
+                }
+                if r.mood==""||r.mood=="wait"||r.mood=="ok"||r.mood=="bad"||r.mood=="busy": Card { info:r; choose(k)=>{root.choose(k);} }
+            }
+        }
+    }
+    if root.buttons.length > 0: HorizontalLayout {
+        spacing: 6px; alignment: start;
+        for b in root.buttons: Action { small:true; primary:b.enabled; danger:b.mood=="bad"; line:!b.enabled&&b.mood!="bad"; label:b.title; clicked=>{root.choose(b.key);} }
+    }
+    if root.send!="": HorizontalLayout {
+        spacing: 9px;
+        TextEdit { height:72px; text <=> root.goal; wrap:word-wrap; placeholder-text: root.hint; font-size:14px; edited(t)=>{root.typed=true;} }
+        VerticalLayout { alignment:end; Action { primary:true; label:root.send; active:root.goal!=""; clicked=>{root.typed=false;root.sent=root.page=="thread";root.choose("submit");} } }
+    }
+}
+export component ReceiptPanel inherits ScrollView {
+    in property <[Row]> fields;
+    horizontal-scrollbar-policy:always-off;
+    VerticalLayout {
+        spacing:10px;
+        for field in root.fields: Rectangle {
+            clip:true;
+            background:Ink.card; border-radius:12px;
+            VerticalLayout {
+                padding:14px;spacing:7px;
+                Small { text:L.english ? field.origin : field.title; }
+                Text { text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:15px; wrap:char-wrap; }
+            }
+        }
+    }
+}
+

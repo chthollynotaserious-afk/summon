@@ -67,7 +67,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
   const j=c.job(id);
   check(routeKey(route)===j.routeHash&&j.material===digestText(prompt,j.materials),'binding changed');
   if(j.acceptance||j.target==='kimi'&&!j.position)check(j.acceptance&&j.previewDigest===j.material,'unverified final preview');
-  if(!c.claim(id))return;
+  if(!c.claim(id,process.pid))return;
   const permit=()=>c.permit(id);
   const q={id,prompt,permit,preflight:()=>{c.checkBinding(id);return true},phase:j.phase,acceptance:j.acceptance,triage:j.position==='triage',positioned:!!j.position,web:j.web===true};
   try{
@@ -119,11 +119,11 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
           (j.target!=='claude'||route.creditsOff),'unverified Windows route');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
         const a=await require('../summon.cjs').relay({target:j.target,model:j.model,effort:j.effort,
-          authorized:true,credits_off_confirmed:route.creditsOff,disposable:true,mode:'raw',prompt},q.signal,plugins);
+          authorized:true,credits_off_confirmed:route.creditsOff,nativeSearch:j.nativeSearch===true,disposable:true,mode:'raw',prompt},q.signal,plugins);
         const actual=a.provider?.model;
         const matches=!actual||actual===j.model||(j.target==='claude'&&j.model==='opus'&&/^claude-opus-/.test(actual));
         const ok=a.state==='returned'&&matches&&(!a.provider?.effort||a.provider.effort===j.effort);
-        return c.receive(id,ok?{...a,source:'windows-cli'}:{state:'unknown',source:'windows-cli',reason:'inspect_original_windows_turn'});
+        return c.receive(id,ok?{...a,source:'windows-cli'}:{state:'unknown',source:'windows-cli',reason:require('./native-tools.cjs').failure(a)});
       }
       if(route.location==='local'&&j.target==='agy'){
         check(route.localLead&&route.noExtraCost&&(j.position?.split('.')[0]==='lead'||
@@ -132,11 +132,12 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
           route.model==='gemini-4-neon-'+route.effort&&!route.remote,'invalid local Lead');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
         const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,
-          authorized:true,disposable:true,mode:'raw',prompt},q.signal,plugins);
+          authorized:true,disposable:true,mode:'raw',prompt},q.signal,plugins,code=>c.agyProgress(id,code));
         const valid=a.state==='returned'&&(!a.provider?.model||a.provider.model===j.model)&&
           (!a.provider?.effort||a.provider.effort===j.effort);
         return c.receive(id,{...a,state:valid?'returned':'unknown',source:'agy-local',
-          ...(!valid?{reason:'inspect_original_lead'}:{})});
+          ...(!valid?{reason:a.state==='returned'?'agy_mismatch':a.error==='invalid_receipt'?'agy_receipt':
+            Object.hasOwn(require('./agy-tools.cjs').errors,a.error)?a.error:'inspect_original_lead'}:{})});
       }
       result=plugin||windows?await adapter.send(project,route,q,clientRevision):await adapter.send(route,q);
     }finally{clearInterval(timer)}
@@ -156,6 +157,7 @@ function runtime(config){
     return r;
   }
   async function submit(request,prior){
+    c.reconcileWorkers();
     if(request.acceptance&&clients.bound('triage'))clients.verify('triage');
     if(clients.bound(request.position))clients.verify(request.position);
     if(request.acceptance||request.target==='kimi')check(request.acceptance===true&&typeof request.prompt==='string'&&
