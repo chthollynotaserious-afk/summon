@@ -4,6 +4,21 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'pi-address-'));
+// The store captures DatabaseSync at import. Skip disk flushes only for this
+// disposable ledger, keeping real transactions and read-only opens intact.
+const sqlite=require('node:sqlite'),{DatabaseSync}=sqlite;
+try{
+  sqlite.DatabaseSync=class extends DatabaseSync{
+    constructor(file,options){
+      super(file,options);
+      if(file===path.join(home,'room.sqlite')&&!options?.readOnly)
+        this.exec('PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF');
+    }
+  };
+  require('../../src/store.cjs');
+}finally{
+  sqlite.DatabaseSync=DatabaseSync;
+}
 const {controller}=require('../../src/pi/control.cjs');
 const {ask,command}=require('../../src/pi/commands.cjs');
 const {execute}=require('../../src/pi/ui.cjs');
