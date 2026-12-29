@@ -74,7 +74,9 @@ async function run(request,backend=require('./offline-linux.cjs')){
   try{
     result=await work.watch(cancel,allowed,child=>{
       childSignal=child;
-      return backend.execute({files,signal:child});
+      // Recheck approval when the platform is ready to consume input, even
+      // if the regular work cancellation poll has not fired yet.
+      return backend.execute({files,signal:child,allowed});
     });
   }catch{/* A missing receipt cannot prove that the child stopped. */}
 
@@ -99,7 +101,7 @@ async function run(request,backend=require('./offline-linux.cjs')){
     const now=Date.now();
     if(now>=current.expiresAt)return finish('expired','approval_expired');
     if(timer.aborted||now>=current.deadline)return finish('timeout','deadline_reached');
-    if(childSignal?.aborted)return finish('stopped','authorization_lost');
+    if(!childSignal||childSignal.aborted)return finish('stopped','authorization_lost');
     if(result.state==='passed'&&result.evidence?.kind!=='real'){
       const reason=result.evidence?.kind==='simulated'?'simulated_only':'unconfirmed_pass';
       return finish('failed',reason);

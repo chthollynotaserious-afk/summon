@@ -96,7 +96,7 @@ function confirmStart(status,pid){
   return {namespaces:ids,launcherLimits:checkLimits(pid)};
 }
 
-async function execute({files,signal}){
+async function execute({files,signal,allowed=()=>true}){
   const evidence={backend:policy.backend,kind:'declared'};
   const notStarted=(state,reason)=>({state,reason,evidence,local:'not_started'});
   if(signal?.aborted)return notStarted('stopped','cancelled_before_start');
@@ -126,7 +126,7 @@ async function execute({files,signal}){
       clearTimeout(timer);
       clearTimeout(grace);
       signal?.removeEventListener('abort',abort);
-      child.unref();
+      child.unref?.();
       for(const pipe of child.stdio??[])pipe?.unref?.();
       resolve({state:'unknown',reason:'exit_unconfirmed',evidence:{...evidence,kind:'unknown'}});
     };
@@ -206,6 +206,11 @@ async function execute({files,signal}){
           if(Object.hasOwn(status,'child-pid')){
             if(evidence.namespaces)return stop('unknown','duplicate_status');
             Object.assign(evidence,confirmStart(status,child.pid));
+            // Recheck the reservation after setup, even for runs too short
+            // for the periodic cancellation watcher to have fired.
+            let authorized=false;
+            try{authorized=allowed()===true;}catch{/* Lost ledger access. */}
+            if(!authorized||signal?.aborted)return stop('stopped','authorization_lost');
             files.forEach((file,index)=>child.stdio[index+4].end(file));
           }
           if(Object.hasOwn(status,'exit-code')){
