@@ -295,6 +295,13 @@ test('metered desktop registration requires distinct consent and a funded balanc
 
 test('onboarding: find npm bridge without executing shim, bind Desk then members only after review',async t=>{
   const a=setup(t),{op,f,c,answer}=a,dir=f.home('discover');
+  // Discovery resolves npm wrappers against the running Node executable.
+  // Use the fixture's private copy on hosts with a writable tool cache.
+  const savedNode=process.execPath;
+  if(f.a.executable!==savedNode){
+    process.execPath=f.a.executable;
+    t.after(()=>{process.execPath=savedNode});
+  }
   const saved=process.env.PATH;
   process.env.PATH=dir;
   t.after(()=>{process.env.PATH=saved});
