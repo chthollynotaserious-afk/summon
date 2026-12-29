@@ -12,7 +12,7 @@ function proj(d,tag){
  wr(d,'Cargo.toml','[package]\nname = "same"\nversion = "0.5.1-dirty"\n');
 }
 test('project06 isolation conflict undo', {skip: process.platform !== 'win32' && 'requires Windows ProjectBroker'},async t=>{
- const root=fs.mkdtempSync(p.join(os.tmpdir(),'项目06-'));
+ const root=fs.realpathSync.native(fs.mkdtempSync(p.join(os.tmpdir(),'项目06-')));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:50}));
  const ta='TAG_A_0601',tb='TAG_B_0601',pa='Cargo.toml',ja='src/app.js';
  const a=p.join(root,'中文甲','同名'),b=p.join(root,'中文乙','同名'),ha=p.join(root,'外部主页','甲'),hb=p.join(root,'外部主页','乙');
