@@ -36,7 +36,13 @@ function notes(key){
     if(value)items[id]=entry;else delete items[id];
     if(importing)delete legacy[member.model];
   }
-  return {lookup,previous,save};
+  const aliasKey=p=>key+':nickname:'+hash(JSON.stringify([p.route,p.model,p.effort]));
+  const alias=p=>tx(get=>get(aliasKey(p)),true);
+  function rename(p,name){
+    check(p?.model&&p?.route&&/^[\p{L}\p{N}_.-]{1,32}$/u.test(name),'昵称限 1 至 32 个字母、汉字、数字、点、横线或下划线');
+    tx((get,put,del)=>name==='-'?del(aliasKey(p)):put(aliasKey(p),name));
+  }
+  return {lookup,previous,save,alias,rename};
 }
 
 // Twenty most recent settled attempts for this exact pair. Unknown/in-flight

@@ -68,6 +68,9 @@ export struct Row {
     mood: string,
     note: string,
     actual: string,
+    // The stage a member is in and the seconds already spent on it.
+    doing: string,
+    waited: int,
 }
 // The short approval card. An empty title means: show the full envelope.
 export struct Ask {
@@ -134,9 +137,9 @@ export component Action inherits Hit {
     min-width: caption.preferred-width + (root.small ? 10px : 16px);
     height: root.small ? 28px : 35px;
     background: root.danger ? (root.hover ? #a92724 : #c23934) :
-        root.primary ? (root.hover ? Ink.accent-hover : Ink.accent) :
+        root.primary ? (!root.active ? Ink.dim : root.hover ? Ink.accent-hover : Ink.accent) :
         root.hover ? Ink.dim : transparent;
-    opacity: root.active ? (root.pressed ? 0.7 : 1) : 0.45;
+    opacity: root.active ? (root.pressed ? 0.7 : 1) : root.primary ? 1 : 0.45;
     if root.line: Rectangle {
         border-radius: 8px;
         border-width: 1px;
@@ -145,8 +148,8 @@ export component Action inherits Hit {
     caption := Text {
         text: root.label;
         font-size: root.small ? 14px : 16px;
-        font-weight: root.primary || root.danger ? 600 : 450;
-        color: root.danger ? #fff : root.primary ? Ink.on-accent : Ink.text;
+        font-weight: root.primary || root.danger ? 600 : 500;
+        color: root.danger ? #fff : root.primary ? (root.active ? Ink.on-accent : Ink.mute) : Ink.text;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -390,6 +393,8 @@ export component Message inherits Rectangle {
     in property <bool> cjk;
     in property <bool> active;
     in property <bool> thinking;
+    in property <int> beat;
+    private property <int> spent: info.waited + root.beat;
     in property <int> phase;
     in property <bool> open;
     callback clicked();
@@ -397,10 +402,15 @@ export component Message inherits Rectangle {
     callback redo();
     callback recheck();
     callback unfold();
+    callback enter();
     private property <bool> to-check: info.enabled && !info.local && !root.thinking &&
         (info.state == "replied" || info.state == "pending" || info.state == "verified");
     private property <bool> lost: info.state == "unknown";
     private property <bool> long: info.full != "";
+    // Height of the whole text. Only text that is really cut can be unfolded.
+    private property <length> natural;
+    private property <bool> cut: root.long && root.natural > root.fold;
+    private property <length> fold: root.info.parts.length > 0 ? 232px : 210px;
     if !root.info.local: Rectangle {
         accessible-label: L.t("查看任务 #", "Open task #") + root.info.key;
         accessible-role: button;
@@ -479,10 +489,6 @@ export component Message inherits Rectangle {
                 metadata := Small { text: root.info.subtitle + (root.info.subtitle == "" ? "" : "    ") + root.info.stamp + (root.info.local ? "" : "    #" + root.info.key);
                     font-size: 13px; horizontal-stretch: 1; wrap: word-wrap; line-height-factor: 1.1; }
             }
-            if root.info.handoff: HorizontalLayout {
-                alignment: start;
-                Action { label: L.t("打开交接文件", "Open handoff"); line: true; clicked => { root.clicked(); } }
-            }
             if root.thinking: Rectangle {
                 height: 42px;
                 Rectangle {
@@ -498,11 +504,20 @@ export component Message inherits Rectangle {
                                 background: root.phase == i || root.phase < 0 ? Ink.accent : Ink.rule;
                             }
                         }
-                        Label { text: L.t("  收到，在做了。你可以先忙别的。", "  On it. Feel free to do something else."); font-size: 16px; }
+                        Label {
+                            text: "  " + (root.info.doing == "" ? L.t("正在处理", "In progress") : root.info.doing)
+                                + (root.spent < 3 ? "" : root.spent < 60 ? " · " + root.spent + L.t(" 秒", "s")
+                                    : " · " + floor(root.spent / 60) + L.t(" 分 ", "m ") + mod(root.spent, 60) + L.t(" 秒", "s"))
+                                + (root.spent < 30 ? "" : L.t("，可以先忙别的", ". Feel free to do something else"));
+                            font-size: 16px;
+                        }
                     }
                 }
             }
             if !root.thinking && root.info.parts.length == 0: Rectangle {
+                property <length> whole: reply.preferred-height;
+                changed whole => { root.natural = self.whole; }
+                init => { root.natural = self.whole; }
                 height: reply.height + 22px;
                 Rectangle {
                     x: 0px;
@@ -518,12 +533,15 @@ export component Message inherits Rectangle {
                         wrap: word-wrap;
                         color: Ink.text;
                         font-family: root.cjk ? Ink.cjk : "";
-                        font-size: 16px; font-weight: 450; line-height-factor: 1.18;
+                        font-size: 16px; font-weight: 500; line-height-factor: 1.18;
                         overflow: elide;
                     }
                 }
             }
             if !root.thinking && root.info.parts.length > 0: Rectangle {
+                property <length> whole: blocks.preferred-height;
+                changed whole => { root.natural = self.whole; }
+                init => { root.natural = self.whole; }
                 height: root.long && !root.open ? min(blocks.preferred-height, 232px) : blocks.preferred-height;
                 Rectangle {
                     x: 0px; width: root.room;
@@ -544,16 +562,21 @@ export component Message inherits Rectangle {
                                 wrap: word-wrap;
                                 color: Ink.text;
                                 font-family: part.code ? Ink.mono : root.cjk ? Ink.cjk : "";
-                                font-size: part.code ? 15px : 16px; font-weight: part.code ? 400 : 450;
+                                font-size: part.code ? 15px : 16px; font-weight: part.code ? 400 : 500;
                                 line-height-factor: 1.18;
                             }
                         }
                     }
                 }
             }
-            if root.long && !root.thinking: HorizontalLayout {
+            if root.cut && !root.thinking: HorizontalLayout {
                 alignment: start;
                 Action { label: root.open ? L.t("收起", "Show less") : L.t("展开全文", "Show all"); small: true; clicked => { root.unfold(); } }
+            }
+            if root.info.handoff || root.info.actual != "": HorizontalLayout {
+                alignment: start; spacing: 8px;
+                if root.info.actual != "": Action { label: root.info.actual == "plans" ? L.t("查看计划", "Open plan") : L.t("进入讨论串", "Open thread"); primary: true; small: true; clicked => { root.enter(); } }
+                if root.info.handoff: Action { label: L.t("打开交接文件", "Open handoff"); line: true; clicked => { root.clicked(); } }
             }
             if !root.info.local: HorizontalLayout {
                 spacing: 8px;

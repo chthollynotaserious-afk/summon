@@ -300,7 +300,7 @@ pub fn card(b: &wire::Brief, english: bool) -> Option<Ask> {
         ..Default::default()
     };
     if b.kind == "resume" {
-        ask.title = say("恢复派活？", "Resume new tasks?").into();
+        ask.title = say("恢复任务？", "Resume new tasks?").into();
         ask.note = say(
             "之前停住的任务不会自动重发。",
             "Tasks stopped earlier are not sent again.",

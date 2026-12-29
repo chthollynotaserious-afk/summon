@@ -50,15 +50,74 @@ function systemEnv() {
   else env.PATH = process.env.PATH;
   return env;
 }
+function executable(target,cfg){
+  return expand(cfg?.executable || (process.platform==='win32'
+    ? path.join(home,'.local','bin',target+'.exe') : target));
+}
+async function clientInventory(project,route){
+  const target=route.target;
+  try{
+    if(!['codex','claude'].includes(target)||route.location!=='local'||!route.online||!route.authorized)throw Error();
+    let env=systemEnv(),exe,args=[];
+    if(route.windowsText){
+      const win=require('./pi/windows-text.cjs');
+      const {program}=win.verify(project,route);
+      env=win.isolated(program,route);exe=program.executable;args=[...program.args];
+    }else{
+      if(!route.pinnedReview||project!=='summon-local-ai'||!require('./pi/windows-pin.cjs').approved(target))throw Error();
+      if(target==='claude'){
+        const cfg=configured||fs.existsSync(config)?read(config).claude:{};
+        exe=executable(target,cfg);env.CLAUDE_CONFIG_DIR=expand(cfg?.config_dir||path.join(home,'.claude'));
+      }else{
+        exe=require('./paths.cjs').locate('codex_cli');
+        if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME;
+      }
+    }
+    if(!path.isAbsolute(exe))throw Error();
+    Object.assign(env,{DISABLE_AUTOUPDATER:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',CODEX_DISABLE_UPDATE_CHECK:'1'});
+    args.push(target==='claude'?'plugin':'mcp','list','--json');
+    const stdout=await new Promise((resolve,reject)=>{
+      const child=execFile(exe,args,{env,cwd:os.tmpdir(),timeout:8000,maxBuffer:524288,windowsHide:true},
+        (err,out)=>err?reject(Error()):resolve(out));
+      child.stdin?.on('error',()=>{});child.stdin?.end();
+    });
+    checkProxyEcho(stdout);
+    const rows=JSON.parse(stdout);
+    if(!Array.isArray(rows))throw Error();
+    const names=rows.slice(0,40).map(x=>{
+      const label=target==='claude'?x.id??x.name:x.name;
+      if(typeof label!=='string'||!/^[\w.-]{1,56}(?:@[\w.-]{1,48})?$/.test(label)||
+          /token|password|secret|^sk-|^ghp_|[\w-]{32,}/i.test(label))return '名称已隐藏';
+      return label+'（'+(x.enabled===true?'启用':x.enabled===false?'停用':'状态未知')+'）';
+    });
+    return (target==='claude'?'插件 · ':'MCP · ')+(names.join('、')||'无')+(rows.length>40?'…':'');
+  }catch{return '客户端清单未知，未切换到其他账号或客户端。'}
+}
+async function agyInventory(enabled){
+  const tools=require('./pi/agy-tools.cjs');
+  try{
+    const cfg=configured||fs.existsSync(config)?read(config).agy:{};
+    const exe=executable('agy',cfg),env={...systemEnv(),AGY_CLI_DISABLE_AUTO_UPDATE:'true'};
+    if(!path.isAbsolute(exe)&&exe!=='agy')throw Error();
+    const query=args=>new Promise(resolve=>{
+      const child=execFile(exe,args,{env,cwd:home,windowsHide:true,timeout:5000,maxBuffer:262144},
+        (err,out)=>resolve(err?null:out));
+      child.stdin?.on('error',()=>{});child.stdin?.end();
+    });
+    const [mcp,plugins]=await Promise.all([query(['mcp','list']),query(['plugin','list','--json'])]);
+    return tools.report(mcp,plugins,enabled);
+  }catch{return tools.report(null,null,enabled)}
+}
 function command(q,cwd,prior,plugins=false) {
+  if(q.nativeSearch&&(!q.disposable||plugins||prior||q.retain||q.share||q.mode!=='raw'||!['claude','codex'].includes(q.target)))
+    throw Error('invalid search scope');
   if(plugins&&(!q.disposable||prior||q.retain||q.share||q.mode!=='raw'))throw Error('Lead requires a disposable turn');
   const env=cliEnv();
   if(plugins&&process.platform==='win32')env.Path=process.env.Path;
   if(q.target==='codex')return require('./codex.cjs').command(q,env,plugins);
   const c = q.target==='claude';
   const cfg = configured||fs.existsSync(config) ? read(config)[q.target] : {};
-  const exe = expand(cfg?.executable || (process.platform==='win32'
-    ? path.join(home,'.local','bin',q.target+'.exe') : q.target));
+  const exe = executable(q.target,cfg);
   const selection = ['--model',q.model,'--effort',q.effort];
   if (c) {
     Object.assign(env,{CLAUDE_CONFIG_DIR:expand(cfg?.config_dir || path.join(home,'.claude')),
@@ -68,8 +127,8 @@ function command(q,cwd,prior,plugins=false) {
       delete env.CLAUDE_CODE_SAFE_MODE;
       return {exe,env,args:['--print',...selection,'--output-format','json',...session],input:prompt(q)};
     }
-    return {exe,env,args:['--print',...selection,'--output-format','json','--restricted',
-      '--strict-mcp-config','--tools','','--disable-slash-commands',...session],input:prompt(q)};
+    return {exe,env,args:['--print',...selection,'--output-format',...(q.nativeSearch?['stream-json','--verbose']:['json']),'--restricted',
+      '--strict-mcp-config','--tools',...(q.nativeSearch===true?['WebSearch','--allowedTools','WebSearch','--permission-mode','dontAsk']:['']),'--disable-slash-commands',...session],input:prompt(q)};
   }
   const settings = cwd+'.json';
   fs.writeFileSync(settings,JSON.stringify({modelProvider:'',useG1Credits:false,...(plugins?{}:{toolPermission:'strict',
@@ -81,9 +140,9 @@ function command(q,cwd,prior,plugins=false) {
 
 function decode(q,stdout,key,prior,plugins) {
   const c = q.target==='claude';
-  const events = c && !q.share ? [JSON.parse(stdout)] : stdout.trim().split(/\r?\n/).map(s=>JSON.parse(s));
+  const events = c && !q.share && !q.nativeSearch ? [JSON.parse(stdout)] : stdout.trim().split(/\r?\n/).map(s=>JSON.parse(s));
   if(q.target==='codex')return require('./codex.cjs').decode(q,events,plugins);
-  const end = c && q.share ? events.findLast(e=>e.type==='result') : c ? events[0] : events.findLast(e=>e.event==='result')?.result;
+  const end = c && (q.share||q.nativeSearch) ? events.findLast(e=>e.type==='result') : c ? events[0] : events.findLast(e=>e.event==='result')?.result;
   const text = c ? end?.result : end?.response;
   if (typeof text!=='string' || (c ? end.is_error || end.subtype!=='success' : end.status!=='SUCCESS'))
     return {state:'failed',error:'no_valid_provider_reply'};
@@ -92,6 +151,24 @@ function decode(q,stdout,key,prior,plugins) {
   const result = {state:'returned',...receipt(text),
     provider:{model:end.model ?? (models.length===1 ? models[0] : null),effort:end.effort ?? null},
     tokens:Object.fromEntries(Object.entries(end.usage||{}).filter(([k,v])=>/token/i.test(k)&&Number.isSafeInteger(v)))};
+  if(c&&q.nativeSearch){
+    const ids=new Set();
+    let paired=false;
+    for(const event of events){
+      if(!Array.isArray(event.message?.content))continue;
+      for(const part of event.message.content){
+        if(event.type==='assistant'&&part.type==='tool_use'&&part.name==='WebSearch'&&typeof part.id==='string'&&part.id)ids.add(part.id);
+        if(event.type==='user'&&part.type==='tool_result'&&ids.has(part.tool_use_id)&&!part.is_error){
+          const values=typeof part.content==='string'?[part.content]:Array.isArray(part.content)?part.content.map(v=>v.text):[];
+          paired||=values.some(v=>typeof v==='string'&&/https?:\/\/[^\s"<>]+/i.test(v));
+        }
+      }
+    }
+    const requested=ids.size||end.usage?.server_tool_use?.web_search_requests>0;
+    const proof=events.some(e=>e.type==='assistant'&&Array.isArray(e.message?.content)&&
+      e.message.content.some(x=>x.type==='web_search_tool_result'&&Array.isArray(x.content)&&x.content.some(y=>y.type==='web_search_result')));
+    result.searchEvidence=proof||paired?'completed':requested?'event':'absent';
+  }
   if(q.share)result.evidence=require('./media.cjs').evidence(q,events);
   if (q.retain || prior) {
     const ids = new Set(events.flatMap(e=>[e,e.init,e.result].flatMap(v=>
@@ -122,7 +199,8 @@ async function cleanSession(cmd,cwd,stdout){
   return new Promise(resolve=>execFile(cmd.exe,['conversations','clean','--yes',id],
     {cwd,env:cmd.env,windowsHide:true,timeout:15000},err=>resolve(err?'failed':'clean_command_ok')));
 }
-async function relay(q,signal,plugins=false) {
+async function relay(q,signal,plugins=false,notify) {
+  const monitor=q.target==='agy'&&typeof notify==='function'?require('./pi/agy-tools.cjs'):null;
   if(q.disposable&&(q.retain||q.checkpoint))throw Error('no resume');
   if (!['agy','claude','codex'].includes(q.target) || !['raw','creative','engineering'].includes(q.mode)
       || ![q.model,q.effort,q.prompt].every(v=>typeof v==='string' && v.trim())
@@ -145,17 +223,34 @@ async function relay(q,signal,plugins=false) {
     signal?.throwIfAborted();
     let raw;
     const answer=await new Promise(resolve=>{
-      const child = execFile(cmd.exe,cmd.args,{cwd,env:cmd.env,windowsHide:true,...(q.share?{timeout:300000}:{}),maxBuffer:16*1024*1024},
+      const child = execFile(cmd.exe,cmd.args,{cwd,env:cmd.env,windowsHide:true,...(q.share||monitor||q.disposable?{timeout:300000}:{}),maxBuffer:16*1024*1024},
         (error,stdout,stderr)=>{
           if(q.disposable)raw=stdout;
           if (signal?.aborted) {
             const closed=child.exitCode!=null||child.signalCode!=null;
             return resolve({state:closed?'stopped':'unknown',requested,local:closed?'cli_closed':'unconfirmed',remote:'unknown'});
           }
+          if(error&&monitor){
+            let end;
+            for(const line of (stdout||'').trim().split(/\r?\n/).reverse()){
+              try{const e=JSON.parse(line);if(e.event==='result'){end=e.result;break}}catch{}
+            }
+            return resolve({state:'unknown',requested,error:monitor.diagnose(error,stderr,end)});
+          }
+          if(error&&q.disposable&&['codex','claude'].includes(q.target)){
+            const code=require('./pi/agy-tools.cjs').diagnose(error,stderr);
+            return resolve({state:'unknown',requested,error:code.replace(/^agy_/,'client_')});
+          }
           if (error) return resolve({state:'unknown',requested,error:stderr?.trim()==='unsupported'?'unsupported':'cli_failed',code:error.code});
-          try { checkProxyEcho(stdout,cmd.env);resolve({requested,...decode(q,stdout,key,prior?.session,plugins)}); }
+          try { checkProxyEcho(stdout,cmd.env);const decoded=decode(q,stdout,key,prior?.session,plugins);
+            if(monitor&&decoded.state!=='returned'){
+              const end=stdout.trim().split(/\r?\n/).map(s=>JSON.parse(s)).findLast(e=>e.event==='result')?.result;
+              decoded.error=end?.status==='SUCCESS'?'agy_empty':monitor.diagnose(null,stderr,end);
+            }
+            resolve({requested,...decoded}); }
           catch { resolve({state:'unknown',requested,error:'invalid_receipt'}); }
         });
+      if(monitor)monitor.observe(child,notify);
       signal?.addEventListener('abort',()=>child.kill(),{once:true});
       child.stdin.on('error',()=>{}); // A CLI rejecting flags can close stdin before the write.
       child.stdin.end(cmd.input);
@@ -187,7 +282,7 @@ async function shared({id,ticket,room,revision},signal,background=false){
   }catch{result={state:'unknown',error:'launch_or_cleanup_failed'}}
   return db.finish(token,result,background);
 }
-module.exports = {relay,shared,command,cleanSession,systemEnv,cliEnv,checkProxyEcho};
+module.exports = {decode,clientInventory,agyInventory,relay,shared,command,cleanSession,systemEnv,cliEnv,checkProxyEcho};
 if (require.main===module) {
   const controller = new AbortController();
   process.on('SIGINT',()=>controller.abort());

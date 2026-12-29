@@ -92,6 +92,18 @@ fn row(item: &Item) -> Row {
         mood: item.mood.as_str().into(),
         note: Default::default(),
         actual: item.actual.as_str().into(),
+        doing: item.doing.as_str().into(),
+        waited: waited(item.since),
+    }
+}
+fn waited(since: f64) -> i32 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0., |t| t.as_millis() as f64);
+    if since > 0. {
+        ((now - since) / 1000.).clamp(0., 86400.) as i32
+    } else {
+        0
     }
 }
 fn restore(app: &App) {
@@ -121,6 +133,35 @@ fn fit_display(app: &App) {
             (height * scale).round() as u32,
         ));
     }
+}
+// Appear exactly where the previous project's window was, if that spot is
+// still on a screen.
+fn place(app: &App) {
+    let v = std::env::args().skip(2).filter_map(|s| s.parse::<i32>().ok()).collect::<Vec<_>>();
+    let [x, y, w, h, zoomed] = v[..] else { return };
+    let seen = app.window().with_winit_window(|win| {
+        win.available_monitors().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            x + w > p.x + 80 && x < p.x + s.width as i32 - 80 && y >= p.y - 8 && y < p.y + s.height as i32 - 80
+        })
+    });
+    if seen != Some(true) || w < 400 || h < 300 { return; }
+    if zoomed == 1 {
+        app.window().set_maximized(true);
+    } else {
+        app.window().set_position(slint::PhysicalPosition::new(x, y));
+        app.window().set_size(slint::PhysicalSize::new(w as u32, h as u32));
+    }
+}
+// Frames arrive while the state is locked, and `act` takes the same lock.
+// Calling it directly from a frame would freeze the window for good.
+fn act_later(app: &App, action: &'static str, arg: String) {
+    let weak = app.as_weak();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_act(action.into(), arg.into());
+        }
+    });
 }
 fn quit() {
     let _ = slint::quit_event_loop();
@@ -183,7 +224,7 @@ fn present(app: &App, s: &View) {
         app.set_notice("".into());
         app.set_ticket("".into());
         app.set_detail_text("".into());
-        app.set_summary("".into());
+        app.set_receipt_fields(ModelRc::default());app.set_summary("".into());
         app.set_citation("".into());
         app.set_quote(Default::default());
         app.set_picked(Default::default());
@@ -210,6 +251,7 @@ fn present(app: &App, s: &View) {
     app.set_group_name(labels::group(&s.group, title, english).into());
     app.set_project(s.project_name.as_str().into());
     app.set_library_only(s.library_only);
+    app.set_threads_waiting(s.waiting);
     app.set_active_jobs(rows(
         s.activity.iter().filter(|j| !j.local && j.busy),
         List::Activity,
@@ -235,6 +277,7 @@ fn present(app: &App, s: &View) {
     app.set_recent(rows(pending.take(4), List::Ticket, english));
     let messages = s.jobs.iter().take(24).rev().filter(|j| j.visible_message());
     app.set_has_thinking(messages.clone().any(Item::thinking));
+    app.set_beat(0);
     app.set_messages(rows(messages, List::Chat, english));
     app.set_quotas(ModelRc::new(VecModel::from(
         s.quotas
@@ -428,7 +471,6 @@ impl Display {
                     preview::details(details.as_deref().unwrap_or(""), &message, english).into(),
                 );
                 app.set_modal("confirm".into());
-                app.invoke_signal("approval".into());
             }
             Frame::RestoreDraft { group, text } => {
                 if app.get_group().as_str() != group {
@@ -575,7 +617,38 @@ impl Display {
                     }
                 }
             }
-            Frame::Note { title, body, panel, summary } => {
+            Frame::Picked { target, path } => {
+                window_frame::release(app);
+                if path.is_empty() {
+                    return;
+                }
+                if target == "project" {
+                    let mut form = app.get_client_form();
+                    form.folder = path.into();
+                    app.set_client_form(form);
+                } else if app.get_modal().is_empty() {
+                    app.set_modal("reading".into());
+                    act_later(app, "drop", path);
+                }
+            }
+            Frame::Workspace {page,heading,context,preview,items,filters,buttons,hint,send,draft,live} => {
+                // A background update never opens or reopens the panel.
+                if self.confirmation.is_some()||live&&app.get_modal()!="project"{return;}
+                app.set_project_page(page.into());
+                app.set_project_heading(heading.into());
+                app.set_project_context(context.into());
+                app.set_project_preview(preview.into());
+                app.set_project_items(ModelRc::new(VecModel::from(items.iter().map(row).collect::<Vec<_>>())));
+                app.set_project_filters(ModelRc::new(VecModel::from(filters.iter().map(row).collect::<Vec<_>>())));
+                app.set_project_buttons(ModelRc::new(VecModel::from(buttons.iter().map(row).collect::<Vec<_>>())));
+                app.set_project_hint(hint.into());
+                app.set_project_send(send.into());
+                // A background update never replaces words being typed.
+                if let Some(text) = draft { app.set_project_goal(text.into()); }
+                app.set_modal("project".into());
+            }
+            Frame::Note { title, body, panel, summary, fields } => {
+                app.set_receipt_fields(ModelRc::new(VecModel::from(fields.iter().map(row).collect::<Vec<_>>())));
                 app.set_summary(summary.into());
                 app.set_expanded_report(false);
                 if !matches!(title.as_str(),"任务详情" | "任务进度") {
@@ -618,6 +691,7 @@ impl Display {
                 app.set_up_token(token.into());
             }
             Frame::Show => app.invoke_signal("show".into()),
+            Frame::Yield => act_later(app, "yield", "".into()),
             Frame::Notify { event } => app.invoke_signal(event.into()),
             Frame::Quit => quit(),
         }
@@ -663,6 +737,17 @@ impl Display {
                     );
                 }
             }
+            "yield" => {
+                window_frame::hand_over();
+                let mut drafts = std::mem::take(&mut self.drafts);
+                drafts.insert(group, app.get_draft().into());
+                let (at, size) = (app.window().position(), app.window().size());
+                pipe.send(json!({"action":"stash","drafts":drafts,
+                    "goal":if app.get_modal()=="project"{json!(app.get_project_goal().as_str())}else{serde_json::Value::Null},
+                    "place":[at.x,at.y,size.width,size.height,app.window().is_maximized() as i32]}));
+                pipe.flush();
+                quit();
+            }
             "exit" => quit(),
             "mini" => app.invoke_signal("mini".into()),
             "hide" => {
@@ -675,6 +760,13 @@ impl Display {
                 pipe.send(json!({"action":"remember","on":!app.get_remember(),"group":group}))
             }
             "access" => pipe.send(json!({"action":"access","id":arg,"group":group})),
+            "workspace" => {
+                // An older chat notice does not belong to the page being opened.
+                if arg != "draft" {
+                    app.set_notice("".into());
+                }
+                pipe.send(json!({"action":"workspace","group":group,"op":arg,"english":app.get_english(),"goal":app.get_project_goal().as_str()}))
+            }
             "member-note" => {
                 let who = app.get_who();
                 pipe.send(json!({"action":"send","group":group,"noteKey":who.note_key.as_str(),
@@ -772,6 +864,7 @@ impl Display {
                     "arg":app.get_library_query().as_str()}),
                 );
             }
+            "pick" => pipe.send(json!({"action":"pick","target":arg,"group":group})),
             "drop" => pipe.send(json!({"action":"drop","path":arg,"group":group})),
             "clear" | "choose" | "use" => {
                 pipe.send(json!({"action":action,"id":arg,"group":group}))
@@ -1085,6 +1178,17 @@ fn main() -> Result<(), slint::PlatformError> {
     app.window()
         .on_close_requested(|| slint::CloseRequestResponse::HideWindow);
     app.show()?;
+    // Taking over from another project: the user just asked for this window.
+    // Its monitors are known only once the event loop has created it.
+    if std::env::args().len() > 2 {
+        let weak = app.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(20), move || {
+            if let Some(app) = weak.upgrade() {
+                place(&app);
+                app.window().with_winit_window(|w| w.focus_window());
+            }
+        });
+    }
     #[cfg(windows)]
     window_frame::sync(&app);
     shortcuts(&app);

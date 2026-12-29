@@ -60,7 +60,13 @@ fn activity(item: &Item, english: bool) -> String {
 
 fn localized(item: &Item, kind: List, english: bool) -> Row {
     let mut r = translated(item, kind, english);
+    if english && matches!(kind, List::Chat) && item.local && item.key.starts_with("group-") && !item.group_en.is_empty() {
+        r.display_body = item.group_en.as_str().into();
+        r.parts = super::typography::code_parts(&r.display_body);
+        return r;
+    }
     match kind {
+        List::Group => r.title = labels::group(&item.key, &item.title, english).into(),
         List::Member => r.note = activity(item, english).into(),
         List::Task | List::Event => {
             // "Kimi" + fixed phrase + names, all from the ledger.

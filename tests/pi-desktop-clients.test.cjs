@@ -295,6 +295,13 @@ test('metered desktop registration requires distinct consent and a funded balanc
 
 test('onboarding: find npm bridge without executing shim, bind Desk then members only after review',async t=>{
   const a=setup(t),{op,f,c,answer}=a,dir=f.home('discover');
+  // Discovery resolves npm wrappers against the running Node executable.
+  // Use the fixture's private copy on hosts with a writable tool cache.
+  const savedNode=process.execPath;
+  if(f.a.executable!==savedNode){
+    process.execPath=f.a.executable;
+    t.after(()=>{process.execPath=savedNode});
+  }
   const saved=process.env.PATH;
   process.env.PATH=dir;
   t.after(()=>{process.env.PATH=saved});
@@ -420,4 +427,36 @@ test('proxies reach the worker and CLI but echoed values are rejected before sto
     if(!i){assert.equal(j.output.trim(),'present');a.c.closePosition(1)}
     assert(!/synthetic-pass|mock\.invalid|test\.invalid/.test(JSON.stringify([j,a.frames])));
   }
+});
+
+test('folder transfer through verified CLI workers sends only the approved subset and returns a summary',{skip:process.platform!=='win32'},async t=>{
+  const a=setup(t),{f,c,op,answer}=a;
+  const dir=f.home('Folder fixture');
+  f.write(path.join(dir,'A.txt'),'alpha-fixture');
+  f.write(path.join(dir,'B.txt'),'beta-fixture');
+  f.write(f.a.script,[
+    "const raw=require('fs').readFileSync(0,'utf8');",
+    "if(!raw.includes('alpha-fixture')||!raw.includes('beta-fixture')||raw.includes('Folder fixture'))process.exit(15);",
+    "const invite={action:'gather',parts:[{seat:'review',ask:'核对第二份',see:[2]}]};",
+    "console.log(JSON.stringify(raw.includes('member-result')?{action:'chat',reply:'F2 行1 归纳完毕'}:invite));"
+  ].join('\n'));
+  f.write(f.b.script,[
+    "const {version,id,profile,model,effort,prompt}=JSON.parse(require('fs').readFileSync(0,'utf8'));",
+    "if(!prompt.includes('beta-fixture')||prompt.includes('alpha-fixture')||prompt.includes('Folder fixture'))process.exit(16);",
+    "console.log(JSON.stringify({version,id,profile,model,effort,output:'member-result'}));"
+  ].join('\n'));
+  const roles='desk lead work review';
+  const desk=(await a.propose({...a.a,roles})).items[0].origin;
+  await a.propose({...a.b,roles});
+  await a.ask('/summon slot set triage '+desk);await answer();
+  const row=a.last('catalog').items.find(item=>item.title===f.b.label);
+  await op('pick',{id:row.key});await op('join');await answer();
+  const local=await a.ask('请阅读“'+dir+'”并逐份整理');
+  assert(local.message.includes('仅本次授权'));
+  for(const word of ['本次授权','Desk','F2','汇总']){
+    assert(a.last('question').message.includes(word),word);
+    await answer();
+  }
+  assert.deepEqual([1,2,3].map(n=>c.job(n).state),['returned','returned','returned']);
+  assert.match(c.job(3).output,/归纳完毕/);
 });

@@ -91,8 +91,8 @@ fn fill_local(key: &str, args: &[&str], english: bool) -> String {
 }
 
 pub fn group(id: &str, name: &str, english: bool) -> String {
-    if english && id == "default" && name == "默认群 · 终端与旧单" {
-        en(name).into()
+    if id == "default" && name == "默认群 · 终端与旧单" {
+        label(name, english).into()
     } else {
         name.into()
     }

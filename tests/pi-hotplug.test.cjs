@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const home=fs.mkdtempSync(path.join(os.tmpdir(),'desk-swap-'));
+const home=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'desk-swap-')));
 process.env.SUMMON_ROOM_HOME=home;
 const {controller}=require('../src/pi/control.cjs');
 const {attach}=require('../src/pi/desktop.cjs');

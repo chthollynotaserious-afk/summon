@@ -97,6 +97,12 @@ function readConfig(){
       config.clientRevision=catalog.revision;
     }
   }
+  // A deployment can pin the OpenCode Go DeepSeek effort it has verified.
+  const effort=process.env.SUMMON_PI_GO_EFFORT;
+  if(effort&&!config.demo){
+    check(/^[a-z][a-z0-9_-]{0,31}$/.test(effort),'invalid Go effort');
+    for(const route of config.routes)if(route.target==='ds'&&route.pool==='go'&&route.balanceOff&&route.noExtraCost)route.effort=effort;
+  }
   return config;
 }
 module.exports={configure,readConfig};

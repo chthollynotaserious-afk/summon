@@ -731,3 +731,51 @@ test('typed messages are kept only while the user asks for it, and deleted when 
   assert.equal(z.view().remember,false);
   assert.equal(z.view().jobs[0].origin,'');
 });
+
+test('desktop defaults to both named recipients and does not send a probe to either model',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);await w.bind('review',f.b);
+  for(const line of ['先检查所有接入agent可以调用的配置','检查所有已接入成员的沙箱环境','@Lead @Review 你们两个看看你们两可以调用的工具']){
+    await w.send(line);
+    assert.match(w.last('note').body,/本机派单配置/);
+    assert.equal(f.c.board().jobs.length,0);
+  }
+  await w.agree('@Lead @Review 你们两个看看这段代码');
+  await until(()=>f.calls(f.a).length===1&&f.calls(f.b).length===1);
+  await until(()=>f.c.board().jobs.every(x=>x.state==='returned'));
+});
+for(const fail of [false,true])test('desktop ordered pair only continues after a valid first reply '+fail,async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('lead',f.a);await w.bind('review',f.b);
+  const q=await w.preview('@Review @Lead 按顺序检查内容'+(fail?' __wrong__':''));
+  assert.match(q.message,/按点名顺序/);
+  await w.answer(q);
+  await until(()=>f.calls(f.b).length===1);
+  await until(()=>!['running','reserved'].includes(f.c.job(1).state));
+  await w.act('refresh');await w.act('refresh');
+  if(!fail)await until(()=>f.c.board().jobs.length===2&&f.c.job(2).state==='returned');
+  assert.equal(f.calls(f.a).length,fail?0:1);
+  assert.equal(f.c.job(1).position,'review');
+  assert.equal(f.c.board().jobs.length,fail?1:2);
+});
+test('local AGY inventory works without a bound Lead or a model turn',async t=>{
+  const f=setup(t),w=f.connect();
+  const spy=t.mock.method(require('../src/summon.cjs'),'agyInventory',async enabled=>enabled?'unexpected':'fixture inventory');
+  await w.send('AGY 工具状态');
+  assert.equal(spy.mock.callCount(),1);
+  assert.equal(w.last('note').body,'fixture inventory');
+  assert.equal(w.last('note').panel,true);
+});
+
+test('confirmed rejection carries evidence to the original seat and stops unchanged work',async t=>{
+  const f=setup(t),w=f.connect();
+  await w.bind('work',f.a);
+  await w.agree('@Work 整理两列');await settle(f.c,1);
+  const line='/summon revise #1 -- 驳回：缺第二列';
+  const q=await w.preview(line);assert.match(q.details,/缺第二列/);
+  await w.answer(q,false);assert.equal(f.calls(f.a).length,1);
+  await w.agree(line);await settle(f.c,2);
+  const j=f.c.job(2);
+  assert.equal(j.task,f.c.job(1).task);assert.equal(j.repair.number,1);
+  if(j.repair.unchanged)assert.throws(()=>f.c.rework(2),/未改变/);
+});

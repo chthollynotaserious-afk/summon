@@ -34,6 +34,18 @@ Add “Keep the exchange rate from the day of each purchase.” One person might
 
 When one model can finish the job, use it directly. Summon earns its place when you repeatedly carry drafts, questions and decisions between tools.
 
+## Project workspaces on main
+
+Open a project and ask for a change, for example “Rename the Save button to Export and check the result.” Review the proposed files and steps before starting. Each project keeps its own history.
+
+- Follow independent tasks in separate threads. Pause one, add a note or change the reviewer without stopping the others.
+- Preview local documents and check which excerpts will go to each member. An independent reviewer can work from the brief without seeing another answer.
+- Review edits line by line, approve file changes and check run results. Undo restores eligible edits. It cannot undo side effects from commands.
+
+**Windows source builds** need the project helper for file selection and edits. Run `node desktop/build-broker.cjs` from the repository root with the .NET Framework 4.x compiler before launching. The helper manages files and child processes. Commands run with your permissions. Try a disposable project first.
+
+These changes are on main. The previous preview download is unchanged.
+
 ## Desktop app · 1.1.0-preview.2
 
 [Windows guide](desktop/PREVIEW.en.md)

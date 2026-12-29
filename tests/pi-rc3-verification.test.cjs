@@ -711,3 +711,42 @@ test('a compatible product and matching source label cannot establish a mixed pr
   for(const msg of seen)assert.match(msg,/独立核对前提/);
   assert.match(shown,/执行者判断[^\n]*证据支持/);assert.match(shown,/已验收产物[^\n]*仅限必测项/);
 });
+
+test('real failed suite feeds a bounded repair on the original route and invalidates prior review',async()=>{
+  const suiteConfig=hostFor(pin(suite(good))).config.suite;
+  const system=runtime({...config,suite:suiteConfig}),sent=[],goal='return a currency configuration';
+  const host={...system,submit:async(q,prior)=>{
+    const j=system.c.reserve({...q,viaPi:true},prior);
+    assert.ok(c.claim(j.id)&&c.permit(j.id));sent.push(j);
+    c.receive(j.id,{state:'returned',output:prior?fixture.output:fixture.output.replaceAll('GBP','USD')});
+    return {id:j.id};
+  }};
+  await require('../src/pi/commands.cjs').ask(host,'@codex '+goal,yes,'work');
+  const first=sent[0];
+  await assert.rejects(command(host,'verify '+first.number,yes));
+  const original=c.job(first.id);
+  assert.equal(original.verification.state,'failed');
+  assert.deepEqual(original.verification.failure.failed,[1]);
+  await command(host,'revise #'+first.number+' '+goal,yes);
+  const next=sent[1];
+  assert.equal(next.task,first.task);assert.equal(next.route,first.route);
+  assert.ok(next.prompt.includes(original.verification.failure.log));
+  assert.ok(!next.prompt.includes('AssertionError'));
+  await assert.rejects(command(host,'review '+next.number,yes));
+  await command(host,'verify '+next.number,yes);
+  assert.equal(c.job(next.id).accepted,undefined);
+  assert.ok(JSON.parse(await command(host,'review '+next.number,yes)).accepted);
+});
+
+test('startup fences a changed candidate and an interrupted verifier without replay',()=>{
+  const j=job();
+  const child=spawnSync(process.execPath,['-e',
+    'require("./src/pi/control.cjs").controller(JSON.parse(process.argv[1])).verification(process.argv[2])',JSON.stringify(config),j.id],
+    {windowsHide:true,cwd:path.resolve(__dirname,'..')});
+  assert.equal(child.status,0);
+  assert.equal(c.job(j.id).verification.state,'checking');
+  c.reconcileWorkers();assert.equal(c.job(j.id).verification.reason,'verifier_missing');
+  fs.appendFileSync(j.file,'changed');
+  c.reconcileWorkers();assert.equal(c.job(j.id).verification.reason,'candidate_drift');
+  assert.throws(()=>c.rework(j.id));
+});

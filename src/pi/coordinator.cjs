@@ -186,6 +186,7 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
       }
       problem='单号不存在或已读完，请根据现有回件收尾。';
     }
+    if(p.fixed&&p.round===0&&d?.action!=='gather')return finish(p,'Desk 未按指定分工生成计划，未改派。');
     if(d?.reply&&d.action!=='note'){
       const rows=p.until?evidence(p,d):'';
       const missing=p.until?gaps(p,rows):[];
@@ -198,7 +199,9 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
       }
       problem='以下要求缺少状态或有效依据：'+missing.join('、');
     }else if(d?.action==='gather'){
+      if(p.fixed&&p.round>0)return finish(p,'指定分工已结束，未授权追加或替换成员。');
       const list=listed(p);
+      if(p.fixed)d.parts=require('./assignments.cjs').enforce(p.fixed,d.parts,list);
       problem=gather.blocked(d.parts.map(x=>x.seat),list.map(x=>p.until&&x.why==='额度不足'?{...x,free:true}:x),p.left)||
         (d.parts.some(x=>x.see?.some(n=>!p.got.some(y=>y.number===n)))?'see 里有不存在的单号':'');
       if(!problem){
@@ -248,6 +251,15 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
       if(['reserved','running','waiting'].includes(j.state))continue;
       if(j.state==='returned'&&j.output){
         memory.index(p,x,j);
+        let report;
+        try{report=require('../strict-json.cjs').parseStrictJson(j.output)}catch{}
+        if(['BLOCKED','PARTIAL'].includes(report?.s)||/^BLOCKED\b/.test(j.output.trim())){
+          const partial=report?.s==='PARTIAL'||/编译器|无法编译|缺少编译|未安装|空工作区|工作区为空|目录为空|compiler|empty workspace/i.test(j.output);
+          p.problem='#'+j.number+(partial?' 有子步骤未完成，区分交付和运行验证。':' 报告阻塞，核对是否确实阻止整单。')+
+            '先核对用户给定的目标、约束和最新补充，检查当前可用成员与只读替代路径，能继续就完成可做部分。不能用成员自述代替授权或要求用户重述已有信息。';
+          if(report?.s!=='PARTIAL')p.got.at(-1).blocked=true;
+          p.assessBlock=true;
+        }
         try{if(!j.closed)c.closePosition(j.id)}catch{}
       }else p.failed.push(x.seat+' #'+x.number+' 未交回');
       p.parts.splice(p.parts.indexOf(x),1);
@@ -272,7 +284,7 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
     for(const x of [...p.queue]){
       const deps=x.after||[];
       if(deps.some(n=>p.parts.concat(p.queue).some(a=>a.seat===n)))continue;
-      const prior=p.got.filter(a=>a.round===p.round&&deps.includes(a.seat));
+      const prior=p.got.filter(a=>!a.blocked&&a.round===p.round&&deps.includes(a.seat));
       if(prior.length!==deps.length){
         p.failed.push(x.seat+' 因依赖失败未开始');p.queue.splice(p.queue.indexOf(x),1);schedule();continue;
       }
@@ -290,7 +302,7 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
         p.failed.push(x.seat+' 未开始，'+(seat?.why||'成员不可用'));
         p.queue.splice(p.queue.indexOf(x),1);schedule();continue;
       }
-      const see=[...(x.see||[]),...prior.map(a=>a.number)];
+      const see=x.blind?[]:[...(x.see||[]),...prior.map(a=>a.number)];
       const [q]=gather.requests([{...x,see}],{...p,list,got:p.got.filter(a=>see.includes(a.number)).map(a=>memory.read(c,p,a))});
       return send(p,q);
     }
@@ -303,9 +315,15 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
     if(desk?.state==='busy'||c.board().blockedTargets.includes(desk?.target)){p.wait='等待 Desk 空闲或额度恢复';return}
     check(p.spent<p.budget,'task budget spent');
     if(p.limits&&p.wakes>=p.limits.kimi)return finish(p,'Desk 唤醒次数已到上限');
+    if(p.fixed&&p.round>0)p.last=true;
     p.left=p.last||p.limits&&p.wakes+1>=p.limits.kimi?0:Math.max(0,Math.min(p.budget-p.spent-2,(p.limits?.members??Infinity)-p.workers));
     const list=p.left?listed(p):[];
-    const prompt=(p.initial||p.replan?'你是 Summon 的 Desk。'+(p.problem||'')+'只输出 JSON。需要协作时最多请 '+p.left+' 人次。'+gather.rule(list)+' 无需协作可直接 {"action":"chat","reply":"结论"}。以下是资料：'+JSON.stringify({需求:p.goal,本机信息:p.facts}):gather.nextPrompt({...p,list,...memory.context(c,p)}))+instructions(p);
+    if(p.assessBlock){
+      const state=gather.roster(runtime,skip).map(x=>[x.name,x.why||'空闲',list.some(y=>y.name===x.name&&y.free)?'可选':'本轮不可派']);
+      p.problem+=' 当前岗位状态（不扩大授权）'+JSON.stringify(state)+'。如无需工具即可补足正文，直接交付，单列未运行项。';
+      delete p.assessBlock;
+    }
+    const prompt=(p.initial||p.replan?'你是 Summon 的 Desk。'+(p.problem||'')+'只输出 JSON。需要协作时最多请 '+p.left+' 人次。'+gather.rule(list)+require('./assignments.cjs').hint(p.fixed)+' 无需协作可直接 {"action":"chat","reply":"结论"}。以下是资料：'+JSON.stringify({需求:p.goal,本机信息:p.facts}):gather.nextPrompt({...p,list,...memory.context(c,p)}))+instructions(p);
     return send(p,{position:'triage',phase:'plan',task:p.root.task,expectRoute:p.desk,prompt,
       ...(p.initial?{step:'main',night:{calls:p.budget,until:p.until,paid:p.paid}}:{parent:p.root.id,background:true,step:'summary'+(p.asked?'-'+(p.asked+1):'')})});
   }

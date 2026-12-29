@@ -10,6 +10,7 @@ use std::thread;
 #[serde(default)]
 pub struct Item {
     pub handoff: bool,
+    pub group_en: String,
     pub impression: String,
     pub legacy_note: bool,
     pub note_key: String,
@@ -41,6 +42,8 @@ pub struct Item {
     pub said: String,
     pub mood: String,
     pub doing: String,
+    // When the request started, in Unix milliseconds. Display only.
+    pub since: f64,
     pub actual: String,
     #[serde(rename = "forPosition")]
     pub for_position: String,
@@ -135,12 +138,16 @@ pub struct View {
     pub cli_error: bool,
     pub running: i32,
     pub unresolved: i32,
+    // Threads that need the person, wherever the side panel is.
+    #[serde(default)]
+    pub waiting: i32,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Frame {
     State(Box<View>),
+    Workspace { page:String, heading:String, context:String, preview:String, items:Vec<Item>, #[serde(default)] filters:Vec<Item>, #[serde(default)] buttons:Vec<Item>, #[serde(default)] hint:String, #[serde(default)] send:String, #[serde(default)] draft:Option<String>, #[serde(default)] live:bool },
     Question {
         id: String,
         message: String,
@@ -156,6 +163,8 @@ pub enum Frame {
         panel: bool,
         #[serde(default)]
         summary: String,
+        #[serde(default)]
+        fields: Vec<Item>,
     },
     Catalog {
         stage: String,
@@ -215,12 +224,23 @@ pub enum Frame {
     },
     Cancel,
     Show,
+    // A path chosen in the system dialog.
+    Picked {
+        target: String,
+        path: String,
+    },
+    // Hand the one window over to another project, keeping unsent words.
+    Yield,
     Quit,
 }
 
 #[derive(Clone)]
 pub struct Pipe(mpsc::Sender<Value>);
 impl Pipe {
+    pub fn flush(&self) {
+        // The writer thread owns stdout. Give the last message time to leave.
+        thread::sleep(std::time::Duration::from_millis(120));
+    }
     pub fn send(&self, message: Value) {
         if self.0.send(message).is_err() {
             let _ = slint::quit_event_loop();

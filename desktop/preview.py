@@ -32,7 +32,9 @@ def package():
     binary=Path(os.environ['CARGO_TARGET_DIR'])/target/'bundle'/'summon-desktop.exe'
     entries={n:(root/n).read_bytes() for n in pkg.FILES if n.startswith('src/') or n in (
         'LICENSE','plugins/summon/skills/delegate/SKILL.md',
-        'scripts/desktop.cjs','scripts/deepseek-balance.cjs','scripts/pi-verify.cjs')}
+        'scripts/desktop.cjs','scripts/deepseek-balance.cjs','scripts/read-doc.cjs','scripts/read-document.py','scripts/pi-verify.cjs')}
+    entries['src/pi/ProjectBroker.exe']=(root/'src/pi/ProjectBroker.exe').read_bytes()
+    entries['licenses/logos.md']=(root/'ui/logos/NOTICE.md').read_bytes()
     entries['Summon.exe']=binary.read_bytes()
     assert entries['Summon.exe'].startswith(b'MZ') and version.encode() in entries['Summon.exe']
     for img in (root/'ui/avatars').glob('*.png'):

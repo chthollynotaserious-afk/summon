@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {check}=require('../store.cjs');
 // Shared, bounded read of a selected UTF-8 file. No symlinks, hard links,
 // named pipes or changes between stat, open and the final byte.
-function regular(file,max){
+function bytes(file,max){
   check(path.isAbsolute(file)&&!file.startsWith('//')&&!file.startsWith('\\\\')&&fs.realpathSync.native(file)===file);
   const st=fs.lstatSync(file);
   check(st.isFile()&&st.nlink===1&&st.size>0&&st.size<=max);
@@ -20,7 +20,11 @@ function regular(file,max){
       check(n);off+=n;
     }
     verify();check(fs.realpathSync.native(file)===file);
-    return {raw:new TextDecoder('utf8',{fatal:true}).decode(buf),updated:new Date(st.mtimeMs).toISOString()};
+    return {buf,updated:new Date(st.mtimeMs).toISOString()};
   }finally{fs.closeSync(fd)}
 }
-module.exports={regular};
+function regular(file,max){
+  const {buf,updated}=bytes(file,max);
+  return {raw:new TextDecoder('utf8',{fatal:true}).decode(buf),updated};
+}
+module.exports={regular,bytes};

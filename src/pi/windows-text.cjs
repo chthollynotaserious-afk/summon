@@ -194,4 +194,4 @@ async function send(project,r,{signal,permit,prompt,preflight}){
   return run({...p,args:[...p.args,...d.args]},isolated(p,r),prompt,signal,permit,
     bytes=>decode(bytes,r,[login,d.accountSha256,d.executable,d.home,d.script]));
 }
-module.exports={inspect,trust,revoke,catalog,verify,fingerprint,send};
+module.exports={isolated,inspect,trust,revoke,catalog,verify,fingerprint,send};

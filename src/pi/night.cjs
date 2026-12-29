@@ -61,6 +61,8 @@ async function setup({input,r,runtime,group,options,confirm}){
   if(+end<=Date.now())end.setDate(end.getDate()+1);
   check(require('./coordinator.cjs').requirements(goal).length,'请写明需求');
   const facts=m[5]?text(await runtime.machine()).slice(0,1200):'';
+  const fixed=require('./assignments.cjs').parse(goal,r.seats(true));
+  if(fixed)check(fixed.parts.length<=limits.members&&limits.kimi>=2&&budget>=fixed.parts.length+2,'指定分工超出值守预算，未派发。');
   const list=r.seats(true).filter(x=>x.free||x.why==='额度不足');
   const desk=c.positions().find(x=>x.name==='triage');
   check(desk?.route,'Desk 未配置');
@@ -75,7 +77,7 @@ async function setup({input,r,runtime,group,options,confirm}){
   const fees=[{name:'Desk',meter:deskMeter},...list].filter(x=>x.meter)
     .map(x=>x.name+' · '+require('./metered.cjs').label(x.meter));
   const msg='只读无人值守 · 成员 ≤ '+limits.members+' · Desk ≤ '+limits.kimi+' · 合计 ≤ '+budget+' · 周收尾 '+finish+'% · 五小时 '+prefs.five+'% · '+end.toLocaleString()+' 停派，已发请求可晚到。关窗继续，STOP 终止。任务和进度保存在本机。\n'+
-    'Desk 按需选择成员，成员可互相参考回复。\n'+[desk,...list].map(x=>[x.name,x.model,x.effort,x.web?'可联网':''].join(' ')).join('\n')+'\n电脑配置：'+(facts||'不提供');
+    (fixed?'已指定 '+fixed.parts.map(x=>x.seat+' '+x.ask).join('、')+'，盲审不附带其他回件。\n':'Desk 按需选择成员，盲审不转交他人评价。\n')+[desk,...list].map(x=>[x.name,x.model,x.effort,x.web?'可联网':''].join(' ')).join('\n')+'\n电脑配置：'+(facts||'不提供');
   const notice=subscriptions.length?'\n套餐默认不参与值守。逐项勾选前请核实服务商允许自动化及非交互调用。':'';
   check(await confirm(msg+notice+(fees.length?'\n'+fees.join('\n')+'\n默认排除按量付费。':''),undefined,{kind:'night',text:input,subscriptions:subscriptions.map(x=>(x===desk?'Desk':x.name)+' · '+x.model)}),'未授权，未派发');
   check(JSON.stringify(before)===JSON.stringify(bindings(runtime,names)),'绑定已更改，请重新确认。');
@@ -84,9 +86,10 @@ async function setup({input,r,runtime,group,options,confirm}){
   const paid=fees.length>0&&options.paid===true;
   check(!deskMeter||paid,'Desk 按量付费，未勾选授权，未派发。');
   const cast=list.filter(x=>allowed(x)&&(!x.meter||paid)).map(x=>x.name);
+  if(fixed)check(fixed.parts.every(x=>cast.includes(x.seat)),'指定成员未获本次授权，不改派。');
   const pins=bindings(runtime,['triage',...cast]);
   check(+end>Date.now(),'已到停止时间');
-  options.gathered({group,paid,goal,limits,root:{task:randomUUID()},facts,parts:[],queue:[],at:0,initial:true,until:+end,
+  options.gathered({group,paid,goal,fixed,limits,root:{task:randomUUID()},facts,parts:[],queue:[],at:0,initial:true,until:+end,
     failed:[],cast,bindings:pins,budget,spent:0,round:0,got:[],missing:[],asked:0,workCap:workCap(goal),desk:desk.route});
   return '已安排，停止时间 '+end.toLocaleString();
 }

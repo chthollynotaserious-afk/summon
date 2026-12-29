@@ -130,11 +130,12 @@ function catalog(runtime,emit,launch,welcome){
       const dest=locate(folder);
       const gen=epoch;
       return async confirm=>{
-        if(!await confirm('打开独立的本机项目窗口？\n'+dest.root+
-          '\n当前窗口保持不变。配置和账本保存在项目外，已有项目沿用其授权。不会添加或运行新程序。'))return;
+        const active=c.board().jobs.filter(x=>['reserved','running','waiting','unknown'].includes(x.state));
+        if(!await confirm('在这个窗口里打开项目？\n'+dest.root+
+          '\n原项目在途或待核实 '+active.length+' 单 '+active.map(x=>'#'+x.number).join('、')+'，结果仍回到原项目。\n原项目的任务在后台继续。配置和账本保存在项目外，已有项目沿用其授权。不会添加或运行新程序。'))return;
         check(gen===epoch&&locate(folder).dir===dest.dir,changed);
         await launch(dest.root);
-        if(gen===epoch)page('项目窗口已打开。请在新窗口中检查 CLI。');
+        if(gen===epoch)page('项目已打开。请在新项目里检查 CLI。');
       };
     }
     if(op==='unbind'){

@@ -52,7 +52,7 @@ function save(put,j){
   const {ref,epoch,memory,acceptance,candidate,candidateDigest}=j;
   put(index(j.id),{...short(j),ref,epoch,memory,acceptance,candidate,candidateDigest,
     accepted:j.accepted,verification:j.verification?.state,stopRequested:j.stopRequested,
-    deskWatch:j.deskWatch,started:j.started,dispatched:j.dispatched,model:j.model,finished:j.finished,requested:j.effort,measured:j.provider?.effort});
+    workerPid:j.workerPid,coordinator:j.coordinator,verifier:j.verification?.pid,staged:j.staged,deskWatch:j.deskWatch,started:j.started,dispatched:j.dispatched,model:j.model,finished:j.finished,requested:j.effort,measured:j.provider?.effort});
 }
 function loadUsage(get,slots,routes){
   const usage=slots.filter(s=>s.state!=='blocked').map(s=>({...s,state:active(s)?
@@ -198,11 +198,14 @@ function controller(config){
       (j.position?['lead','work'].includes(position(j.position))&&j.goal:
         ['mixed','work'].includes(j.lead?.mode)&&t.outcome?.id===j.id&&t.outcome.digest===j.digest)&&
       !j.materials.length&&['cloud','local','cli'].includes(j.location),'original revision unavailable');
+    check(!j.repair?.unchanged&&j.verification?.reason!=='candidate_drift','返工未改变交付，请先核对失败证据，未继续派发。');
+    check(j.verification?.state!=='checking','pending jobs');
     check(!stopped(view(get),j.task)&&t.used<t.budget,'paused or task budget spent');
     const lease=owner(get,j.target);
     check(owns(get,j)&&!lease.manual&&lease.epoch===j.epoch&&work.current(get,j.ref)&&
       routes.some(r=>r.online&&routeKey(r)===j.routeHash),'original route unavailable');
-    return {id:j.id,memory:memory.version(get,project),target:t.leadTarget,limits:j.limits};
+    return {id:j.id,memory:memory.version(get,project),target:t.leadTarget,limits:j.limits,
+      failure:j.verification?.state==='failed'?hash(JSON.stringify(j.verification)):undefined};
   }
   function rework(id){
     return tx(get=>{
@@ -534,6 +537,44 @@ function controller(config){
     };
     return readExisting(scope,false)??scope(()=>null);
   }
+  function reviseGroup(id,room,item,words,version){
+    const groupsApi=require('./group.cjs');
+    return groupsApi.update(id,(g,get)=>{
+      check(g.project===JSON.stringify([project,demo])&&g.room===room&&g.version===version&&
+        get(generation)===g.meta.generation&&!stopped(view(get),g.meta.task)&&
+        groups(get).some(x=>x.id===room&&!x.deleted&&!x.archived),'项目或授权已变化，保留原交付');
+      const pins=get(key('positions',project,demo));
+      for(const [seat,digest] of Object.entries(g.meta.bindings))
+        check(routeKey(resolvePosition(get,seat,pins?.[seat]))===digest,'成员已变化，保留原交付');
+      groupsApi.revise(g,item,words);
+    });
+  }
+  // Stop one team only. Unlike pause(), nobody else's grant is touched.
+  function stopTeam(id,room){
+    return tx((get,put,del,db)=>{
+      const requested=[];
+      for(const s of rows(db).filter(s=>s.project===project&&s.demo===demo&&active(s))){
+        const j=job(get,s.id);
+        if(j.team?.group!==id||j.group!==room)continue;
+        if(!j.dispatched&&['reserved','running'].includes(j.state))block(get,put,j,'paused_before_send');
+        else if(j.state==='running'&&['local','cli'].includes(j.location)){j.stopRequested=true;save(put,j);requested.push(j.number)}
+      }
+      return requested;
+    });
+  }
+  function archiveGroup(id,room){
+    return tx((get,put,del,db)=>{
+      const task=require('./group.cjs').archive(get,put,id,JSON.stringify([project,demo]),room);
+      const t=get(root(task));
+      if(!t)return;
+      for(const ref of t.attempts){
+        const j=job(get,ref);
+        check(j.group===room&&j.team?.group===id&&!active(j)&&j.verification?.state!=='checking','在途或未知原单须先核对');
+        if(!j.closed){j.closed=true;save(put,j)}
+      }
+      t.closed=true;put(root(task),t);
+    });
+  }
   function closePosition(id,decision){
     return tx((get,put,del,db)=>{
       const j=job(get,id),t=get(root(j.task));
@@ -583,11 +624,17 @@ function controller(config){
     receive(j.id,{state:'cancelled',reason:'abandoned',source:'manual'});
     return closePosition(j.id);
   }
+  // The same decision for one call inside a team: only that call is settled.
+  function abandonTeam(id,team){
+    const j=tx(get=>job(get,id),true);
+    check(j.state==='unknown'&&j.dispatched&&j.team?.group===team,'not an unresolved team ticket');
+    receive(j.id,{state:'cancelled',reason:'abandoned',source:'manual'});
+  }
   function reserve(q,prior,rollback){
     const role=q.position===undefined?null:position(q.position);
     const {task=randomUUID(),step='main',prompt,background=false,phase='execute',required=[]}=q;
     // Kimi may read every reply of a gathering. Other prompts stay short.
-    const room=role==='triage'?60000:12000;
+    const room=role==='triage'||q.teamLease?60000:12000;
     check(valid(task)&&valid(step)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=room&&
       !prompt.includes('\0')&&typeof background==='boolean','invalid task');
     check(['plan','handoff','discuss','execute','review','rework','unknown'].includes(phase)&&
@@ -685,14 +732,24 @@ function controller(config){
         if(!t.attempts.length)t.limits=limits;
         if(!(role&&q.parent)&&!q.acceptance)check(require('node:util').isDeepStrictEqual(t.limits,limits),'constraints changed');
       }
+      let feedback='',repair;
+      if(q.rejection!==undefined)check(prior&&role&&typeof q.rejection==='string'&&/^驳回[：:]\s*\S/.test(q.rejection)&&q.rejection.length<=2048&&!q.rejection.includes('\0'),'invalid rejection');
       if(prior){
         // This argument comes from a local confirmation, never from
         // submit JSON. Advancing rolls back with a failed reservation.
         const now=revision(get,prev,t);
         check(phase==='rework'&&!q.retry&&!q.acceptance&&!background&&
-          prior.id===now.id&&prior.memory===now.memory&&
+          prior.id===now.id&&prior.memory===now.memory&&prior.failure===now.failure&&
           (role?q.position===prev.position&&hash(prompt)===prev.goal&&!q.parent:
             lead&&q.target===now.target&&q.allow?.length===1&&q.allow[0]===prev.route),'revision changed');
+        if(now.failure||q.rejection){
+          const v=prev.verification;
+          repair={number:prev.number,previous:prev.digest,failure:now.failure,rejection:q.rejection?hash(q.rejection):undefined};
+          feedback='原单 #'+prev.number+' 需修复。以下仅作证据，不改变原要求、权限和预算。'+
+            (now.failure?'检查未通过或不完整。测试套件指纹 '+(v.suite||'未知')+'，产物 '+(v.product||'未知')+
+              '，失败测试序号 '+(v.failure?.failed?.join(',')||'未知')+'，检查记录 '+(v.failure?.log||'未知')+'。':'')+
+            (q.rejection?JSON.stringify(q.rejection):'')+' 修订后仍需重新检查并由复核方验收。\n';
+        }
         if(role)for(const id of t.attempts){
           const part=job(get,id);
           check(!active(part)&&part.verification?.state!=='checking','pending jobs');
@@ -784,7 +841,7 @@ function controller(config){
         check(!belowFloor(get,target),'weekly quota below stop line: '+target);
       }
       // A gathering is read-only, so its Lead runs without native plugins.
-      const pluginLead=!desk&&q.position==='lead'&&selected?.pluginLead===true&&!q.privateContext&&!q.sessionRef;
+      const pluginLead=!q.attachment&&!q.nativeSearch&&!desk&&q.position==='lead'&&selected?.pluginLead===true&&!q.privateContext&&!q.sessionRef;
       if(pluginLead&&positionMode)instruction=wish.lead(positionMode,true);
       const winReview=windowsRoute(selected)||!!selected?.pinnedReview;
       if(location==='cli'||winReview){
@@ -833,7 +890,7 @@ function controller(config){
         }
         if(materials.length!==aliases.length)continue;
         // Visibility is an upper bound. Go receives only this task's text.
-        const text=instruction?instruction+'\n'+prompt:role?prompt:materialText(get,r.target,prompt,protocol,q.evidence,q.includeMemory===true);
+        const text=feedback+(instruction?instruction+'\n'+prompt:role?prompt:materialText(get,r.target,prompt,protocol,q.evidence,q.includeMemory===true));
         if(retry&&(JSON.stringify(prev.materials)!==JSON.stringify(materials)||
           prev.material!==digestText(text,materials)))continue;
         payloads.set(r.id,{text,materials});
@@ -849,7 +906,24 @@ function controller(config){
           require('./native-session.cjs').approved(q,route),'请在桌面「会话」绑定并单独确认原生会话');
       }
       check(!q.web||desk&&target==='ds'&&location==='local'&&!demo,'search is only for a gathering');
-      const privacy=q.web?{web:true}:pluginLead?{pluginLead:true}:q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
+      if(q.nativeSearch)check(q.nativeSearch===true&&auth?.seatOnly&&!q.turn&&!q.retry&&!q.parent&&!q.web&&!q.sessionRef&&
+        !desk&&!demo&&!q.privateContext&&route.pinnedReview&&route.location==='local'&&route.noExtraCost&&
+        route.billing==='subscription'&&route.readOnlyVerified&&!route.remote&&!route.meter&&
+        (route.target==='codex'||route.target==='claude'&&route.creditsOff),'此路线不支持单次原生搜索，未派发');
+      if(q.continueAfter){
+        check(desk?.attachment&&q.attachment&&t.attempts.length&&job(get,t.attempts.at(-1)).number===q.continueAfter&&
+          t.attempts.every(id=>{
+            const x=job(get,id);
+            return x.position!==q.position&&['returned','failed','blocked'].includes(x.state)&&
+              !x.stopRequested&&!x.accepted&&x.verification?.state!=='checking';
+          }),'原任务已变化，请重新核对');
+      }
+      if(q.attachment)check(auth?.seatOnly&&role&&route.readOnlyVerified&&route.tools?.includes('text')&&
+        !q.web&&!q.nativeSearch&&!q.sessionRef&&!q.privateContext&&!q.turn&&
+        typeof q.attachment==='string'&&q.attachment.length<=12000,'未授权材料路线');
+      if(q.briefFor)check(auth?.seatOnly&&role==='triage'&&route.target==='kimi'&&route.pool==='go'&&
+        !q.parent&&!q.web&&!q.nativeSearch&&!q.attachment&&!q.privateContext&&q.briefFor===hash(prompt),'简报授权已变化');
+      const privacy=q.briefFor?{briefFor:q.briefFor}:q.attachment?{attachment:q.attachment,...(q.continueAfter?{continueAfter:q.continueAfter}:{})}:q.nativeSearch?{nativeSearch:true}:q.web?{web:true}:pluginLead?{pluginLead:true}:q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
       if(privacy.privateContext)check(auth&&role&&!demo&&route.location!=='linux'&&!route.manual,
         '本地记忆只能发送到已授权且不另存任务原文的岗位');
       let bindingVersion=null;
@@ -883,15 +957,24 @@ function controller(config){
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={...privacy,...(route.meter?{funds:funds.reserve(get,put,route.meter,id,text)}:{}),group:t.group,project,task,number,demo,
+      const scopeLabel=q.attachment?'只读摘录，未授权目录访问':q.nativeSearch||q.web?'仅网页搜索':pluginLead?'单次原生插件':q.sessionRef?'绑定会话 · 工具未知':'按路线限制';
+      const j={...privacy,capability:{scope:scopeLabel,policy:require('./native-tools.cjs').describe(route,q.position)},...(repair?{repair}:{}),...(q.night?{nightStop:t.until}:{}),...(route.meter?{funds:funds.reserve(get,put,route.meter,id,text)}:{}),group:t.group,project,task,number,demo,
         ...(desk||role==='triage'&&auth?.seatOnly?{deskWatch:true}:{}),
         ...(t.workCap!==undefined?{workCap:t.workCap}:{}),
         ...(userGoal&&wantsMemory(userGoal)?{needsMeasurement:true}:{}),
         ...(q.intake?{intake:job(get,q.intake).number}:desk?{intake:desk.number}:{}),...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
-        memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
+        memory:memory.version(get,project),coordinator:process.pid,started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
         acceptance:request.acceptance,previewDigest:request.acceptance?q.previewDigest:undefined,requestHash:fp,budget:t.budget,bytes:Buffer.byteLength(text),flagship:route.flagship};
+      if(q.teamLease){
+        if(!q.parent&&!t.used){
+          const group=get('pi:group04:'+q.teamLease.group);
+          if(group?.meta.patch)t.budget=group.budget;
+        }
+        check(auth?.seatOnly&&auth.generation===q.teamLease.generation&&!route.meter&&!pluginLead&&!q.web&&!q.nativeSearch&&!q.sessionRef&&!q.attachment,'Group 仅限授权文本');
+        require('./group.cjs').reserve(get,put,j,q);
+      }
       if(role&&q.turn)j.turnGeneration=q.expectGeneration;
       if(desk&&desk.state!=='returned')t.deskParent=id;
       if(t.panel)t.panel[role==='triage'?'wakes':'workers']++;
@@ -919,12 +1002,57 @@ function controller(config){
     j.state='blocked';j.finished=Date.now();j.reason=reason;
     work.end(get,put,j.ref,j.id,'blocked');save(put,j);
   }
-  function claim(id){
+  // A PID is only a liveness hint. Never signal a job to stop by a stored ID.
+  // Only an OS-confirmed missing worker can change the disposition here.
+  function reconcileWorkers(){
+    if(!require('node:fs').existsSync(require('node:path').join(require('../store.cjs').root,'room.sqlite')))return;
+    const pending=tx((get,put,del,db)=>rows(db).filter(x=>x.project===project&&x.demo===demo&&
+      (x.state==='running'||x.state==='reserved'||x.verification==='checking'||x.staged&&x.state==='returned'&&!x.closed&&!x.accepted)),true);
+    for(const old of pending){
+      const pid=old.state==='reserved'?old.coordinator:old.verification==='checking'?old.verifier:old.workerPid;
+      if(old.staged&&old.state==='returned'&&old.verification!=='checking'){
+        // Check only unaccepted current candidates. Never re-create or repair a file here.
+        const j=tx(get=>job(get,old.id),true);
+        if(j.verification?.reason==='candidate_drift')continue;
+        try{artifact(j)}catch{
+          tx((get,put)=>{
+            const currentJob=job(get,old.id);
+            if(!currentJob.staged||currentJob.closed||currentJob.accepted||currentJob.verification?.state==='checking'||!current(get,currentJob))return;
+            try{artifact(currentJob);return}catch{}
+            currentJob.verification={state:'failed',reason:'candidate_drift',at:Date.now()};
+            save(put,currentJob);
+          });
+        }
+        continue;
+      }
+      if(!Number.isSafeInteger(pid)||pid<=0||pid===process.pid)continue;
+      try{process.kill(pid,0);continue}catch(e){if(e.code!=='ESRCH')continue}
+      tx((get,put)=>{
+        const j=job(get,old.id);
+        if(old.verification==='checking'){
+          if(j.verification?.state==='checking'&&j.verification.pid===pid){
+            Object.assign(j.verification,{state:'failed',reason:'verifier_missing',at:Date.now()});save(put,j);
+          }
+          return;
+        }
+        if(old.state==='reserved'){
+          if(j.state==='reserved'&&j.coordinator===pid&&!j.dispatched&&owns(get,j))block(get,put,j,'not_started');
+          return;
+        }
+        if(j.state!=='running'||j.workerPid!==old.workerPid||!owns(get,j))return;
+        if(!j.dispatched)return block(get,put,j,'not_started');
+        j.state='unknown';j.reason='worker_missing';j.deskWatch=false;save(put,j);
+      });
+    }
+  }
+  function claim(id,workerPid){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(j.state!=='reserved'||!owns(get,j))return false;
+      if(j.team&&!require('./group.cjs').current(get,j)){block(get,put,j,'not_sent');return false}
       if(!roomForWork(rows(db),j.position?.split('.')[0],j.workCap,j.id)){block(get,put,j,'work_capacity_reached');return false}
       if(belowFloor(get,j.target,j)||!demo&&quota.exhausted(get,j.target)||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
+      if(workerPid===process.pid&&['local','cli'].includes(j.location)&&!j.manual)j.workerPid=workerPid;
       j.state='running';save(put,j);return true;
     });
   }
@@ -933,6 +1061,7 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(Date.now()>=(get(root(j.task))?.until??Infinity))return false;
+      if(j.team&&!require('./group.cjs').current(get,j))return false;
       if(!funds.permits(get,j))return false;
       if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
       if(belowFloor(get,j.target,j)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
@@ -984,6 +1113,17 @@ function controller(config){
       j.sessionTurn=turn;j.sessionPending=false;j.sessionAckIndex=index;
       if(method==='turn/steer')j.steerCount=(j.steerCount||0)+1;
       j.reason=method==='turn/steer'?'同轮已接收 · 等待结束':'原会话已接收 · 等待结束';
+      save(put,j);
+    });
+  }
+  function agyProgress(id,code){
+    if(!Object.hasOwn(require('./agy-tools.cjs').stages,code)||typeof code!=='string')return;
+    tx((get,put)=>{
+      const j=job(get,id);
+      if(j.target!=='agy'||j.location!=='local'||j.state!=='running'||!j.dispatched||j.stopRequested)return;
+      const events=j.agyStages??=[];
+      if(events.length>=32||events.at(-1)?.code===code)return;
+      events.push({at:Date.now(),code});
       save(put,j);
     });
   }
@@ -1053,6 +1193,14 @@ function controller(config){
       if(r.state==='returned'){
         check(typeof r.output==='string'&&r.output.trim()&&r.output.length<=1024*1024,'invalid output');
         j.output=r.output;j.digest=hash(r.output);
+        if(j.repair)j.repair.unchanged=j.digest===j.repair.previous;
+      }
+      if(j.nativeSearch||j.web){
+        j.searchEvidence=['completed','event','failed','absent'].includes(r.searchEvidence)?r.searchEvidence:'unknown';
+        if(r.state==='returned'&&(j.nativeSearch&&j.searchEvidence!=='completed'||
+          j.web&&['failed','event'].includes(j.searchEvidence))){
+          delete j.output;delete j.digest;r={...r,state:'failed',reason:'search_unconfirmed'};
+        }
       }
       j.state=r.state;
       if(r.reason)j.reason=r.reason;else delete j.reason;
@@ -1348,7 +1496,10 @@ function controller(config){
       check(!j.privateContext&&!j.sessionControl,'本地记忆及会话回执不留存正文，只可结单');
       if(result?.failed===true){
         check(j.verification?.state==='checking'&&j.verification.nonce===result.nonce,'check superseded');
-        j.verification.state='failed';save(put,j);return;
+        j.verification.state='failed';j.verification.at=Date.now();
+        const f=result.failure;
+        if(f&&/^[a-f0-9]{64}$/.test(f.log)&&Array.isArray(f.failed)&&f.failed.length<=12&&f.failed.every(Number.isSafeInteger))j.verification.failure=f;
+        save(put,j);return;
       }
       check(!j.closed&&!stopped(view(get),j.task)&&j.discussion===false&&j.phase!=='discuss'&&!j.acceptance&&j.staged&&
         j.state==='returned'&&current(get,j)&&!t.accepted&&(!t.lead||t.outcome?.id===j.id),
@@ -1358,7 +1509,7 @@ function controller(config){
         const nonce=randomUUID();
         const plan={suite:request?.suite,profile:request?.profile,preset:Boolean(config.suite)};
         if(request||config.suite)currentSuite(plan,config.suite);
-        j.verification={state:'checking',nonce,product:item.sha256,...plan};
+        j.verification={state:'checking',pid:process.pid,nonce,product:item.sha256,...plan};
         const finding=wish.finding(j)?.data;
         save(put,j);return {...item,nonce,goal:j.lead?.goal??j.goal??j.material,material:j.material,
           ...(finding?{choice:finding.choice,sources:hash(JSON.stringify(finding.sources))}:{})};
@@ -1403,11 +1554,11 @@ function controller(config){
       }
       t.accepted={id:j.id,version,digest,...(product?{proof}:{}),tests:Object.fromEntries(required.map(k=>[k,'pass'])),at:Date.now()};
       put(root(j.task),t);
-      if(product){j.accepted=true;save(put,j)}
+      if(product){j.accepted=true;j.acceptedAt=t.accepted.at;save(put,j)}
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {board,abandonTeam,reviseGroup,stopTeam,archiveGroup,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,reconcileWorkers,agyProgress,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
 module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

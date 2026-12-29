@@ -71,7 +71,9 @@ function projectWindow(folder){
   // Fixed launcher and literal arguments only. The target process rechecks
   // the folder and resets the entire inherited Summon environment.
   return new Promise((resolve,reject)=>{
-    const child=spawn(process.execPath,[__filename,'--workspace',folder],{cwd:base,
+    // A deployment may supply its own launcher; it receives only the folder.
+    const launcher=process.env.SUMMON_WORKSPACE_LAUNCHER;
+    const child=spawn(process.execPath,launcher?[launcher,folder,require('../src/pi/workspace.cjs').ident(folder).id]:[__filename,'--workspace',folder],{cwd:base,
       env:{...process.env,NODE_OPTIONS:'',NODE_PATH:''},windowsHide:true,shell:false,stdio:'ignore'});
     const failed=()=>reject(Error('未打开项目，请检查路径、权限及现有窗口。'));
     child.once('error',failed);
@@ -83,7 +85,19 @@ function service(config,reply){
   const {runtime}=require('../src/pi/runtime.cjs');
   const file=program(),{address:addr,release}=instance(config);
   if(!release)return activate(addr,reply);
-  let r,gui,updates,session,shutting=false,attached=false;
+  let r,gui,updates,session,shutting=false,attached=false,opening=false;
+  const seat=require('../src/pi/window-slot.cjs').slot(require('../src/pi/workspace.cjs').recentsHome());
+  // Another project takes the window. This core keeps its tasks running and
+  // leaves only when it has nothing left to do.
+  async function yieldWindow(){
+    const old=gui;if(!old)return;
+    const gone=new Promise(f=>old.child.once('close',f));
+    old.write({kind:'yield'});
+    const slow=setTimeout(()=>old.child.kill(),4000);
+    await gone;clearTimeout(slow);
+    setTimeout(()=>{if(!gui&&!opening&&!shutting&&session?.idle())shutdown()},200).unref();
+    return old.place;
+  }
   const waiting=new Set();
   function done(status){
     for(const fn of waiting)fn(status);
@@ -94,7 +108,12 @@ function service(config,reply){
     shutting=true;
     done('closed');
     session?.close();
-    gui?.child.stdin.end(JSON.stringify({kind:'quit'})+'\n');
+    // The place is free only once this window is really gone.
+    if(gui&&gui.child.exitCode===null){
+      const {child}=gui,slow=setTimeout(()=>child.kill(),4000);
+      child.once('close',()=>{clearTimeout(slow);seat.release()});
+      child.stdin.end(JSON.stringify({kind:'quit'})+'\n');
+    }else seat.release();
     server.close();
   }
   function open(ready){
@@ -104,8 +123,13 @@ function service(config,reply){
       return ready('restored');
     }
     waiting.add(ready);
-    if(gui)return;
-    const child=spawn(file,['--attached'],{cwd:path.dirname(file),env:guiEnvironment(),shell:false,
+    if(gui||opening)return;
+    opening=true;
+    seat.take({show:()=>gui?.write({kind:'show'}),yield:yieldWindow}).then(({place})=>{opening=false;if(shutting)seat.release();else openWindow(place)},
+      ()=>{opening=false;done('原来的窗口没有让出，请稍后再试');if(!attached)shutdown()});
+  }
+  function openWindow(place){
+    const child=spawn(file,['--attached',...(place||[]).map(String)],{cwd:path.dirname(file),env:guiEnvironment(),shell:false,
       windowsHide:false,stdio:['pipe','pipe','ignore']});
     const write=event=>{
       if(!child.stdin.destroyed&&!child.stdin.writableEnded)child.stdin.write(JSON.stringify(event)+'\n');
@@ -123,7 +147,7 @@ function service(config,reply){
       clearTimeout(timeout);
       disconnect();
       if(gui!==connection)return;
-      gui=null;
+      gui=null;seat.release();
       if(!connection.ready){
         done('GUI 启动失败，请检查桌面会话、字体和运行库');
         if(!attached)shutdown();
@@ -152,6 +176,10 @@ function service(config,reply){
             attached=true;
             clearTimeout(timeout);
             done('opened');
+          }else if(request.action==='stash'){
+            const p=request.place;
+            if(Array.isArray(p)&&p.length===5&&p.every(Number.isSafeInteger))connection.place=p;
+            session.stash(request);
           }else session.receive(request);
         }catch{child.kill();return}
       }
@@ -196,6 +224,11 @@ async function main(){
   }
   check(local||managed||start.length===0||start.length===1&&demo,'node scripts/desktop.cjs [--demo | --project <absolute directory> | --workspace <absolute directory>]');
   check(!args.includes('--serve')||process.send,'请通过启动器打开桌面');
+  // A plain double-click returns to the window that is already open.
+  if(process.env.SUMMON_WINDOW_ANY==='1'&&!args.includes('--serve')){
+    delete process.env.SUMMON_WINDOW_ANY;
+    if((await require('../src/pi/window-slot.cjs').slot(require('../src/pi/workspace.cjs').recentsHome()).ask('show'))?.ok)return console.log('已唤起原窗口。');
+  }
   if(managed)require('../src/pi/desktop-project.cjs').prepare(managed);
   const config=preview&&demo?require('../src/pi/config.cjs').configure({project:'offline-demo',demo:true},{}):managed?require('../src/pi/config.cjs').configure({project:managed.project,routes:[]},{}):local?require('../src/pi/config.cjs').configure({
     project:'local-'+path.basename(process.env.SUMMON_ROOM_HOME).slice(0,14),routes:[]

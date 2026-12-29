@@ -22,7 +22,7 @@ function readOnlyArgs(q){
   const args=['exec','--json','--ephemeral','--ignore-user-config','--ignore-rules',
     '--skip-git-repo-check','--sandbox','read-only','-c','approval_policy="never"',
     '-c','model_provider="openai"','-c','forced_login_method="chatgpt"',
-    '-c','web_search="disabled"','-c','project_doc_max_bytes=0',
+    '-c',q.nativeSearch===true?'web_search="live"':'web_search="disabled"','-c','project_doc_max_bytes=0',
     ...off.flatMap(k=>['--disable',k]),'--model',q.model,
     '-c','model_reasoning_effort='+JSON.stringify(q.effort),'-'];
   return args;
@@ -37,11 +37,13 @@ function decode(q,events,plugins=false){
   const done=events.filter(e=>e.type==='turn.completed');
   const items=events.filter(e=>e.type==='item.completed').map(e=>e.item);
   if(done.length!==1||events.some(e=>e.type==='turn.failed'||e.type==='error')||
-    items.some(i=>!(plugins&&['mcp_tool_call','command_execution','web_search','file_change'].includes(i?.type))&&!['agent_message','reasoning','todo_list'].includes(i?.type)))
+    items.some(i=>!(q.nativeSearch===true&&i?.type==='web_search')&&!(plugins&&['mcp_tool_call','command_execution','web_search','file_change'].includes(i?.type))&&!['agent_message','reasoning','todo_list'].includes(i?.type)))
     return {state:'failed',error:'no_valid_provider_reply'};
   const text=items.findLast(i=>i.type==='agent_message'&&i.phase!=='commentary')?.text;
   if(typeof text!=='string'||!receipt(text).output.trim())return {state:'failed',error:'empty_body'};
-  return {state:'returned',...receipt(text),provider:{model:done[0].model??null,effort:null},
+  const searchEvents=items.filter(x=>x.type==='web_search');
+  return {state:'returned',...receipt(text),...(q.nativeSearch?{searchEvidence:searchEvents.some(x=>!x.error&&(x.status==='completed'||x.status==null&&
+      x.action?.type==='search'&&(typeof x.action.query==='string'&&x.action.query.trim()||x.action.queries?.some?.(s=>typeof s==='string'&&s.trim()))))?'completed':searchEvents.length?'event':'absent'}:{}),provider:{model:done[0].model??null,effort:null},
     tokens:Object.fromEntries(Object.entries(done[0].usage||{}).filter(([k,v])=>/token/i.test(k)&&Number.isSafeInteger(v))),
     ...(q.share?{evidence:require('./media.cjs').evidence(q,events)}:{})};
 }
