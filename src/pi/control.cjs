@@ -553,12 +553,13 @@ function controller(config){
     });
   }
   // Stop one team only. Unlike pause(), nobody else's grant is touched.
-  function stopTeam(id,room){
+  function stopWatch(run,item,room){return stopTeam(null,room,{run,item})}
+  function stopTeam(id,room,watch){
     return tx((get,put,del,db)=>{
       const requested=[];
       for(const s of rows(db).filter(s=>s.project===project&&s.demo===demo&&active(s))){
         const j=job(get,s.id);
-        if(j.team?.group!==id||j.group!==room)continue;
+        if(j.group!==room||(watch?j.watch!==watch.run||j.watchItem!==watch.item:j.team?.group!==id))continue;
         if(!j.dispatched&&['reserved','running'].includes(j.state))block(get,put,j,'paused_before_send');
         else if(j.state==='running'&&['local','cli'].includes(j.location)){j.stopRequested=true;save(put,j);requested.push(j.number)}
       }
@@ -981,6 +982,7 @@ function controller(config){
         check(auth?.seatOnly&&auth.generation===q.teamLease.generation&&!route.meter&&!pluginLead&&!q.web&&!q.nativeSearch&&!q.sessionRef&&!q.attachment,'Group 仅限授权文本');
         require('./group.cjs').reserve(get,put,j,q);
       }
+      if(q.watch||q.teamLease)require('./watch-run.cjs').reserve(get,put,j,q,route);
       if(role&&q.turn)j.turnGeneration=q.expectGeneration;
       if(desk&&desk.state!=='returned')t.deskParent=id;
       if(t.panel)t.panel[role==='triage'?'wakes':'workers']++;
@@ -1007,6 +1009,7 @@ function controller(config){
     funds.settle(get,put,j);
     j.state='blocked';j.finished=Date.now();j.reason=reason;
     work.end(get,put,j.ref,j.id,'blocked');save(put,j);
+    if(j.watch)require('./watch-run.cjs').settle(get,put,j);
   }
   // A PID is only a liveness hint. Never signal a job to stop by a stored ID.
   // Only an OS-confirmed missing worker can change the disposition here.
@@ -1067,6 +1070,7 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(Date.now()>=(get(root(j.task))?.until??Infinity))return false;
+      if(j.watch&&!require('./watch-run.cjs').permits(get,j,get(generation)))return false;
       if(j.team&&!require('./group.cjs').current(get,j))return false;
       if(!funds.permits(get,j))return false;
       if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
@@ -1082,6 +1086,7 @@ function controller(config){
         meter(get,put,db,j);
       }else{
         j.dispatched=Date.now();meter(get,put,db,j);
+        if(j.watch)require('./watch-run.cjs').settle(get,put,j);
       }
       save(put,j);return true;
     });
@@ -1564,7 +1569,8 @@ function controller(config){
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,abandonTeam,reviseGroup,stopTeam,archiveGroup,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,reconcileWorkers,agyProgress,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  function memberRoute(name){return tx(get=>resolvePosition(get,name,get(members)?.[name]),true)}
+  return {board,abandonTeam,reviseGroup,memberRoute,stopWatch,stopTeam,archiveGroup,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,reconcileWorkers,agyProgress,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
-module.exports={pluginPin,checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};
+module.exports={sessionKey,pluginPin,checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

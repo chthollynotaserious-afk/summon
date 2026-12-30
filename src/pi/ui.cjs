@@ -116,6 +116,26 @@ async function execute(runtime,group,line,question,live,options={}){
   check(line===text(line)&&line.isWellFormed()&&!/[\u200b-\u200f\u2060\ufeff]/u.test(line),'请移除隐藏字符');
   const input=line.trim();
   if(options.authorize)return options.authorize(confirm);
+  if(options.team&&!options.probe){
+    const language=require('./watch-language.cjs'),kind=language.match(input);
+    if(kind){
+      check(!options.material&&!options.interject,'值守请单独发到普通会话，不附带引用或插话');
+      if(kind==='help')return r.localReply(language.help);
+      const watch=require('./watch-run.cjs');
+      if(kind==='status')return r.localReply(await watch.command(runtime,group,'/watch status',confirm,options));
+      if(kind==='stop'){
+        const run=watch.latest(runtime);
+        check(run?.room===group&&!run.end,'本会话没有正在进行的值守');
+        check(await confirm('仅停止本次值守 · '+run.source+'\n'+run.runId,'其他批次和手动任务不受影响。'),'未停止');
+        return r.localReply(await watch.command(runtime,group,'/watch stop '+run.runId,confirm,options));
+      }
+      const draft=language.parse(input);
+      if(!draft)return r.localReply(language.help);
+      return r.localReply(await watch.command(runtime,group,input,confirm,options,draft));
+    }
+  }
+  if(options.team&&!options.material&&!options.interject&&!options.probe&&input.startsWith('/watch '))
+    return r.localReply(await require('./watch-run.cjs').command(runtime,group,input,confirm,options));
   if(options.team&&!options.material&&!options.interject&&!options.probe&&r.config.triage){
     if(/^\/group patch(?:\s|$)/.test(input)){
       const [,files,sub,tasks,goal]=/^\/group patch\s+([^|]+)\|([^|]+)\|([^|]+)\|([\s\S]+)$/.exec(input)||[];

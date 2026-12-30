@@ -108,7 +108,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
       const stop=new AbortController();
       q.signal=stop.signal;
       timer=setInterval(()=>{
-        try{if(c.job(id).stopRequested)stop.abort()}catch{stop.abort()}
+        try{if(j.watchUntil&&Date.now()>=j.watchUntil||c.job(id).stopRequested)stop.abort()}catch{stop.abort()}
       },300);
     }
     try{

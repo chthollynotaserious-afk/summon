@@ -1,14 +1,34 @@
 'use strict';
 const fs=require('fs'),p=require('path'),P=require('./workspace.cjs'),E=require('./workspace-edit.cjs'),T=require('./workspace-task.cjs'),R=require('./workspace-run.cjs'),G=require('./group.cjs');
 const {check,hash,root:home}=require('../store.cjs'),json=JSON.stringify;
-function grant(root,spec){
+function outline(root,list,kind='read'){
+ const rec=P.ident(root),paths=list.map(s=>s.trim().replaceAll('\\','/')),native=kind.startsWith('native');
+ const max=native?32:12;
+ check(paths.length&&paths.length<=max&&paths.every(s=>s&&s.length<180)&&new Set(paths.map(f=>f.toLowerCase())).size===paths.length,
+   '未看到源码 · 请选择 1–'+max+' 个不同文件 / Select 1–'+max+' distinct files');
+ let bytes=0;
+ const stamps=paths.map(f=>{
+  const {abs}=E.chk(rec.real,f),st=fs.lstatSync(abs,{bigint:true,throwIfNoEntry:false});
+  if(!st){check(kind==='patch'||kind==='native-execute','未看到源码 · 缺少文件 / Missing file '+f);return null}
+  bytes+=Number(st.size);
+  return [st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].map(String);
+ });
+ if(kind==='read')check(bytes<42000,'未看到源码 · 手选材料须小于 42000 UTF-8 字节，请缩小范围 / Select under 42000 bytes');
+ if(native)check(bytes<=768*1024,'原生副本超过 768 KiB，请缩小范围 / Reduce the scope');
+ return {rec,paths,stamps,bytes,kind};
+}
+function unchanged(plan){
+ check(P.same(plan.rec)&&json(outline(plan.rec.real,plan.paths,plan.kind))===json(plan),
+   '未看到源码 · 确认期间文件或工作区变化 / Selection changed');
+}
+function grant(root,spec,preview=false){
  const rec=P.ident(root);
- const paths=spec.files.split(',').map(s=>s.trim().replaceAll('\\','/')),base=E.capture(rec,home,paths);
+ const paths=spec.files.split(',').map(s=>s.trim().replaceAll('\\','/')),base=preview?{rec,files:Object.fromEntries(paths.map(f=>[f.toLowerCase(),{}]))}:E.capture(rec,home,paths);
  check(paths.length<=12&&paths.every(s=>s.length<180)&&Object.keys(base.files).length===paths.length,'路径重复或过多');
  const sub=spec.sub,tasks=spec.tasks==='-'?[]:spec.tasks.split(',').map(s=>{
  const t=T.discover(root,sub).find(x=>x.id===s.trim());check(t&&!t.missing,t?.missing||'没有此命令');return t});
  const q={base,paths,sub,tasks,until:Date.now()+3600000,rights:{read:true,send:true,write:true,exec:!!tasks.length,network:false,install:false},runs:[]};
- files(q);return q;
+ if(preview)q.selection=outline(root,paths,'patch');else files(q);return q;
 }
 const contents=a=>json(Object.entries(a.files).map(([k,f])=>[k,f.s?.h??null]).sort());
 // The still-applied write of an earlier version in this group, if any.
@@ -183,13 +203,15 @@ function launch(g,can,schedule){
 function restart(g){
  const r=current(g);
  if(!r||!['writing','executing'].includes(r.state)||R.live.has(g.id))return;
- const a=E.resumeWrite(g,r,()=>P.same(g.meta.patch.base.rec)&&G.read(g.id)?.version===g.version);
+ const live=()=>!g.meta.watch||allowed(g)&&require('./watch-run.cjs').allowed(g);
+ if(!live())return;
+ const a=E.resumeWrite(g,r,()=>live()&&P.same(g.meta.patch.base.rec)&&G.read(g.id)?.version===g.version);
  // Stopped between taking back the old version and writing the new one:
  // finish that exact, already approved rollback and record what is on disk.
  let settled=null;
  const old=a.kind==='unwritten'&&g.meta.patch.runs.findLast(x=>x.version<g.version&&x.tx&&['done','blocked'].includes(x.state)&&fs.existsSync(x.tx));
  if(old)try{
-  const can=()=>P.same(g.meta.patch.base.rec)&&G.read(g.id)?.version===g.version,items=E.diff(old.tx);
+  const can=()=>live()&&P.same(g.meta.patch.base.rec)&&G.read(g.id)?.version===g.version,items=E.diff(old.tx);
   if(items.items.some(i=>i.status==='original')&&items.items.every(i=>i.status!=='drifted')){
    if(items.state!=='undone')E.undo(old.tx,null,can);
    settled=E.capture(g.meta.patch.base.rec,home,g.meta.patch.paths);
@@ -234,7 +256,7 @@ function renew(g,plan){
 function changed(r){try{return E.diff(r.tx).items.filter(i=>i.status==='applied').map(i=>i.path)}catch{return []}}
 function restore(g,op,rel,approved){
  const r=op==='undo'?written(g):current(g),q=g.meta.patch;check(approved===true&&r?.tx&&!R.live.has(g.id)&&P.same(q.base.rec),'无安全可恢复版本');
- const can=()=>{const a=G.read(g.id);return a?.version===g.version&&!G.running(a)&&a.room===g.room&&!R.live.has(g.id)&&P.same(q.base.rec)};
+ const can=()=>{const a=G.read(g.id);return a?.version===g.version&&(!a.meta.watch||op==='undo'||allowed(a)&&require('./watch-run.cjs').allowed(a))&&!G.running(a)&&a.room===g.room&&!R.live.has(g.id)&&P.same(q.base.rec)};
  check(can(),'仍有在途动作');
  if(op==='retry'){
   // Nothing reached the disk: safe to prepare the same approval again.
@@ -260,4 +282,4 @@ function restore(g,op,rel,approved){
  G.update(g.id,o=>{const a=o.meta.patch.runs.find(x=>x.tx===r.tx);if(op==='redo')a.tx=out;a.ok=false;a.state=op;for(const k of ['result','approval','review','sealed','snapshot'])delete o[k];o.paused=true;o.phase='blocked';o.reason=op==='undo'?(rel?'已撤销 '+rel:'本轮修改已撤销')+'，之前的验收结论作废':'本轮修改已恢复，尚未重新验收';o.meta.patch.revoked=true;G.event(o,op)});
  return (op==='undo'?'已撤销 '+out.done.length+' 个文件的本轮修改：'+out.done.join('、'):'已恢复本轮修改')+'。之前的验收结论随之作废。';
 }
-module.exports={SECRET,changed,renewal,renew,sides,material,attach,culprit,undoing,redoing,redone,undone,written,outcome,awaiting,rehearse,commandName,shown,card,changes,human,restart,edits,restore,grant,describe,allowed,current,payload,verify,summary,inspect,launch,digest,R};
+module.exports={unchanged,SECRET,changed,renewal,renew,sides,material,attach,culprit,undoing,redoing,redone,undone,written,outcome,awaiting,rehearse,commandName,shown,card,changes,human,restart,edits,restore,grant,describe,allowed,current,payload,verify,summary,inspect,launch,digest,R};

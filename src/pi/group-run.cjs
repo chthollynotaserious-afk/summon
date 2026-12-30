@@ -53,6 +53,8 @@ function launch(runtime,skip,schedule){
     const [,id,action,args='']=/^\/group\s+([\w-]+)\s+(approve|revoke|inspect|pause|resume|change|status|result|close|message)(?:\s+([\s\S]+))?$/.exec(input)||[];
     const g=all().find(x=>x.room===room&&x.id===id);
     check(g,'用法 /group start 目标 或 /group ID status');
+    if(g.meta.watch&&['resume','change','approve','message'].includes(action))
+      check(require('./watch-run.cjs').allowed(g),'批次已停止或截止');
     if(g.meta.patch){
       const q=g.meta.patch;
       if(action==='revoke'){
@@ -149,6 +151,7 @@ function launch(runtime,skip,schedule){
     try{
       d=parse(j.output);
       if(!stage){
+        if(g.meta.watch)check(d?.verified!==false,'成果未核验');
         if(g.meta.patch){check(Array.isArray(d.edits)&&d.edits.length,'缺少差异');d={status:'done',text:json(d.edits),messages:d.messages}}
         check(d&&G.safe(d.text)&&['done','partial','blocked'].includes(d.status),'交付格式无效');
         const reason=d.status==='done'?undefined:'子步骤待处理 #'+j.number;
@@ -206,6 +209,10 @@ function launch(runtime,skip,schedule){
           G.revise(g,d.item,'验收缺口 '+d.note,true);G.event(g,'rejected',d.item);return;
         }
         const evidence={number:j.number,digest:g.snapshot,note:d.note};
+        if(g.meta.watch){
+          check(d.verified!==false&&!g.items.some(i=>i.by===g.reviewer),'复核无效');
+          evidence.verified=true;
+        }
         if(l.id==='review'){g.review=evidence;g.phase='accept';G.event(g,'reviewed')}
         else{
           check(g.review.digest===g.snapshot&&Array.isArray(d.coverage)&&g.items.every(x=>d.coverage.includes(x.id)),'验收缺项');
@@ -270,6 +277,7 @@ function launch(runtime,skip,schedule){
     G.update(g.id,o=>{if(!o.paused&&o.version===g.version&&o.phase===g.phase)o.reason=reason});
   }
   async function advanceOne(g,b){
+    if(g.meta.watch&&!require('./watch-run.cjs').allowed(g))return;
     const prefs=c.preferences();
     if(g.meta.patch&&g.phase!=='published'){
       if(!X.allowed(g))return pauseFor(g,'授权失效');
@@ -310,7 +318,7 @@ function launch(runtime,skip,schedule){
       G.update(g.id,o=>{
         if(o.paused||o.phase!=='paused'||!o.sealed||G.running(o)||o.retired.length)return;
         if(o.snapshot!==G.manifest(o)||o.snapshot!==o.approval?.digest||o.review?.digest!==o.snapshot)return block(o,'候选已变，原批准失效');
-        o.result={digest:o.snapshot,at:Date.now(),version:o.version,verified:false};
+        o.result={digest:o.snapshot,at:Date.now(),version:o.version,verified:!!(o.meta.watch&&o.review.verified&&o.approval.verified&&(!o.meta.patch||X.verify(o)))};
         o.results.push(o.result);o.phase='published';delete o.reason;G.event(o,'published');
       });schedule();return;
     }
@@ -341,7 +349,7 @@ function launch(runtime,skip,schedule){
           if(g.meta.patch.checked!==key)return pauseFor(g,'改动已备好，请在讨论串里核对后应用');
           X.launch(g,()=>{
             const pr=c.preferences(),now=c.board();
-            return !closed&&!pr.paused&&!now.paused&&!pr.holds?.some(h=>h.task===g.meta.task)&&now.generation===g.meta.generation&&scope(runtime)===g.meta.workspace&&json(bindings(runtime,Object.keys(g.meta.bindings)))===json(g.meta.bindings)&&now.groups.some(x=>x.id===g.room&&!x.archived&&!x.deleted);
+            return (!g.meta.watch||require('./watch-run.cjs').allowed(g))&&!closed&&!pr.paused&&!now.paused&&!pr.holds?.some(h=>h.task===g.meta.task)&&now.generation===g.meta.generation&&scope(runtime)===g.meta.workspace&&json(bindings(runtime,Object.keys(g.meta.bindings)))===json(g.meta.bindings)&&now.groups.some(x=>x.id===g.room&&!x.archived&&!x.deleted);
           },schedule);
         }catch(e){pauseFor(g,'核查失败 '+e.message)}
         return;

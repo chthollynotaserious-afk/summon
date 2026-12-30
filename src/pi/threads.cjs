@@ -30,6 +30,7 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
  const update=(id,room,fn)=>{one(id,room);const v=G.update(id,fn);schedule();return v};
  const who=seat=>({ds:'DS',kimi:'Kimi',agy:'Gemini',codex:'Codex',claude:'Claude'})[c.positions().find(x=>x.name===seat)?.target]||seat;
  function usable(g){
+  check(!g.meta.watch||require('./watch-run.cjs').allowed(g),'批次已停止或截止');
   check(!g.uncertain,'有一次调用结果未知，请先核对原单');
   check(!g.meta.patch||X.allowed(g),'项目授权已到期或被撤销，请先重新授权');
  }
@@ -130,6 +131,7 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
  // the person's own edits. What they changed becomes the new starting point.
  async function renew(id,room,confirm,valid){
   const g=one(id,room),q=g.meta.patch,m=g.meta.material;
+  check(!g.meta.watch,'批次权限固定，请重新确认批次');
   check(q||m,'这个讨论串不需要文件授权');
   check(!g.uncertain&&!X.R.live.has(id)&&!G.running(g)&&!g.retired.length,'还有在途动作，请稍候');
   check(scope()===g.meta.workspace&&bound(g),'成员或工作区已变化，请新开讨论串');
@@ -154,7 +156,7 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
   });
  }
  async function attach(id,room,list,confirm,valid){
-  const g=one(id,room);usable(g);check(!g.result&&!G.running(g)||g.result,'成员正在处理，请稍候再加资料');
+  const g=one(id,room);usable(g);check(!g.meta.watch,'批次未授权追加文件');check(!g.result&&!G.running(g)||g.result,'成员正在处理，请稍候再加资料');
   const paths=[...new Set([...(g.meta.material?.paths||[]),...list])],m=X.attach(config.projectRoot,paths);
   check(await confirm('把资料加入这个讨论串\n会发送　'+paths.join('、')+'\n只发给　'+[...g.members,g.reviewer||g.meta.reviewer].map(who).join('、')+'、Desk\n只读，不会修改这些文件。1 小时内有效。','目标　'+g.goal),'未授权');
   valid();update(id,room,o=>{check(o.version===g.version,'讨论串已变化，请重试');o.meta.material=m;G.event(o,'attached')});
@@ -206,7 +208,8 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
  // A step waits for the steps it depends on, and starts once.
  function blockers(room,s){
   const groups=G.list(project,true),steps=load(room).plans.flatMap(p=>p.steps);
-  return s.after.map(id=>steps.find(x=>x.id===id)).filter(x=>x&&!groups.some(g=>g.id===x.thread&&g.result));
+  return s.after.map(id=>steps.find(x=>x.id===id)||{id,title:'缺少依赖 '+id})
+   .filter(x=>!groups.some(g=>g.id===x.thread&&require('./watch-run.cjs').pass(g)));
  }
  function request(data){const key=randomUUID();requests.clear();requests.set(key,data);return '/thread start '+key}
  async function open(key,room,confirm,valid){

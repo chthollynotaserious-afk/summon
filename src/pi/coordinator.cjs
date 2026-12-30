@@ -58,12 +58,22 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
   const panels=tx(get=>get(pk))||[],results=tx(get=>get(rk))||[];
   for(const p of panels)delete p.writeFailed;
   let stored=JSON.stringify([panels,results]),closed=false;
-  function record(){
+  function record(started){
     if(closed)return;
     const now=JSON.stringify([panels.map(({busy,...p})=>p),results]);
     if(now===stored)return;
     const [next,end]=JSON.parse(now);
     tx((get,put,del)=>{
+      const W=require('./watch-run.cjs'),project=W.project(runtime);
+      for(const p of get(pk)||[])if(p.watchLock&&!next.some(n=>n.root.task===p.root.task)&&get(p.watchLock)?.task===p.root.task)del(p.watchLock);
+      if(started?.until){
+        const k=W.lock(project,started.goal);
+        check(!get(k),'同一事项已有执行权');
+        const ids=get('pi:groups04:'+require('../store.cjs').hash(project))||[];
+        check(!ids.some(id=>{const g=get('pi:group04:'+id);return g.goal===started.goal&&!g.result&&g.phase!=='archived'}),'同一事项正在组队');
+        put(k,{task:started.root.task});
+        next.find(n=>n.root.task===started.root.task).watchLock=started.watchLock=k;
+      }
       if(next.length)put(pk,next);else del(pk);
       if(end.length)put(rk,end);
     });
@@ -353,7 +363,7 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
     p.deskTarget=config.routes.find(r=>r.id===p.desk)?.target;
     p.wakes=p.spent;p.workers=0;
     if(p.until)p.wrapAt=p.until-Math.min(180000,Math.floor((p.until-Date.now())/4));
-    panels.push(p);record();schedule();
+    panels.push(p);try{record(p)}catch(e){panels.pop();throw e}schedule();
   }
   return {advance,start,record,panels,results,stop(){for(const p of [...panels])finish(p,'已停止')},close(){closed=true}};
 }

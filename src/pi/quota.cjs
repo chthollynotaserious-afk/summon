@@ -45,7 +45,7 @@ function weeklyRemaining(get,project,target){
   return last?.remaining??get(key(project,target))?.windows.find(w=>w.id.endsWith('weekly'))?.remaining;
 }
 // Preserve a stop until a positive reading of the same window replaces it.
-function limits(get,project,target,weekly,five,finish=0){
+function limits(get,project,target,weekly,five,finish=0,inclusive=false){
   const data=current(get,project,Date.now(),target);
   const windows=[...(data?.windows||[])];
   for(const [suffix,k] of [['weekly',weeklyKey(project,target)],['5h',key(project,target)+':last-five']]){
@@ -55,7 +55,8 @@ function limits(get,project,target,weekly,five,finish=0){
   const holds=[];
   for(const w of windows){
     const short=w.id.endsWith('5h'),week=w.id.endsWith('weekly');
-    const hard=w.remaining===0||belowWeeklyFloor(w.remaining,short?five:week?weekly:0);
+    const line=short?five:week?weekly:0;
+    const hard=w.remaining===0||belowWeeklyFloor(w.remaining,line)||(inclusive&&w.remaining===line/100);
     const reserve=week&&belowWeeklyFloor(w.remaining,finish);
     if(hard||reserve)holds.push({kind:short?'五小时':week?'周':'月',reset:w.resetAt,reserve:!hard});
   }

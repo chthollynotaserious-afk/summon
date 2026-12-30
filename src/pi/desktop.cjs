@@ -290,7 +290,8 @@ function attach(runtime,write,shutdown,updates,launchProject){
   let picking=false;
   const emit=e=>{if(!closed)write(e)};
   const files=require('./desktop-drop.cjs').shelf(emit);
-  const idle=()=>!closed&&!engine.panels.length&&!team.all().some(g=>!g.result&&!g.paused)&&!operation&&!s.pending&&!c.board().jobs.some(j=>active(j)||
+  const watch=require('./watch-run.cjs');
+  const idle=()=>!closed&&watch.latest(runtime)?.state!=='running'&&!engine.panels.length&&!team.all().some(g=>!g.result&&!g.paused)&&!operation&&!s.pending&&!c.board().jobs.some(j=>active(j)||
     j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted);
   const channel=updates?.attach(emit,idle,shutdown);
   const memory=require('./desktop-memory.cjs').memoryPanel(config,emit);
@@ -403,10 +404,13 @@ function attach(runtime,write,shutdown,updates,launchProject){
     if(force||!last||Date.now()>=nextWorkerCheck){
       c.reconcileWorkers?.();nextWorkerCheck=Date.now()+60000;
     }
+    let watchAlarm=Infinity;
+    try{watchAlarm=watch.advance(runtime,schedule,!operation&&!s.pending)}
+    catch{watchAlarm=Date.now()+2000;note('批次账本或交付待核对','保留原单，稍后复查')}
     const snapshot=state(runtime);
     if(!operation&&!s.pending)void team.tick(snapshot);
     void meeting.tick().catch(()=>note('讨论账本暂时不可用','没有重发任何调用。'));
-    const alarm=Math.min(engine.advance(snapshot),advanceOrdered(snapshot),
+    const alarm=Math.min(watchAlarm,engine.advance(snapshot),advanceOrdered(snapshot),
       snapshot.jobs.some(j=>j.state==='running')?nextWorkerCheck:Infinity);
     if(!snapshot.groups.some(g=>g.id===s.group&&!g.deleted&&!g.archived))s.group='default';
     if(s.pending&&generation!==snapshot.generation){
@@ -425,6 +429,13 @@ function attach(runtime,write,shutdown,updates,launchProject){
     for(const entry of replies){
       const i=view.jobs.findIndex(row=>!row.local&&Number(row.key)<=entry.at);
       view.jobs.splice(i<0?view.jobs.length:i,0,entry);
+    }
+    const batch=watch.latest(runtime);
+    if(batch?.room===s.group){
+      const body=[batch.state+' · '+batch.calls.filter(a=>a.state!=='released').length+'/'+batch.budget+' · '+batch.display,
+       ...batch.items.map(i=>[i.id,i.state,i.reason||i.decision].filter(Boolean).join(' ')),
+       batch.end?'本地摘要 · '+batch.runId:'/watch stop '+batch.runId].join('\n');
+      view.jobs.unshift({key:'watch-'+batch.runId,local:true,title:'批次',body,full:body});
     }
     const completed=new Set(engine.results.filter(x=>x.handoff&&x.group===s.group).map(x=>x.task));
     const covered=new Set(snapshot.jobs.filter(j=>completed.has(j.task)).map(j=>String(j.number)));
@@ -503,7 +514,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     change.unref();
   }
   // SQLite commits from other hosts and one-shot workers publish file
-  // changes. A dropped watcher degrades to explicit refresh, never a poll.
+  // changes. Active batches also reconcile on a bounded nextDeadline.
   let watcher,manager;
   try{
     watcher=fs.watch(root,(_,file)=>{if(!file||file.startsWith('room.sqlite'))schedule()});
@@ -522,6 +533,15 @@ function attach(runtime,write,shutdown,updates,launchProject){
     try{
       check(!closed&&Number.isSafeInteger(data.seq)&&data.seq>seen,'忽略重复请求');
       seen=data.seq;
+      if(data.action==='send'&&!data.citation&&!data.quote&&!data.interject){
+        const target=/^(?:\/watch stop|STOP) ([0-9a-f-]{36})$/i.exec(data.line?.trim());
+        if(target){
+          const run=watch.latest(runtime);
+          check(data.group===s.group&&run?.room===s.group&&run.runId===target[1],'请核对批次和会话');
+          watch.stop(runtime,run.runId);
+          return refresh(true);
+        }
+      }
       if(data.action==='workspace'||manager&&data.action==='drop'&&typeof data.path==='string'&&fs.lstatSync(data.path).isDirectory()){
         check(!s.pending&&!operation&&(data.action==='drop'||data.group===s.group),'请先处理当前请求');
         if(!manager)return note('当前项目',config.projectRoot||config.project,true);
@@ -690,6 +710,10 @@ function attach(runtime,write,shutdown,updates,launchProject){
         check(!s.pending&&!operation,'请先处理待决请求');
         memory.release();
         return files[action](action==='drop'?data.path:data.id);
+      }
+      if(stop){
+        const v=watch.latest(runtime);
+        if(v?.state==='running')watch.stop(runtime,v.runId);
       }
       if(stop){meeting.stop();stageDraft([]);team.stop();ordered.clear();engine.stop();memory.reset();sessions.reset();catalog.close()}
       if(stop||action==='send'&&data.quote===undefined&&data.citation===undefined&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();

@@ -40,12 +40,17 @@ function install(g,items){
   for(const x of g.items)if(!ok.has(x.id)){x.status='blocked';x.reason='依赖环'}
   ready(g);
 }
-function create({id,goal,members,budget,items,project='test',room='default',meta={}}){
+function create({id,goal,members,budget,items,project='test',room='default',meta={}},claimBatch){
   check(valid(id)&&safe(goal)&&members.length&&members.every(valid)&&Number.isSafeInteger(budget)&&budget>0&&budget<=310,'组队信息无效或含敏感信息');
   const g={id,project,room,goal,members,budget,items:[],meta,version:1,phase:items?'work':'plan',spent:0,paused:false,events:[],messages:[],history:[],results:[],attempts:{},retired:[]};
   if(items)install(g,items);
   event(g,'created');
-  tx((get,put)=>{check(!get(key(id)),'重复 Group');put(key(id),g);put(index(project),[...(get(index(project))||[]),id])});
+  tx((get,put)=>{check(!get(key(id)),'重复 Group');if(claimBatch)claimBatch(get,put);
+    else if(project.startsWith('[')){
+      const W=require('./watch-run.cjs');
+      check(!W.held(get,project,goal),'同一事项正在值守');
+    }
+    put(key(id),g);put(index(project),[...(get(index(project))||[]),id])});
   return g;
 }
 const running=g=>g.items.some(i=>i.lease)||g.stage;
