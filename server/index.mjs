@@ -2,10 +2,12 @@ import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
 import relayModule from '../src/summon.cjs';
+import {createRequire} from 'node:module';
 import work from '../src/work.cjs';
 import rooms from '../src/room.cjs';
 import {reply,asset,registerLead} from './channel.mjs';
 
+const require=createRequire(import.meta.url);
 const server = new McpServer({name:'summon',version:'0.9.0-rc.1'});
 const jobs = new Map();
 const id = z.string().trim().min(1).max(256);
@@ -58,8 +60,21 @@ function start(q,run=relayModule.relay) {
     });
   return collect(job,q.wait_seconds ?? 45);
 }
-server.registerTool('spawn',{description:'Send one authorized text job to Claude or AGY. Choose model and effort yourself. Set disposable for temporary local session cleanup or retain for followup. Waits 45s for reply, 0 for async. If running, use status with the same id.',
-  inputSchema:z.strictObject({...task,retain:z.boolean().optional(),disposable:z.boolean().optional()})},q=>start(q));
+if(process.env.SUMMON_PI_CONFIG)server.registerTool('connected_models',{description:'List approved project text variants for one-off spawn. Copy target, model, effort and route together. No account or model is changed.',inputSchema:z.strictObject({})},()=>{
+  try{return reply(require('../src/pi/plugin.cjs').list())}
+  catch{return reply({models:[],reason:'catalog_unavailable'})}
+});
+server.registerTool('spawn',{description:'Send one authorized text job. Claude/AGY accept exact native IDs. Codex requires disposable=true. For a project variant supply the full connected_models row (project ledger retains replies). Never substitute an alias. Use status with the same id.',
+  inputSchema:z.strictObject({...task,target:id,route:z.string().regex(/^[a-f0-9]{64}$/).optional(),retain:z.boolean().optional(),disposable:z.boolean().optional()})},q=>{
+    if(q.route){
+      if(q.disposable||q.retain)return reply({state:'invalid',error:'project_turn_only'});
+      try{return start(q,require('../src/pi/plugin.cjs').select(q))}
+      catch{return reply({state:'blocked',error:'refresh_connected_models'})}
+    }
+    if(!['claude','agy','codex'].includes(q.target))return reply({state:'blocked',error:'project_route_required'});
+    if(q.target==='codex'&&!q.disposable)return reply({state:'invalid',error:'codex_requires_disposable'});
+    return start(q);
+  });
 server.registerTool('followup',{description:'Send only the delta to the retained provider session with a fresh job id. Waits 45s, 0 for async. If running, use status.',
   inputSchema:z.strictObject({...task,checkpoint:z.string()})},q=>start(q));
 server.registerTool('status',{description:'Read local job or previous text state. Returned means delivered, not accepted.',

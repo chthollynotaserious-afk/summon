@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Use Summon for authorized background CLI consultation with Codex, Claude or AGY, shared frames, scoped feedback, reuse checks, takeover and local decisions.
+description: Use Summon for authorized background CLI consultation with Codex, Claude, AGY or approved project text models, shared frames, scoped feedback, reuse checks, takeover and local decisions.
 ---
 
 Lead 先查可复用的成果，亲自承担实质工作、补缺和集成，独立核对原件并对最终交付负责。用户可随时改向、接管或交还。
@@ -24,6 +24,11 @@ Pi 限定为一次文本回复，既有 CLI 0.5 通讯与反馈方式仍适用�
 - 即使 Lead 能独立完成，也要主动评估其他模型能否提高质量、缩短工期或更有效地利用已授权额度。收益值得交接、复核和返工成本时，按各家优势分工。无需固定角色、例行开会或为均摊额度重复派单。
 - 优先分派边界清晰、输入输出明确、可独立实施和验收的完整任务，例如独立模块、测试套件或脚本。说明交付物和验收方法。零碎修改直接做，高风险改动可单独请另一家复核。按需一对一沟通或转交选定反馈。
 - 实施派单前先估算整文件回传量。`stage` 要求完整候选文本，不接受增量补丁。单文件最多 64,000 字节（UTF-8），每批最多 24 个文件，候选文本合计最多 512 KiB。即使在限额内，也要考虑模型输出截断风险。大文件的小改动由 Lead 局部处理，可请另一家审查相关片段。不要为派单强拆工程或提交截断的候选。
+
+## 单次指定模型
+
+未指定模型时沿用原有流程和默认设置。用户明确指定型号且授权单次文本咨询时，若有 MCP `connected_models`，先查项目可用组合。把匹配行的 `target`、`model`、`effort`、`route` 原样传给 `spawn`，项目台账会记录回复。不同账号或路线无法区分时先询问。没有匹配时报告缺项，不拼型号，不退回别名，不改席位或全局配置。
+独立原生调用可直接传精确型号，Codex 须 `disposable=true`。Claude 仍须确认已关闭额外费用。已有会话、子单和材料授权范围不变，不可换通道绕过拒绝。区分请求型号和供应商回执，未回显标未核实。
 
 ## 默认走后台 CLI
 

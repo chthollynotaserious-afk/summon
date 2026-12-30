@@ -1,7 +1,7 @@
 {
   "name": "summon",
   "version": "0.9.0-rc.1",
-  "description": "Work with Codex, Claude Code and Antigravity CLI in the background. Share selected inputs, reuse reviewed work and keep decisions locally.",
+  "description": "Work with Codex, Claude Code, Antigravity CLI and approved project text models in the background. Share selected inputs, reuse reviewed work and keep decisions locally.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {

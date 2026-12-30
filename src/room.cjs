@@ -26,7 +26,7 @@ function reserveText(q,assets){
   const key=textKey(q.id);
   const fingerprint=hash(JSON.stringify([q.target,q.model,q.effort,q.mode,q.prompt,
     !!q.retain,!!q.disposable,q.checkpoint??null,!!q.credits_off_confirmed,!!q.cache_result,
-    ...(q.work?[[q.work.id,q.work.epoch]]:[]),...(assets?[assets]:[])]));
+    ...(q.work?[[q.work.id,q.work.epoch]]:[]),...(assets?[assets]:[]),...(q.route?[{route:q.route}]:[])]));
   return tx((get,put)=>{
     // An explicitly shared work scope also catches exact replays with a new ID.
     // Unrelated work and distinct models are intentionally independent.

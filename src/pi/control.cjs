@@ -85,6 +85,9 @@ function meter(get,put,db,j){
   }catch{db.exec('ROLLBACK TO pi_meter');j.meterGap=true}
   db.exec('RELEASE pi_meter');
 }
+// Only the in-process MCP adapter can supply this key. Never persist a
+// temporary model selection or borrow a seat's workspace grant.
+const pluginPin=Symbol('plugin text route');
 function controller(config){
   const {project,routes,budget=8,demo=false}=config;
   check(valid(project)&&Number.isSafeInteger(budget)&&budget>0&&budget<=1000,'invalid project or budget');
@@ -779,7 +782,10 @@ function controller(config){
         }else check(!config.triage&&!q.expectRoute&&q.target==='kimi','Desk unavailable');
       }
       if(role){
-        const pins=get(members),pin=pins?.[q.position];
+        const pins=get(members),pin=q[pluginPin]??pins?.[q.position];
+        if(q[pluginPin])check(auth?.seatOnly&&background&&discussion&&!prior&&!q.parent&&!q.turn&&
+          !q.sessionRef&&!q.web&&!q.nativeSearch&&!q.attachment&&!q.includeMemory&&!pin.grant&&
+          !t.attempts.length&&pin.route===q.expectRoute,'invalid plugin request');
         selected=resolvePosition(get,q.position,pin);
         check(!clientBusy(get,slots,selected,q.decisionFor?q.parent:prior?.id),'client busy or awaiting acceptance');
         if(q.expectGrant)check(pin.grant?.id===q.expectGrant,'Work grant changed');
@@ -831,7 +837,7 @@ function controller(config){
           check(desk||!slots.some(x=>x.project===project&&x.demo===demo&&x.task===task&&(role==='review'||x.phase==='review')&&
             x.sessionKey===sessionKey(selected)),'reviewer must be independent');
         }else check(prior||!t.attempts.length,'use join for an existing task');
-        if(role==='triage')check(desk||phase==='plan'&&!q.parent,'invalid triage');
+        if(role==='triage')check(desk||q[pluginPin]||phase==='plan'&&!q.parent,'invalid triage');
       }else check(!t.positioned||q.acceptance&&selected&&phase==='review'&&!t.panel,'use join for a positioned task');
       if(role)t.positioned=true;
       const target=selected?.target??q.target??p.focus,location=selected?.location??q.location??'cloud';
@@ -959,7 +965,7 @@ function controller(config){
       }
       const scopeLabel=q.attachment?'只读摘录，未授权目录访问':q.nativeSearch||q.web?'仅网页搜索':pluginLead?'单次原生插件':q.sessionRef?'绑定会话 · 工具未知':'按路线限制';
       const j={...privacy,capability:{scope:scopeLabel,policy:require('./native-tools.cjs').describe(route,q.position)},...(repair?{repair}:{}),...(q.night?{nightStop:t.until}:{}),...(route.meter?{funds:funds.reserve(get,put,route.meter,id,text)}:{}),group:t.group,project,task,number,demo,
-        ...(desk||role==='triage'&&auth?.seatOnly?{deskWatch:true}:{}),
+        ...(desk||role==='triage'&&auth?.seatOnly&&!q[pluginPin]?{deskWatch:true}:{}),
         ...(t.workCap!==undefined?{workCap:t.workCap}:{}),
         ...(userGoal&&wantsMemory(userGoal)?{needsMeasurement:true}:{}),
         ...(q.intake?{intake:job(get,q.intake).number}:desk?{intake:desk.number}:{}),...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
@@ -1561,4 +1567,4 @@ function controller(config){
   return {board,abandonTeam,reviseGroup,stopTeam,archiveGroup,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,reconcileWorkers,agyProgress,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
-module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};
+module.exports={pluginPin,checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};
