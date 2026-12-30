@@ -45,6 +45,10 @@ fn member_body(raw: &str) -> String {
 // What this member is doing, in one line. The state comes from the host.
 fn activity(item: &Item, english: bool) -> String {
     let say = |zh: &str, en: &str| if english { en } else { zh }.to_owned();
+    // In a meeting the member list shows what each one is doing there.
+    if let Some((zh, en)) = item.doing.strip_prefix("meet:").and_then(|x| x.split_once('|')) {
+        return say(zh, en);
+    }
     match item.mood.as_str() {
         "busy" if !item.doing.is_empty() => {
             format!("{}{}", say("正在做：", "Working on: "), item.doing)
@@ -71,9 +75,17 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
         List::Task | List::Event => {
             // "Kimi" + fixed phrase + names, all from the ledger.
             let who = if matches!(kind, List::Task) { &item.origin } else { &item.title };
+            let who = labels::label(who, english);
             let phrase = labels::label(&item.route, english);
             let gap = if english || !phrase.starts_with('的') { " " } else { "" };
-            let names = if english { item.subtitle.replace('、', ", ") } else { item.subtitle.clone() };
+            let names = if !english {
+                item.subtitle.clone()
+            } else if item.origin == "meet-flow" || item.key == "meet-flow" {
+                let each = item.subtitle.split('、').map(|x| labels::label(x, true));
+                each.collect::<Vec<_>>().join(", ")
+            } else {
+                item.subtitle.replace('、', ", ")
+            };
             r.note = format!("{who}{gap}{phrase} {names}").trim_end().into();
             r.tag = labels::label(&item.tag, english).into();
             r.state = super::ticket_state(&item.actual).into();
@@ -97,7 +109,11 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
                 }
                 _ => item.full.as_str().into(),
             };
-            r.parts = super::typography::code_parts(&r.display_body);
+            r.parts = if item.tag == "meet" {
+                super::typography::meet_parts(&r.display_body)
+            } else {
+                super::typography::code_parts(&r.display_body)
+            };
         }
         _ => {}
     }
@@ -109,11 +125,16 @@ fn translated(item: &Item, kind: List, english: bool) -> Row {    if matches!(ki
         // previews, selected bytes, commands, or hidden handoff body.
         let mut result = translated(item, List::Ticket, english);
         if !item.hidden_chat {
-            result.parts = super::typography::code_parts(if result.display_body.is_empty() {
+            let shown = if result.display_body.is_empty() {
                 &result.body
             } else {
                 &result.display_body
-            });
+            };
+            result.parts = if item.tag == "meet" {
+                super::typography::meet_parts(shown)
+            } else {
+                super::typography::code_parts(shown)
+            };
         }
         return result;
     }
@@ -464,5 +485,22 @@ mod tests {
             inventory(v),
             "固定参数  x / profile     ·     text\nProgram  C:\\工具 登录\\程序.exe\nFixed arguments  [\"已授权\", \"{0}\",\"$&\"]\nStable ID  a.b"
         );
+    }
+
+    #[test]
+    fn long_meeting_reply_keeps_markdown_parts() {
+        use slint::Model;
+        let raw = Item {
+            key: "m1".into(),
+            tag: "meet".into(),
+            title: "Lead".into(),
+            body: "## 小结\n正文 **重点**".into(),
+            full: "## 小结\n正文 **重点**\n更多细节".into(),
+            ..Default::default()
+        };
+        let row = localized(&raw, List::Chat, false);
+        assert!(row.parts.row_count() >= 2);
+        let first = row.parts.row_data(0).unwrap();
+        assert!(first.strong && first.text == "小结");
     }
 }

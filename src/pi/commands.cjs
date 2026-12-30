@@ -86,7 +86,7 @@ function widget({config,c},width=80,s=c.status()){
       parts.push(name+' '+labels[r.state]+(s[require('./quota.cjs').bucket(t)+'Quota']?'':' '+quota));
     }
   }
-  for(const [name,data] of [['AGY',s.agyQuota],['Codex',s.codexQuota],['Claude',s.claudeQuota],['Go',s.goQuota]])if(data)for(const w of data.windows){
+  for(const [name,data] of [['Gemini',s.agyQuota],['Codex',s.codexQuota],['Claude',s.claudeQuota],['Go',s.goQuota]])if(data)for(const w of data.windows){
     const balance=data.fresh?balanceLabel(w,s.weeklyFloor??10):'UNKNOWN';
     parts.push(name+' '+w.id.replace(/^gemini-/,'')+' '+balance+(w.resetAt?' ↻'+new Date(w.resetAt).toISOString().slice(5,16)+'Z':''));
   }
@@ -108,7 +108,7 @@ function balanceLabel(w,line){
 }
 function quotaReport(c){
   const s=c.status(),line=s.weeklyFloor??10,rows=['周余量低于 '+line+'% 时仅暂停对应订阅池'];
-  for(const [name,v] of [['Codex',s.codexQuota],['AGY',s.agyQuota],['Claude',s.claudeQuota],['Go（Kimi / DS）',s.goQuota]]){
+  for(const [name,v] of [['Codex',s.codexQuota],['Gemini',s.agyQuota],['Claude',s.claudeQuota],['Go（Kimi / DS）',s.goQuota]]){
     if(!v)continue;
     const held=v.retainedWeeklyStop||v.exhausted||v.windows.some(w=>w.id.endsWith('weekly')&&belowWeeklyFloor(w.remaining,line));
     rows.push('',name+(held?' · 停派':'')+' · '+(v.fresh?'采于 ':'上次 ')+new Date(v.at).toLocaleString('zh-CN'));
@@ -614,8 +614,8 @@ async function ask(r,line,confirm,mode,localCommand=false){
     if(selected===false)return clarify;
     if(selected)return json(await positionTurn(r,confirm,selected));
   }
-  const addressed=/^[@＠](codex|claude|agy|ds)(?:[ \t]+|[:：][ \t]?)([\s\S]+)$/i.exec(line.trimStart());
-  const target=addressed?.[1].toLowerCase();
+  const addressed=/^[@＠](codex|claude|agy|gemini|ds)(?:[ \t]+|[:：][ \t]?)([\s\S]+)$/i.exec(line.trimStart());
+  const target=addressed?.[1].toLowerCase().replace('gemini','agy');
   if(!target&&/^[@＠](?:[^@＠]*[@＠]|[\w.-]+(?:和|与|跟|及|以及|或|[、,，&＆+＋]))/.test(s))return clarify;
   check(target||!/^[@＠/!]/.test(s),'unknown target or command');
   if(!target&&!mode&&!localCommand&&!r.config?.triage&&!/[@＠]/.test(s))

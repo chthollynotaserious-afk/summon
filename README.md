@@ -46,7 +46,11 @@ Open a project and ask for a change, for example “Rename the Save button to Ex
 
 These changes are on main. The previous preview download is unchanged.
 
-## Desktop app · 1.1.0-preview.2
+## Desktop app · Snapshot 2.0
+
+This source snapshot (`2.0.0-snapshot.1`) adds **Free discussion** alongside ordinary collaboration. Choose members, enter a topic and set the call limit. Kimi can chair and DeepSeek can take minutes. Claude, Codex and Gemini request the fourth effort level on their own client ladders. The chair and secretary keep their configured settings.
+
+Share only files the selected providers may read. Attachments become part of the meeting record. Replies, passes and closing turns count toward the limit. Ending a discussion saves the transcript and any available minutes locally. Discussion does not apply edits to the project. Existing downloads and the Codex plugin have separate versions.
 
 [Windows guide](desktop/PREVIEW.en.md)
 

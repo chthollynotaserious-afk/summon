@@ -181,7 +181,7 @@ function decode(bytes,r,privateValues){
     Number.isSafeInteger(n)&&n>=0));
   return {state:'returned',output,provider,tokens};
 }
-async function send(project,r,{signal,permit,prompt,preflight}){
+async function send(project,r,{signal,permit,prompt,preflight,effort}){
   if(signal.aborted||!preflight())return {state:'blocked',reason:'not_permitted'};
   let entry;
   try{entry=verify(project,r)}catch{return {state:'blocked',reason:untrusted}}
@@ -191,7 +191,10 @@ async function send(project,r,{signal,permit,prompt,preflight}){
   // epoch and the live permit again before any part of the prompt can leave.
   try{entry=verify(project,r)}catch{return {state:'blocked',reason:untrusted}}
   const {program:p,details:d}=entry;
-  return run({...p,args:[...p.args,...d.args]},isolated(p,r),prompt,signal,permit,
-    bytes=>decode(bytes,r,[login,d.accountSha256,d.executable,d.home,d.script]));
+  // A free discussion asks the approved program for another level of the same
+  // model. The program, account and approval verified above are unchanged.
+  const asked=effort?{...r,effort}:r;
+  return run({...p,args:[...p.args,...(effort?parameters(asked):d.args)]},isolated(p,r),prompt,signal,permit,
+    bytes=>decode(bytes,asked,[login,d.accountSha256,d.executable,d.home,d.script]));
 }
 module.exports={isolated,inspect,trust,revoke,catalog,verify,fingerprint,send};

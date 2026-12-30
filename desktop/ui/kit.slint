@@ -34,7 +34,7 @@ export global Ink {
     out property <color> on-accent: dark ? #1d1830 : #ffffff;
     out property <color> mine: dark ? #40386a : #dfd9f2;}
 
-export struct TextPart { text: string, code: bool }
+export struct TextPart { text: string, code: bool, strong: bool }
 export struct Row {
     impression: string,
     legacy-note: bool,
@@ -521,20 +521,27 @@ export component Message inherits Rectangle {
                 height: reply.height + 22px;
                 Rectangle {
                     x: 0px;
+                    clip: true;
                     width: min(root.room, reply.preferred-width + 32px);
                     background: root.lost ? Ink.alert-back : Ink.card;
                     border-radius: 16px; border-top-left-radius: 4px;
-                    reply := Text {
+                    Rectangle {
                         x: 16px; y: 11px;
                         width: parent.width - 32px;
-                        height: root.long && !root.open ? min(self.preferred-height, 210px) : self.preferred-height;
-                        text: root.info.body == "" ? root.info.tag :
-                            (root.info.display-body == "" ? root.info.body : root.info.display-body);
-                        wrap: word-wrap;
-                        color: Ink.text;
-                        font-family: root.cjk ? Ink.cjk : "";
-                        font-size: 16px; font-weight: 500; line-height-factor: 1.18;
-                        overflow: elide;
+                        height: reply.height;
+                        clip: true;
+                        reply := TextInput {
+                            read-only: true; single-line: false;
+                            width: parent.width;
+                            height: root.long && !root.open ? min(self.preferred-height, 210px) : self.preferred-height;
+                            text: root.info.body == "" ? root.info.tag :
+                                (root.info.display-body == "" ? root.info.body : root.info.display-body);
+                            wrap: word-wrap;
+                            color: Ink.text;
+                            font-family: root.cjk ? Ink.cjk : "";
+                            font-size: 16px; font-weight: 500;
+                            selection-background-color: Ink.accent; selection-foreground-color: white;
+                        }
                     }
                 }
             }
@@ -555,15 +562,16 @@ export component Message inherits Rectangle {
                             background: part.code ? Ink.panel : transparent;
                             border-radius: 7px;
                             height: line.preferred-height + (part.code ? 20px : 0px);
-                            line := Text {
+                            line := TextInput {
+                                read-only: true; single-line: false;
                                 x: part.code ? 12px : 0px; y: part.code ? 10px : 0px;
                                 width: parent.width - self.x * 2;
                                 text: part.text;
                                 wrap: word-wrap;
                                 color: Ink.text;
                                 font-family: part.code ? Ink.mono : root.cjk ? Ink.cjk : "";
-                                font-size: part.code ? 15px : 16px; font-weight: part.code ? 400 : 500;
-                                line-height-factor: 1.18;
+                                font-size: part.code ? 15px : 16px; font-weight: part.code ? 400 : part.strong ? 700 : 500;
+                                selection-background-color: Ink.accent; selection-foreground-color: white;
                             }
                         }
                     }
@@ -575,7 +583,7 @@ export component Message inherits Rectangle {
             }
             if root.info.handoff || root.info.actual != "": HorizontalLayout {
                 alignment: start; spacing: 8px;
-                if root.info.actual != "": Action { label: root.info.actual == "plans" ? L.t("查看计划", "Open plan") : L.t("进入讨论串", "Open thread"); primary: true; small: true; clicked => { root.enter(); } }
+                if root.info.actual != "": Action { label: root.info.tag == "meet" ? L.t("引用回应", "Quote and reply") : root.info.actual == "plans" ? L.t("查看计划", "Open plan") : L.t("进入讨论串", "Open thread"); primary: root.info.tag != "meet"; line: root.info.tag == "meet"; small: true; clicked => { root.enter(); } }
                 if root.info.handoff: Action { label: L.t("打开交接文件", "Open handoff"); line: true; clicked => { root.clicked(); } }
             }
             if !root.info.local: HorizontalLayout {

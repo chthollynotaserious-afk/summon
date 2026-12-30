@@ -65,7 +65,8 @@ function scan(line){
 }
 
 function resolve(ref,pins){
-  const candidates=pins.filter(p=>p.name===ref.name||p.target===ref.name||p.route.toLowerCase()===ref.name);
+  const want=ref.name==='gemini'?'agy':ref.name; // shown as Gemini; the client is still agy
+  const candidates=pins.filter(p=>p.name===ref.name||p.target===want||p.route.toLowerCase()===ref.name);
   if(ref.name&&candidates.length===1&&candidates[0].name!=='triage')return candidates[0].name;
 }
 
@@ -121,7 +122,7 @@ function withheld(zh,en,single){
 // condition or withdrawal. Resolve bare names in later clauses for vetoes
 // only. They can never add a recipient (including through Desk).
 function qualified({refs,task,prefix,text},pins){
-  const names=new Set([...builtins,'lead','review','work',...refs.map(r=>r.name),
+  const names=new Set([...builtins,'gemini','lead','review','work',...refs.map(r=>r.name),
     ...pins.flatMap(p=>[p.name,p.target,p.route?.toLowerCase()])]);
   // Arbitrary profile and route aliases can be ordinary words (e.g. A,
   // work, review). Only use the marked copy for recipient-specific tests.
@@ -208,7 +209,7 @@ function conflict(input,group,pins=[],mixed=false){
   // A bare name in a dependent hand-off must not turn into a simple
   // leading @provider request or into an unaddressed Desk turn.
   if(/(?:失败|通过|完成|成功)(?:时|后)?(?:才|再)(?:给|让|发|交|转|由)/.test(zh))return true;
-  const participants=text.match(/\b(?:codex|claude|agy|ds|kimi|lead)\b/gi)||[];
+  const participants=text.match(/\b(?:codex|claude|agy|gemini|ds|kimi|lead)\b/gi)||[];
   if(!group&&refs.length<2&&participants.length<2)return false;
 
   const sequence=/顺序|先后|串行|依次|逐[个一]|轮流|挨个|一次一[个人位]|错开|排队|接在.{1,24}后|再由|然后|随后|接着|之后|之前|完成后|结束后|才交|才发|再[给让派发]|先[^。；!！]{0,48}再|[→⇒]|->/;
@@ -238,7 +239,7 @@ function compatible(line,{target,position,pins,group=false,mixed=false}={}){
   if(!input.refs.length)return true;
   if(group)return false;
   if(position)return input.refs.every(ref=>resolve(ref,pins)===position);
-  return !!target&&input.refs.every(ref=>ref.name===target);
+  return !!target&&input.refs.every(ref=>(ref.name==='gemini'?'agy':ref.name)===target);
 }
 // Natural address lists apply only to the desktop composer. Commands and
 // handoffs keep their separate, explicit recipient rules.

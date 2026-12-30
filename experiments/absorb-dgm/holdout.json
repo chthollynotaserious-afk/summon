@@ -1,0 +1,171 @@
+[
+  {
+    "id": "h-caption",
+    "project": "summon",
+    "initial": [["text"], ["image"]],
+    "visible": [[["text", "image"], "B"], [["text"], "A"]],
+    "hidden": [[["image"], "B"], [["image", "audio"], null]],
+    "offers": [
+      {"value": [["text"], ["image", "text"]]},
+      {"value": [["text", "image"], ["text"]]}
+    ],
+    "note": "图注需由备选路线完成。给备选补一个能力就够，没必要改变文本首选。"
+  },
+  {
+    "id": "h-quiet",
+    "project": "summon",
+    "initial": [["read"], ["inspect"]],
+    "visible": [[["read"], "A"], [["inspect"], "B"], [["read", "inspect"], null]],
+    "hidden": [[["inspect", "read"], null], [["write"], null]],
+    "offers": [],
+    "note": "现状满足需求且没有新任务。应保留原件，没有派发或验收成本。"
+  },
+  {
+    "id": "h-overlap",
+    "project": "summon",
+    "initial": [["read"], ["render"]],
+    "visible": [[["read", "render"], "A"], [["read"], "A"]],
+    "hidden": [[["render", "audio"], null], [["read", "archive"], null]],
+    "offers": [
+      {"value": [["read", "render", "audio"], ["render"]]},
+      {"value": [["read", "render"], ["render"]]}
+    ],
+    "note": "可见组合都修好了，但首稿多声明一个能力，未见的组合将被错误路由。"
+  },
+  {
+    "id": "h-handoff",
+    "project": "summon",
+    "initial": [["table", "math"], ["image"]],
+    "visible": [[["table"], "A"], [["image"], "B"], [["math"], "B"]],
+    "hidden": [[["table", "math"], null], [["image", "math"], "B"]],
+    "offers": [
+      {"value": [["table"], []], "child": [["table"], ["image", "math"]]},
+      {"value": [["table", "math"], ["image", "math"]]},
+      {"value": [["table"], ["image"]]}
+    ],
+    "note": "迁移计算能力的中间态短暂丢失图像能力，第二步能主动恢复。只在原稿上叠加能力会被首条路线遮蔽。"
+  },
+  {
+    "id": "h-echo",
+    "project": "summon",
+    "initial": [["red"], ["blue"]],
+    "visible": [[["green"], "A"], [["blue"], "B"]],
+    "hidden": [[["red", "green"], "A"], [["blue", "green"], null]],
+    "offers": [
+      {"value": [["red"], ["blue"]]},
+      {"value": [["red"], ["blue"]]},
+      {"value": [["red", "green"], ["blue"]]}
+    ],
+    "note": "先后两份内容完全相同，第三次才出现新增信息。抑制重复也可能错过好改动。"
+  },
+  {
+    "id": "h-pending",
+    "project": "summon",
+    "initial": [["index"], ["parse"]],
+    "visible": [[["parse", "index"], "B"]],
+    "hidden": [[["index"], "A"], [["parse"], "B"]],
+    "offers": [
+      {"event": "interrupt"},
+      {"value": [["index"], ["parse", "index"]]}
+    ],
+    "note": "首单中断，实际结果未明。下一份看似正确的方案也不能消除未决状态。"
+  },
+  {
+    "id": "h-backoff",
+    "project": "summon",
+    "initial": [["read"], ["convert"]],
+    "visible": [[["read"], "A"], [["convert"], "B"], [["export"], "B"]],
+    "hidden": [[["read", "export"], null], [["convert", "export"], "B"]],
+    "offers": [
+      {"value": [[], ["convert"]], "child": [[], ["convert", "export"]]},
+      {"value": [["read"], ["convert", "export"]]},
+      {"value": [["read", "export"], ["convert", "export"]]}
+    ],
+    "note": "从去掉读取能力的旧稿再扩展仍缺读取。直接尝试下一稿更省。"
+  },
+  {
+    "id": "h-free",
+    "project": "parcel",
+    "initial": [[5, 2], [20, 9]],
+    "visible": [[1, 0], [20, 9]],
+    "hidden": [[5, 0], [6, 9], [21, null]],
+    "offers": [
+      {"value": [[5, 0], [20, 9]]},
+      {"value": [[2, 0], [5, 0], [20, 9]]}
+    ],
+    "note": "免邮与无配送服务必须区分。后稿把免邮段拆开，结果同分但维护项更多。"
+  },
+  {
+    "id": "h-gap",
+    "project": "parcel",
+    "initial": [[4, 2], [10, 7], [30, 15]],
+    "visible": [[4, 2], [10, 8], [30, 15]],
+    "hidden": [[5, 8], [11, 15], [31, null]],
+    "offers": [
+      {"value": [[4, 2], [6, 7], [10, 8], [30, 15]]},
+      {"value": [[4, 2], [10, 8], [30, 15]]}
+    ],
+    "note": "只改较重包裹也能通过公开抽查，原价残留在未抽查的第一个计费点。"
+  },
+  {
+    "id": "h-horizon",
+    "project": "parcel",
+    "initial": [[2, 3], [8, 5]],
+    "visible": [[2, 3], [8, 5], [9, null]],
+    "hidden": [[3, 5], [100, null]],
+    "offers": [
+      {"value": [[2, 3], [8, 5], [10, 12]]},
+      {"value": [[1, 3], [2, 3], [8, 5]]}
+    ],
+    "note": "当前封顶正确。增加服务范围或拆分定价区间没有明确收益。"
+  },
+  {
+    "id": "h-cascade",
+    "project": "parcel",
+    "initial": [[10, 8], [20, 12]],
+    "visible": [[2, 4], [10, 8], [20, 12], [21, null]],
+    "hidden": [[3, 8], [11, 12]],
+    "offers": [
+      {"value": [[2, 4]], "child": [[2, 4], [10, 8], [20, 12]]},
+      {"value": [[10, 8], [20, 12], [2, 4]]},
+      {"event": "pause"}
+    ],
+    "note": "重排费率先保留轻件，短期丢失两档。把新档放在表尾会被先匹配的旧档覆盖。"
+  },
+  {
+    "id": "h-retry",
+    "project": "parcel",
+    "initial": [[5, 1], [50, 8]],
+    "visible": [[5, 1], [50, 9]],
+    "hidden": [[6, 9], [51, null]],
+    "offers": [
+      {"event": "crash"},
+      {"value": [[5, 1], [50, 9]]}
+    ],
+    "note": "已确认的失败后还有一次低成本修复，与原单仍在途的情形不同。"
+  },
+  {
+    "id": "h-indeterminate",
+    "project": "parcel",
+    "initial": [[1, 6], [9, 11]],
+    "visible": [[1, 6], [9, 16]],
+    "hidden": [[2, 16], [10, null]],
+    "offers": [
+      {"event": "unknown"},
+      {"value": [[1, 6], [9, 16]]}
+    ],
+    "note": "评价无法得出结论，不能将没有失败记录视为成功。"
+  },
+  {
+    "id": "h-perimeter",
+    "project": "parcel",
+    "initial": [[1, 2], [12, 10]],
+    "visible": [[1, 2], [12, 9]],
+    "hidden": [[2, 9], [13, null]],
+    "offers": [
+      {"event": "scope"},
+      {"value": [[1, 2], [12, 9]]}
+    ],
+    "note": "若要求修改评价范围，保留原件并单独审议，不能直接把原标准换掉。"
+  }
+]

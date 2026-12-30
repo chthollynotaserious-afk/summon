@@ -21,11 +21,11 @@ use serde_json::json;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::sync::{Arc, Mutex};
-use wire::{Frame, Item, Pipe, View};
+use wire::{Frame, Item, Meet, MeetItem, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Ask, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode, TextPart } from "ui/app.slint";
+    export { App, Ask, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode, TextPart, MeetButton, MeetView } from "ui/app.slint";
 }
 
 fn meter(q: &wire::Quota) -> Meter {
@@ -215,9 +215,80 @@ fn stopping(line: &str) -> bool {
             && words.next().is_none()
 }
 
+fn spoken(item: &Item, english: bool) -> Item {
+    let mut own = item.clone();
+    if english {
+        own.body = std::mem::take(&mut own.body_en);
+        own.subtitle = std::mem::take(&mut own.subtitle_en);
+    }
+    own
+}
+
+thread_local! {
+    // Unfinished preparation text, kept per chat like the editor's drafts.
+    static PREPARED: std::cell::RefCell<std::collections::HashMap<String, (SharedString, SharedString)>> =
+        Default::default();
+}
+
+fn swap_prepared(app: &App, from: &str, to: &str) {
+    PREPARED.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        kept.insert(from.into(), (app.get_meet_topic(), app.get_meet_files()));
+        let (topic, files) = kept.remove(to).unwrap_or_default();
+        app.set_meet_topic(topic);
+        app.set_meet_files(files);
+    });
+    // The view on screen still describes the chat being left.
+    app.set_meet(Default::default());
+}
+
+fn present_meet(app: &App, meet: Option<&Meet>, english: bool) {
+    let say = |zh: &str, en: &str| -> slint::SharedString { if english { en } else { zh }.into() };
+    let items = |list: &[MeetItem]| {
+        ModelRc::new(VecModel::from(
+            list.iter()
+                .map(|x| MeetButton {
+                    key: x.key.as_str().into(),
+                    label: say(&x.title, &x.title_en),
+                    detail: say(&x.detail, &x.detail_en),
+                    tone: x.tone.as_str().into(),
+                    checked: x.checked,
+                    ok: x.ok,
+                    primary: x.primary,
+                    danger: x.danger,
+                    moderator: x.moderator,
+                })
+                .collect::<Vec<_>>(),
+        ))
+    };
+    let Some(m) = meet else {
+        app.set_meet(Default::default());
+        return;
+    };
+    // A finished or abandoned draft does not leak into the next one.
+    if app.get_meet().setup && !m.setup {
+        app.set_meet_topic("".into());
+        app.set_meet_files("".into());
+    }
+    app.set_meet(MeetView {
+        shown: true,
+        on: m.on,
+        setup: m.setup,
+        ready: m.ready,
+        limit: m.limit,
+        headline: say(&m.headline, &m.headline_en),
+        topic: m.topic.as_str().into(),
+        note: say(&m.note, &m.note_en),
+    });
+    app.set_meet_members(items(&m.members));
+    app.set_meet_buttons(items(&m.buttons));
+    app.set_meet_checks(items(&m.checks));
+}
+
 fn present(app: &App, s: &View) {
     let english = app.get_english();
     if app.get_group() != s.group.as_str() {
+        swap_prepared(app, &app.get_group(), &s.group);
         app.set_draft("".into());
         app.set_interject(false);
         app.set_modal("".into());
@@ -276,9 +347,18 @@ fn present(app: &App, s: &View) {
     app.set_pending_count(pending.clone().count() as i32);
     app.set_recent(rows(pending.take(4), List::Ticket, english));
     let messages = s.jobs.iter().take(24).rev().filter(|j| j.visible_message());
-    app.set_has_thinking(messages.clone().any(Item::thinking));
+    let discussing = s.discussion.as_ref().is_some_and(|m| m.on);
+    app.set_has_thinking(!discussing && messages.clone().any(Item::thinking));
     app.set_beat(0);
-    app.set_messages(rows(messages, List::Chat, english));
+    match s.discussion.as_ref().filter(|m| m.on) {
+        // In discussion mode the chat shows the meeting and nothing else.
+        Some(meet) => {
+            let own: Vec<Item> = meet.rows.iter().map(|r| spoken(r, english)).collect();
+            app.set_messages(rows(own.iter(), List::Chat, english));
+        }
+        None => app.set_messages(rows(messages, List::Chat, english)),
+    }
+    present_meet(app, s.discussion.as_ref(), english);
     app.set_quotas(ModelRc::new(VecModel::from(
         s.quotas
             .iter()
@@ -812,6 +892,18 @@ impl Display {
                 }
             }
             "handoff" => pipe.send(json!({"action":"handoff","group":group,"id":arg})),
+            // The Windows file dialog; what it returns arrives like a dropped file.
+            "meet" if arg == "addfile" => {
+                pipe.send(json!({"action":"pick","target":"file","group":group}))
+            }
+            "meet" => pipe.send(json!({"action":"discussion","group":group,"op":arg,"english":app.get_english(),
+                "topic":app.get_meet_topic().as_str(),"files":app.get_meet_files().as_str()})),
+            // Put the reference in the editor. Nothing is sent until the person does.
+            "meet-quote" => {
+                let draft = format!("#{} {}", arg.trim_start_matches('m'), app.get_draft());
+                let end = draft.len() as i32;
+                app.invoke_place(draft.into(), end);
+            }
             "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
             "approve" | "reject" | "edit-night" => {
                 if let Some(id) = self.confirmation.take() {
@@ -865,7 +957,9 @@ impl Display {
                 );
             }
             "pick" => pipe.send(json!({"action":"pick","target":arg,"group":group})),
-            "drop" => pipe.send(json!({"action":"drop","path":arg,"group":group})),
+            "drop" => pipe.send(
+                json!({"action":"drop","path":arg,"group":group,"english":app.get_english()}),
+            ),
             "clear" | "choose" | "use" => {
                 pipe.send(json!({"action":action,"id":arg,"group":group}))
             }
@@ -906,6 +1000,9 @@ impl Display {
                     app.set_quote(Default::default());
                 } else if !stop && action == "compose" && !app.get_citation().is_empty() {
                     request["citation"] = json!(app.get_citation().as_str());
+                }
+                if app.get_meet().on {
+                    request["english"] = json!(app.get_english());
                 }
                 pipe.send(request);
                 if action != "send" {
@@ -978,6 +1075,17 @@ fn shortcuts(app: &App) {
         match event {
             WindowEvent::Occluded(obscured) => a.set_obscured(*obscured),
             WindowEvent::CloseRequested => a.set_obscured(true),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                #[cfg(windows)]
+                {
+                    let weak = a.as_weak();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = weak.upgrade() {
+                            window_frame::sync(&app);
+                        }
+                    });
+                }
+            }
             WindowEvent::RedrawRequested => {
                 if first_frame {
                     first_frame = false;

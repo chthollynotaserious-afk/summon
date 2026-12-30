@@ -28,7 +28,7 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
  const save=(room,fn)=>tx((get,put)=>{const v={read:{},drafts:{},plans:[],...get(slot(room))};const out=fn(v);put(slot(room),v);return out});
  const one=(id,room)=>{const g=all().find(g=>g.id===id&&g.room===room);check(g,'这个讨论串不在当前会话，或已归档');return g};
  const update=(id,room,fn)=>{one(id,room);const v=G.update(id,fn);schedule();return v};
- const who=seat=>({ds:'DS',kimi:'Kimi',agy:'AGY',codex:'Codex',claude:'Claude'})[c.positions().find(x=>x.name===seat)?.target]||seat;
+ const who=seat=>({ds:'DS',kimi:'Kimi',agy:'Gemini',codex:'Codex',claude:'Claude'})[c.positions().find(x=>x.name===seat)?.target]||seat;
  function usable(g){
   check(!g.uncertain,'有一次调用结果未知，请先核对原单');
   check(!g.meta.patch||X.allowed(g),'项目授权已到期或被撤销，请先重新授权');

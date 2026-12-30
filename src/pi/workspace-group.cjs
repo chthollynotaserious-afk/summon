@@ -64,11 +64,12 @@ function files(q){
   const b=a.files[f.toLowerCase()].s;if(!b)return [f,null];
   const data=fs.readFileSync(E.chk(a.rec.real,f).abs);
   check(hash(data)===b.h&&require('buffer').isUtf8(data)&&!data.includes(0),'材料变化或非文本');
-  const s=data.toString();check(!/PRIVATE KEY|(?:password|token|cookie|credential|secret|api.?key)\s*["']?\s*[:=]\s*["']?[^\s;,]{4,}|(?:sk-|gh[pousr]_|AIza|AKIA)[\w-]{10,}|[a-z][\w+.-]*:\/\/[^/\s@]+@|\b(?:Basic|Bearer)\s+[\w+/=.-]{12,}|[a-z]:[\\/]Users[\\/]|(?<![\w.])\/(?:home|Users)\/\w/i.test(s),'疑似隐私或凭据，拒绝发送');
+  const s=data.toString();check(!SECRET.test(s),'疑似隐私或凭据，拒绝发送');
   return [f,s];
  });
  check(Buffer.byteLength(json(list))<42000,'请缩小文件范围');return list;
 }
+const SECRET=/PRIVATE KEY|(?:password|token|cookie|credential|secret|api.?key)\s*["']?\s*[:=]\s*["']?[^\s;,]{4,}|(?:sk-|gh[pousr]_|AIza|AKIA)[\w-]{10,}|[a-z][\w+.-]*:\/\/[^/\s@]+@|\b(?:Basic|Bearer)\s+[\w+/=.-]{12,}|[a-z]:[\\/]Users[\\/]|(?<![\w.])\/(?:home|Users)\/\w/i;
 const VERBS={build:['构建','Build'],test:['测试','Test'],run:['运行','Run'],start:['启动','Start'],package:['打包','Package'],lint:['静态检查','Lint'],check:['检查','Check']};
 function commandName(t,en){const verb=t.id.includes(':')?t.id.split(':').at(-1):t.id;return (VERBS[verb]?.[en?1:0]||verb)+' · '+t.source}
 // What will actually be started, without machine paths.
@@ -259,4 +260,4 @@ function restore(g,op,rel,approved){
  G.update(g.id,o=>{const a=o.meta.patch.runs.find(x=>x.tx===r.tx);if(op==='redo')a.tx=out;a.ok=false;a.state=op;for(const k of ['result','approval','review','sealed','snapshot'])delete o[k];o.paused=true;o.phase='blocked';o.reason=op==='undo'?(rel?'已撤销 '+rel:'本轮修改已撤销')+'，之前的验收结论作废':'本轮修改已恢复，尚未重新验收';o.meta.patch.revoked=true;G.event(o,op)});
  return (op==='undo'?'已撤销 '+out.done.length+' 个文件的本轮修改：'+out.done.join('、'):'已恢复本轮修改')+'。之前的验收结论随之作废。';
 }
-module.exports={changed,renewal,renew,sides,material,attach,culprit,undoing,redoing,redone,undone,written,outcome,awaiting,rehearse,commandName,shown,card,changes,human,restart,edits,restore,grant,describe,allowed,current,payload,verify,summary,inspect,launch,digest,R};
+module.exports={SECRET,changed,renewal,renew,sides,material,attach,culprit,undoing,redoing,redone,undone,written,outcome,awaiting,rehearse,commandName,shown,card,changes,human,restart,edits,restore,grant,describe,allowed,current,payload,verify,summary,inspect,launch,digest,R};

@@ -93,7 +93,7 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
     panels.splice(panels.indexOf(p),1);
     if(reason||p.missing.length){
       const jobs=rows(p);
-      const names={ds:'DS',kimi:'Kimi',agy:'AGY',codex:'Codex',claude:'Claude'};
+      const names={ds:'DS',kimi:'Kimi',agy:'Gemini',codex:'Codex',claude:'Claude'};
       const labels={returned:'已交回',failed:'失败',cancelled:'已取消',blocked:'未发出',running:'进行中',waiting:'等待中',unknown:'未收到回件',reserved:'已排队',stale:'已过期'};
       const progress=jobs.map(j=>'#'+j.number+' '+(names[j.target]||j.position)+' '+(labels[j.state]||'待核对')).reverse().join('、');
       const body=[reason,progress,[...p.missing,...p.failed].join('、')].filter(Boolean).join('\n');

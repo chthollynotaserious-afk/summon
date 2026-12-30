@@ -36,7 +36,7 @@ function launch(runtime,skip,schedule){
     const id=randomUUID().slice(0,8),cast=[...members,reviewer,'triage'];
     const meta={task:randomUUID(),generation:c.board().generation,bindings:bindings(runtime,cast),workspace:scope(runtime),
       specified,extra:!fixed||!!fixed.extra,reviewer,day:pref.day,kimi:pref.kimi};
-    const who=seat=>({ds:'DS',kimi:'Kimi',agy:'AGY',codex:'Codex',claude:'Claude'})[c.positions().find(x=>x.name===seat)?.target]||seat;
+    const who=seat=>({ds:'DS',kimi:'Kimi',agy:'Gemini',codex:'Codex',claude:'Claude'})[c.positions().find(x=>x.name===seat)?.target]||seat;
     if(change?.material)meta.material=X.attach(config.projectRoot,change.material);
     if(change?.patch){
       check(!config.demo&&config.projectRoot&&!fixed?.extra&&specified.length&&blind.length,'请点名作者和独立盲审');

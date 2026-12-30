@@ -45,6 +45,9 @@ pub struct Item {
     // When the request started, in Unix milliseconds. Display only.
     pub since: f64,
     pub actual: String,
+    // Free discussion rows carry both languages.
+    pub body_en: String,
+    pub subtitle_en: String,
     #[serde(rename = "forPosition")]
     pub for_position: String,
 }
@@ -105,6 +108,42 @@ pub struct Brief {
     pub calls: u32,
 }
 
+// One button, member or pre-check line of free discussion, decided by the host.
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct MeetItem {
+    pub key: String,
+    pub title: String,
+    pub title_en: String,
+    pub detail: String,
+    pub detail_en: String,
+    pub tone: String,
+    pub checked: bool,
+    pub ok: bool,
+    pub primary: bool,
+    pub danger: bool,
+    pub moderator: bool,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Meet {
+    pub on: bool,
+    pub state: String,
+    pub headline: String,
+    pub headline_en: String,
+    pub topic: String,
+    pub setup: bool,
+    pub ready: bool,
+    pub limit: i32,
+    pub note: String,
+    pub note_en: String,
+    pub members: Vec<MeetItem>,
+    pub buttons: Vec<MeetItem>,
+    pub checks: Vec<MeetItem>,
+    pub rows: Vec<Item>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
@@ -138,6 +177,9 @@ pub struct View {
     pub cli_error: bool,
     pub running: i32,
     pub unresolved: i32,
+    // Absent for a read-only library.
+    #[serde(default)]
+    pub discussion: Option<Meet>,
     // Threads that need the person, wherever the side panel is.
     #[serde(default)]
     pub waiting: i32,

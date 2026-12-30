@@ -328,8 +328,8 @@ async function execute(runtime,group,line,question,live,options={}){
   if(/[@＠]/.test(input)){
     const pins=c.positions();
     // An explicit unpinned provider still uses the terminal's normal routing.
-    const direct=/^[@＠](claude|codex|agy|ds)[ \t:：]/i.exec(input);
-    if(direct&&!pins.some(p=>p.target===direct[1].toLowerCase()))return ask(r,input,confirm);
+    const direct=/^[@＠](claude|codex|agy|gemini|ds)[ \t:：]/i.exec(input);
+    if(direct&&!pins.some(p=>p.target===direct[1].toLowerCase().replace('gemini','agy')))return ask(r,input,confirm);
     const pair=options.sequence&&require('./mentions.cjs').desktopPair(input,pins);
     const names=pair?.names||mentions(input,pins,true);
     if(names.some(name=>options.sessions?.handles(name))){

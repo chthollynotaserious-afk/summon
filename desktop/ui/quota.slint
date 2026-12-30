@@ -69,7 +69,7 @@ export component FloorDialog inherits VerticalLayout {
     callback apply(string);
     callback cancel();
     spacing: 12px;
-    Text { text: L.t("周额度剩余低于设定值时，暂停新任务。正好等于这个值时不暂停。共用额度的成员一起暂停，其他成员不受影响。", "If you have less than this much weekly quota left, new tasks pause for everyone who shares it. You can still start tasks at the exact limit."); color: Ink.text; wrap: word-wrap; }
+    Text { text: L.t("周额度剩余低于设定值后，不再发出新请求。已经发出的会做完并收回结果，然后在安全点停下。共用额度的成员一起停，其他成员不受影响。\n请多预留一些：手上的请求做完还要用额度，停下时剩余可能低于设定值。", "Once remaining weekly quota drops below this threshold, no new requests will be sent. Requests already in flight will finish and return their results, then stop at a safe point. Members sharing the same quota pause together; others are unaffected.\nLeave some extra buffer: in-flight requests still consume quota as they finish, so the remaining quota when stopped may be below the threshold."); color: Ink.text; wrap: word-wrap; }
     HorizontalLayout {
         height: 39px;
         spacing: 10px;

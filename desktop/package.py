@@ -30,7 +30,7 @@ CORE = (
 PI = (
     'approval artifact cli cli-adapter client clients cloud commands config control conversation receipts chat-view '
     'demo gather assignments group group-run group-view workspace workspace-edit workspace-task workspace-run workspace-group workspace-panel review threads thread-view window-slot coordinator discover metered member-memory desk-handoff desk-memory desk-quota night timeline machine desktop-clients desktop-inventory desktop-project desktop-drop folder-reader folder-turn agy-tools native-tools brief brief-view desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
-    'runtime ui usage windows-text'
+    'runtime ui usage windows-text workspace-tier workspace-discussion workspace-discussion-view zip-read'
 ).split() + ['autofresh','windows-pin']
 FILES = ['src/pi/ui-strings.json',
          *[f'src/vendor/jsdiff/{name}' for name in ('LICENSE','README.md','patch/create.js','diff/line.js','diff/base.js','util/params.js')],

@@ -73,7 +73,7 @@ function balances(r,s,profiles){
   const quotas=[],deadlines=[];
   for(const [target,v] of Object.entries(s.quota)){
     if(!v)continue;
-    const name={agy:'AGY',codex:'Codex',go:'Go',claude:'Claude'}[target]||target;
+    const name={agy:'Gemini',codex:'Codex',go:'Go',claude:'Claude'}[target]||target;
     if(v.retainedWeeklyStop)quotas.push({title:name+' · 周余量',weekly:true,held:true,fresh:false,
       tag:'未知 · 停派',subtitle:'上次低于停派线 · 重置未知'});
     if(target==='codex'&&v.fresh&&v.windows.some(w=>w.id==='weekly')&&!v.windows.some(w=>w.id==='5h')){
@@ -113,7 +113,7 @@ function balances(r,s,profiles){
 function projection(r,s,group,dark,inputs=new Map(),sessions,live=()=>false){
   const role=name=>{
     const pin=s.team.find(p=>p.name===name),target=pin?.target;
-    const brand={codex:'Codex',claude:'Claude',ds:'DS',agy:'AGY'}[target];
+    const brand={codex:'Codex',claude:'Claude',ds:'DS',agy:'Gemini'}[target];
     return name==='triage'?'Desk':brand&&require('./mentions.cjs').resolve({name:target},s.team)===name?brand:name[0].toUpperCase()+name.slice(1);
   };
   const profiles=new Map(s.clients?.items.map(x=>[x.route,x])||[]);
@@ -369,7 +369,12 @@ function attach(runtime,write,shutdown,updates,launchProject){
     }
   });
   const {panels,record}=engine;
-  const team=require('./group-run.cjs').launch(runtime,name=>sessions.handles(name),schedule);
+  // Free discussion keeps its own record. A seat speaking there is not given
+  // thread work at the same moment, and the other way round.
+  const meeting=require('./workspace-discussion.cjs').launch(runtime,{schedule,skip:name=>sessions.handles(name)});
+  const talk=require('./workspace-discussion-view.cjs').ui(meeting,{note:(title,body)=>note(title,body,true),
+    open:file=>require('./desk-handoff.cjs').open({file},f=>note('请打开本机文件',f))});
+  const team=require('./group-run.cjs').launch(runtime,name=>sessions.handles(name)||meeting.speaking().includes(name),schedule);
   // One short-lived continuation per first ticket. Never replay a reservation.
   const ordered=new Map();
   function sequence(first,second){
@@ -400,6 +405,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     }
     const snapshot=state(runtime);
     if(!operation&&!s.pending)void team.tick(snapshot);
+    void meeting.tick().catch(()=>note('讨论账本暂时不可用','没有重发任何调用。'));
     const alarm=Math.min(engine.advance(snapshot),advanceOrdered(snapshot),
       snapshot.jobs.some(j=>j.state==='running')?nextWorkerCheck:Infinity);
     if(!snapshot.groups.some(g=>g.id===s.group&&!g.deleted&&!g.archived))s.group='default';
@@ -461,6 +467,18 @@ function attach(runtime,write,shutdown,updates,launchProject){
       }
     }
     const count=team.threads.counts(s.group);view.waiting=count.todo+count.check;view.unread=count.unread;
+    if(!config.libraryOnly){
+      view.discussion=talk.view(s.group);
+      const flow=talk.timeline(s.group);
+      if(flow){
+        view.tasks=[flow.task,...view.tasks];
+        view.events=[...view.events,...flow.events];
+      }
+      for(const x of talk.roster(s.group)){
+        const member=view.members.find(y=>y.key===x.seat);
+        if(member)Object.assign(member,{title:/^[\w.-]+$/.test(x.title)?x.title:member.title,joined:true,mood:x.speaking?'busy':'idle',doing:'meet:'+x.zh+'|'+x.en});
+      }
+    }
     view.nextDeadline=Math.min(view.nextDeadline??Infinity,alarm);
     view.access=access;
     view.remember=remember;
@@ -634,10 +652,38 @@ function attach(runtime,write,shutdown,updates,launchProject){
         return refresh(true);
       }
       if(action==='clear'){memory.release();files.clear();return}
+      // The window says which language a refusal should be in.
+      const inTheirWords=async run=>{try{await run()}catch(e){if(data.english&&e.en)e.message=e.en;throw e}};
+      if(action==='discussion'){
+        check(!s.pending&&!operation,'请先处理待决请求');
+        try{await inTheirWords(()=>talk.act(data,s.group))}finally{refresh(true)}
+        return;
+      }
+      // Only words typed in the editor go to a meeting, never the lines that
+      // settings, sessions and memory grants write for themselves above.
+      if(action==='send'&&!stop&&!grant&&!control&&!setting&&!probe&&talk.takes(line,s.group)){
+        check(!s.pending&&!operation,'请先处理待决请求');
+        await inTheirWords(()=>{
+          if(data.quote!==undefined||data.citation!==undefined){
+            const e=Error('讨论里的消息不能附带文件、记忆或引用。要分享文件请直接拖进窗口，或点“加文件”。');
+            e.en='A discussion line cannot carry a file, memory or quote. To share a file, drop it on the window or use + File.';throw e;
+          }
+          talk.line(line,s.group);
+        });
+        return refresh(true);
+      }
       if(action==='pick'){
         check(!s.pending&&!operation,'请先处理待决请求');check(!picking,'选择窗口已经打开');
         picking=true;const target=data.target==='project'?'project':'file';
         require('./workspace.cjs').pick(target==='file').catch(()=>{note('没能打开选择窗口','也可以把它拖进窗口。');return ''}).then(path=>{picking=false;emit({kind:'picked',target,path})});
+        return;
+      }
+      // In a discussion, a dropped file goes into the meeting instead of the editor.
+      if(action==='drop'&&talk.on(s.group)){
+        check(!s.pending&&!operation,'请先处理待决请求');
+        try{await inTheirWords(()=>talk.add(data.path,s.group))}finally{refresh(true)}
+        // The window shows "checking the file" until it is told the drop is over.
+        emit({kind:'local',stage:'clear',items:[],label:'',body:'',id:''});
         return;
       }
       if(['drop','choose','use'].includes(action)){
@@ -645,7 +691,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
         memory.release();
         return files[action](action==='drop'?data.path:data.id);
       }
-      if(stop){stageDraft([]);team.stop();ordered.clear();engine.stop();memory.reset();sessions.reset();catalog.close()}
+      if(stop){meeting.stop();stageDraft([]);team.stop();ordered.clear();engine.stop();memory.reset();sessions.reset();catalog.close()}
       if(stop||action==='send'&&data.quote===undefined&&data.citation===undefined&&/^\/summon (?:clients refresh|pause|slot (?:set|drop))/.test(line))cancel();
       if(action==='answer'){
         check(s.pending&&s.pending.id===data.id&&operation,'确认已失效');
@@ -757,14 +803,14 @@ function attach(runtime,write,shutdown,updates,launchProject){
       refresh();
     }catch(e){
       if(turn&&turn===operation&&!s.pending)operation=null;
-      if(!turn&&data.action==='send'&&typeof data.line==='string'&&!data.line.startsWith('/')&&data.line!=='STOP'&&data.group===s.group)emit({kind:'restoreDraft',group:s.group,text:data.line});
+      if(!turn&&data.action==='send'&&typeof data.line==='string'&&(!data.line.startsWith('/')||/^\/topic\s/.test(data.line))&&data.line!=='STOP'&&data.group===s.group)emit({kind:'restoreDraft',group:s.group,text:data.line});
       note('未执行',friendly(e.message));
     }
   }
   // Unsent chat words stay in this process while another project has the
   // window. They are never written to disk.
   const kept=new Map();
-  return {threads:team.threads,receive,refresh,idle:()=>idle()&&!kept.size,stash(d){
+  return {threads:team.threads,receive,refresh,idle:()=>idle()&&!kept.size&&!meeting.busy(),stash(d){
     for(const [g,line] of Object.entries(d.drafts||{}))if(typeof line==='string'&&line.trim()&&line.length<=14000)kept.set(g,line);
     if(typeof d.goal==='string'&&manager)manager({op:'draft',goal:d.goal},s.group).catch(()=>{});
   },intro(){
@@ -778,7 +824,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     if(!remember)inputs.clear();
     memory.reset();sessions.reset();catalog.close();files.clear();
   },connect(writer){write=writer;seen=0;last=undefined},close(){
-    endReading();closed=true;ordered.clear();team.close();engine.close();channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();replies.length=0;watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    endReading();closed=true;ordered.clear();meeting.close();team.close();engine.close();channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();replies.length=0;watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance,bubble,chatReply};

@@ -1,10 +1,10 @@
-# Summon 1.1.0-preview.2 · Windows x64 Preview
+# Summon 2.0.0-snapshot.1 · Windows x64 Preview
 
 **Give Desk a request and let the team compare notes.** Desk can invite members, ask follow-up questions and summarize findings. Each role can change models. Add impressions on member cards. Desk considers the request and availability first.
 
 ## First run
 
-1. Run Get-FileHash .\Summon-1.1.0-preview.2-windows-x64.zip -Algorithm SHA256 in PowerShell and compare with the adjacent .sha256 file. Extract everything to an empty directory. Open Summon.exe. This unsigned package has automatic updates disabled. Offline-demo.cmd runs offline.
+1. Run Get-FileHash .\Summon-2.0.0-snapshot.1-windows-x64.zip -Algorithm SHA256 in PowerShell and compare with the adjacent .sha256 file. Extract everything to an empty directory. Open Summon.exe. This unsigned package has automatic updates disabled. Offline-demo.cmd runs offline.
 2. Sign in through your own command-line tool (CLI). Check permissions and billing. Choose Desk first. Discovery never starts a candidate. Click the model to cycle presets. Review the path, arguments, fingerprint and billing. With just one program you can already chat.
 3. Select members and confirm the group once. Type “看看还有谁能用” to reopen the card. Try once consumes one call. For manual setup, add a CLI in Settings and click an idle role to bind its program, model and effort.
 4. Try “Ask one member to compare paper and digital notes and give me a recommendation.” Add requirements, mention a member with @, pause or send STOP. Sent calls may still be billed. Select a task to see its timeline.

@@ -73,7 +73,7 @@ fn windows_title_strip_keeps_stop_clear_of_the_caption_controls() {
         for english in [false, true] {
             app.set_english(english);
             app.set_dark(!english);
-            for width in [820, 930, 1136] {
+            for width in [820, 930, 1136, 1920, 2560] {
                 let px = |n: usize| (n as f32 * scale).round() as usize;
                 let stride = px(width);
                 let pixels = render(&window, stride as u32, px(432) as u32);
@@ -86,8 +86,45 @@ fn windows_title_strip_keeps_stop_clear_of_the_caption_controls() {
                     red(width - 174),
                     "Stop missing on {width} x {scale}, {english}"
                 );
-                assert!(!(width - 126..width).any(red));
+                // The close dot's dark red rim also matches red() at y=21.
+                // Check for the actual STOP fill there and scan below the dots
+                // for any red crossing the gap into the caption buttons.
+                let stop = pixels[stride * px(21) + px(width - 174)];
+                for x in width - 126..width {
+                    assert_ne!(pixels[stride * px(21) + px(x)], stop);
+                    let p = pixels[stride * px(30) + px(x)];
+                    assert!(!(p.r > 140 && p.g < 100 && p.b < 100));
+                }
             }
         }
     }
+}
+#[test]
+fn right_click_on_selectable_message_text_opens_context_menu() {
+    let window = prepare();
+    let app = App::new().unwrap();
+    app.set_group("g1".into());
+    app.set_messages(slint::ModelRc::new(slint::VecModel::from(vec![super::Row {
+        key: "42".into(),
+        title: "Lead".into(),
+        body: "Selectable reply body for context menu verification".into(),
+        quotable: true,
+        ..Default::default()
+    }])));
+    app.show().unwrap();
+    let _ = render(&window, 1136, 780);
+    // Click inside the reply TextInput bubble (below the 68px header and avatar row).
+    let pos = slint::LogicalPosition::new(420., 135.);
+    window.dispatch_event(WindowEvent::PointerMoved { position: pos });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: pos,
+        button: slint::platform::PointerEventButton::Right,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: pos,
+        button: slint::platform::PointerEventButton::Right,
+    });
+    assert_eq!(app.get_modal(), "message");
+    assert_eq!(app.get_picked().key, "42");
+    assert_eq!(app.get_picked().part, "body");
 }

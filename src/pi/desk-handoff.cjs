@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {hash,root,check}=require('../store.cjs');
 const {summaryDecision}=require('./commands.cjs');
 const base=process.env.NODE_TEST_CONTEXT?path.join(root,'handoffs'):path.join(os.homedir(),'.summon','desk-handoffs');
-const name=j=>j.position==='triage'?'Desk · '+j.model:({ds:'DS',kimi:'Kimi',agy:'AGY',codex:'Codex',claude:'Claude'}[j.target]||j.position);
+const name=j=>j.position==='triage'?'Desk · '+j.model:({ds:'DS',kimi:'Kimi',agy:'Gemini',codex:'Codex',claude:'Claude'}[j.target]||j.position);
 const states={returned:'已交回',failed:'失败',cancelled:'已取消',blocked:'未发出',running:'进行中',waiting:'等待中',unknown:'未收到回件',reserved:'已排队',stale:'已过期'};
 const at=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
 const clean=value=>String(value||'').replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,'[已隐藏]')
@@ -15,7 +15,7 @@ const cut=(s,n)=>s.length>n?s.slice(0,n-1).toWellFormed()+'…':s;
 const literal=s=>clean(s).split('\n').map(x=>'    '+x).join('\n');
 function balances(c){
   const s=c.status();
-  return [['Go（Kimi、DS）',s.goQuota],['Claude',s.claudeQuota],['Codex',s.codexQuota],['AGY',s.agyQuota]]
+  return [['Go（Kimi、DS）',s.goQuota],['Claude',s.claudeQuota],['Codex',s.codexQuota],['Gemini',s.agyQuota]]
     .map(([who,v])=>who+' '+(v?.fresh&&v.windows.length?v.windows.map(w=>
       (w.id.endsWith('5h')?'五小时':w.id==='weekly'?'周':w.id==='monthly'?'月':w.id)+' '+(Number.isFinite(w.remaining)?+(w.remaining*100).toFixed(2)+'%':'未知')).join(' / '):'未知')).join(' · ');
 }

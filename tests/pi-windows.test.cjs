@@ -171,6 +171,18 @@ test('Windows local review, five seats, approved programs and isolated accounts'
   await assert.rejects(chat('@Review denied',async()=>false));
   assert.equal((await terminal('@Review.b denied',async()=>false)).state,'blocked');
   assert.equal(events(a).length+events(b).length,0);
+  await t.test('a discussion can ask the approved program for another level, in its argv and nowhere else',async()=>{
+    const route=r.config.routes.find(x=>x.id===a.route),ask=effort=>local.send(r.config.project,route,
+      {signal:new AbortController().signal,permit:()=>true,preflight:()=>true,prompt:'tier check',effort});
+    const before=turns(a).length;
+    const raised=await ask('xhigh');
+    assert.equal(raised.state,'returned',JSON.stringify(raised));
+    const plain=await ask(undefined);
+    assert.equal(plain.state,'returned',JSON.stringify(plain));
+    const [first,second]=turns(a).slice(before).map(x=>x.args[x.args.indexOf('--effort')+1]);
+    assert.deepEqual([first,second,raised.provider.effort,route.effort],['xhigh','medium','xhigh','medium']);
+    fs.rmSync(path.join(a.home,'events'),{force:true});
+  });
   await t.test('two real worker processes, UTF-8 stdin, no ambient account, exact tickets and no redelivery',async()=>{
     for(const who of clients){
       const line='@'+who.position+' 核对金额 $ 42 & echo "原文"';

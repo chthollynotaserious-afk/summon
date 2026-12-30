@@ -1,4 +1,5 @@
 import { ProjectPanel, ReceiptPanel } from "workspace.slint";
+import { MeetBar, MeetSetup, MeetButton, MeetView } from "meet.slint";
 import { Header, MoreMenu, CaptionButtons } from "header.slint";
 import { Guide } from "guide.slint";
 import { CheckBox, ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
@@ -10,7 +11,7 @@ import { Clients, ClientDraft } from "clients.slint";
 import { Meter, QuotaRow, FloorDialog } from "quota.slint";
 import { Fragment, MessageMenu } from "quote.slint";
 import { Composer, ComposeMode, Choice } from "composer.slint";
-export { Ask, Row, Meter, Fragment, ClientDraft, ComposeMode, Choice, TextPart }
+export { Ask, Row, Meter, Fragment, ClientDraft, ComposeMode, Choice, TextPart, MeetButton, MeetView }
 
 export struct NightOption { label: string, allowed: bool }
 component ConversationList inherits VerticalLayout {
@@ -245,6 +246,12 @@ export component App inherits Window {
     pure callback events-of(string, [Row]) -> [Row];
     in property <int> pending-count;
     in property <[Row]> messages;
+    in property <MeetView> meet;
+    in property <[MeetButton]> meet-members;
+    in property <[MeetButton]> meet-buttons;
+    in property <[MeetButton]> meet-checks;
+    in-out property <string> meet-topic;
+    in-out property <string> meet-files;
     in property <bool> has-thinking;
     in property <bool> obscured;
     in property <bool> reduced-motion;
@@ -424,7 +431,29 @@ export component App inherits Window {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                if root.messages.length == 0 && root.guide-step > 0: Rectangle {
+                if root.meet.shown: HorizontalLayout {
+                    vertical-stretch: 0;
+                    padding-left: root.gutter; padding-right: root.gutter;
+                    MeetBar {
+                        info: root.meet; members: root.meet-members; buttons: root.meet-buttons; active: root.free;
+                        act(op) => {
+                            // The meeting's timeline is the same window a task opens in Collaborate.
+                            if op == "flow" { root.task = "meet-flow"; root.task-title = L.t("会议流程图", "Meeting flow"); root.modal = "task"; }
+                            else { root.act("meet", op); }
+                        }
+                    }
+                }
+                if root.meet.shown: Rule {}
+                if root.meet.setup: HorizontalLayout {
+                    vertical-stretch: 1;
+                    padding-left: root.gutter; padding-right: root.gutter;
+                    MeetSetup {
+                        info: root.meet; checks: root.meet-checks; active: root.free;
+                        topic <=> root.meet-topic; files <=> root.meet-files;
+                        act(op) => { root.act("meet", op); }
+                    }
+                }
+                if root.messages.length == 0 && root.guide-step > 0 && !root.meet.setup: Rectangle {
                     vertical-stretch: 1;
                     if root.height >= 760px: VerticalLayout {
                         alignment: center;
@@ -433,7 +462,7 @@ export component App inherits Window {
                         Small { text: root.demo ? L.t("离线演示  ·  回复由本机模拟，不花额度", "Offline demo  ·  Simulated replies use no quota") : L.t("发送前请核对收件人和消息", "Check who will get your message"); horizontal-alignment: center; }
                     }
                 }
-                if root.messages.length == 0 && root.guide-step == 0 && !root.crowded: VerticalLayout {
+                if root.messages.length == 0 && root.guide-step == 0 && !root.crowded && !root.meet.setup: VerticalLayout {
                     vertical-stretch: 1;
                     alignment: center;
                     spacing: 8px;
@@ -461,7 +490,8 @@ export component App inherits Window {
                         }
                     }
                 }
-                if root.messages.length > 0: chat := ScrollView {
+                if root.messages.length > 0 && !root.meet.setup: chat := ScrollView {
+                    mouse-drag-pan-enabled: false;
                     vertical-stretch: 1;
                     horizontal-scrollbar-policy: always-off;
                     // Follow the newest message until the user scrolls up or
@@ -489,7 +519,7 @@ export component App inherits Window {
                             phase: root.reduced-motion ? -1 : root.phase;
                             beat: root.beat;
                             clicked => { if msg.handoff { root.act("handoff",msg.key); } else { root.inspect(msg.key, msg.enabled, msg.state); } }
-                            enter => { root.act("workspace", msg.actual); }
+                            enter => { root.act(msg.tag == "meet" ? "meet-quote" : "workspace", msg.actual); }
                             open: root.opened == msg.key;
                             unfold => {
                                 // Hold the reading position while the message grows.
@@ -510,7 +540,7 @@ export component App inherits Window {
                         }
                     }
                 }
-                if root.messages.length == 0 && root.crowded: Rectangle { vertical-stretch: 1; }
+                if root.messages.length == 0 && root.crowded && !root.meet.setup: Rectangle { vertical-stretch: 1; }
                 // Approval sits in the conversation, right above the editor.
                 // Nothing in it takes focus, so a second Enter cannot agree.
                 if root.modal == "confirm": VerticalLayout {
@@ -599,7 +629,7 @@ export component App inherits Window {
                         }
                     }
                 }
-                if root.modal != "confirm" || (root.height >= 680px && !root.show-full): VerticalLayout {
+                if !root.meet.setup && (root.modal != "confirm" || (root.height >= 680px && !root.show-full)): VerticalLayout {
                     padding-left: root.gutter;
                     padding-right: root.gutter;
                     padding-bottom: 16px;
@@ -646,7 +676,7 @@ export component App inherits Window {
                         text <=> root.draft;
                         mode: root.mode;
                         members: root.members;
-                        placeholder: root.desk ? L.t("想做什么？直接说，或输入 @ 找人", "What do you need? Just say it or type @ for a member") : L.t("输入 @ 找人，再说你要什么", "Type @ for a member, then say what you need");
+                        placeholder: root.meet.on ? L.t("插话优先处理；用 @ 点名；/topic 换议题", "Your message goes first; use @ to name someone; /topic changes the topic") : root.desk ? L.t("想做什么？直接说，或输入 @ 找人", "What do you need? Just say it or type @ for a member") : L.t("输入 @ 找人，再说你要什么", "Type @ for a member, then say what you need");
                         suggest(value,pos,items,mode) => { return root.suggest(value,pos,items,mode); }
                         insert(index,token) => { root.insert(index,token); }
                         send => { root.send(); }
@@ -661,7 +691,7 @@ export component App inherits Window {
                         }
                         if root.interject: Action { label: L.t("取消插话", "Cancel note"); primary: true; active: root.free;
                             clicked => { root.interject = false; root.notice = ""; root.focus-input(); } }
-                        if !root.library-only: Action {
+                        if !root.library-only && !root.meet.on: Action {
                             active: root.free && !root.demo;
                             label: (root.access == "full" ? L.t("发送前：都直接发", "Send: always direct") : root.access == "smart" ? L.t("发送前：单人直接发", "Send: single direct") :
                                 root.access == "kimi" ? L.t("发送前：只有 Desk 直接发", "Send: Desk direct") : L.t("发送前：每次问我", "Send: ask first")) + "  ▼";
@@ -814,7 +844,7 @@ export component App inherits Window {
             width: min(parent.width - 42px, root.client-setup ? 600px : root.modal == "project" ? 1040px : root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 736px : 550px);
             height: min(parent.height - 26px - root.frame-gap, root.client-setup ? modal-box.preferred-height :
                 root.modal == "project" ? 940px : root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 614px :
-                root.modal == "floor" ? 315px : root.modal == "access" ? (root.can-once ? 462px : 424px) : root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
+                root.modal == "floor" ? 380px : root.modal == "access" ? (root.can-once ? 462px : 424px) : root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
             x: (parent.width - self.width) / 2;
             y: max(13px + root.frame-gap, (parent.height - self.height) / 2);
             background: Ink.paper;
@@ -1167,7 +1197,8 @@ export component App inherits Window {
                         alignment: start;
                         for e[i] in story.shown: EventRow {
                             info: e; first: i == 0; last: i == story.shown.length - 1;
-                            clicked => { root.modal = ""; root.inspect(e.key, e.enabled, e.state); }
+                            // A meeting step has no ticket behind it; its words are on the row and in the chat.
+                            clicked => { if e.origin != "meet-flow" { root.modal = ""; root.inspect(e.key, e.enabled, e.state); } }
                         }
                     }
                 }
