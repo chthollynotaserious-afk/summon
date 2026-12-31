@@ -18,7 +18,7 @@ test('local-only requests and non-results are never eligible',()=>{
 });
 function fixture(t){
   const fs=require('node:fs'),path=require('node:path');
-  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'summon-drive-test-'));
+  const dir=fs.realpathSync.native(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'summon-drive-test-')));
   const name='Summon-20261231-Desk-13-0123456789abcdef',s={parent:'private',title:'研发交换区',template:'privateTempl78901'},body='## 核对报告\n已交付';
   const f=D.local(dir,name+'.md',body);
   t.after(()=>{fs.unlinkSync(f);fs.rmdirSync(dir)});

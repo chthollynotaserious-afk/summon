@@ -37,7 +37,7 @@ function patchText(text){
 function report(g){
   if(!g.result)return null;
   const scope=sourceStatus(g),present=body=>hide(require('./gather.cjs').qualify(body,scope?'未验证实现 / Implementation unverified':''));
-  const rows=(g.items||[]).map(x=>({number:x.number,name:x.by,label:x.id,tools:(x.proof?.run?x.proof.run+' · ':x.proof?'语法检查 exit '+x.proof.exit+' · ':'只读文本 · ')+'SHA256 '+x.digest,extra:hide(x.ask)+'\n'+present(g.meta.patch?patchText(x.text):x.text)}));
+  const rows=(g.items||[]).map(x=>({number:x.number,name:x.by,label:x.id,tools:(x.proof?.run?x.proof.run+' · ':x.proof?'语法检查 exit '+x.proof.exit+' · ':'只读文本 · ')+'SHA256 '+x.digest,delivery:present(g.meta.patch?patchText(x.text):x.text),extra:hide(x.ask)+'\n'+present(g.meta.patch?patchText(x.text):x.text)}));
   if(g.review)rows.push({number:g.review.number,name:g.reviewer,label:'盲审',tools:g.review.digest,extra:present(g.review.note)});
   return {title:'Result · '+g.id,source:'v'+g.version,at:new Date(g.result.at).toISOString(),period:'Group',headline:hide(g.goal),
     metrics:[['交付',g.items.length],['调用',g.spent],['Desk',g.attempts?.triage??0],['离线测试',g.meta.patch?.runs.at(-1)?.commands?.some(c=>c.id.endsWith(':test')&&c.code===0)?'已执行':'未运行']],

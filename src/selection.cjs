@@ -61,11 +61,11 @@ function evidence(native,names){
 // Pinned clients have different permission dialects. Do not send workspace
 // prompts to an unknown implementation or silently degrade to text mode.
 async function nativeVersion(target,executable,env,cwd){
-  const expected={codex:'codex-cli 0.172.0',claude:'2.1.336 (Claude Code)',opencode:'opencode v2.6.7'}[target];
+  const expected={codex:'codex-cli 0.172.0',claude:['2.1.336 (Claude Code)','2.1.358 (Claude Code)'],opencode:'opencode v2.6.7'}[target];
   if(!expected)return false;
   return new Promise(resolve=>{
     const child=require('node:child_process').execFile(executable,['--version'],
-      {env,cwd,windowsHide:true,maxBuffer:8192,timeout:5000},(err,out)=>resolve(!err&&out.trim()===expected));
+      {env,cwd,windowsHide:true,maxBuffer:8192,timeout:5000},(err,out)=>resolve(!err&&[expected].flat().includes(out.trim())));
     child.stdin?.on('error',()=>{});child.stdin?.end();
   });
 }

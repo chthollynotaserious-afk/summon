@@ -183,6 +183,7 @@ export struct Row {
     body: string,
     // Optional display of Summon's localized status. Copy and quote use body.
     display-body: string,
+    batch-id: string, batch-state: string, batch-team: string,
     parts: [TextPart],
     tag: string,
     state: string,
@@ -666,6 +667,19 @@ export component Message inherits Rectangle {
                 metadata := Small { text: root.info.subtitle + (root.info.subtitle == "" ? "" : "    ") + root.info.stamp + (root.info.local ? "" : "    #" + root.info.key);
                     font-size: 13px; horizontal-stretch: 1; wrap: word-wrap; line-height-factor: 1.1; }
             }
+            if root.info.batch-id != "": VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 9px;
+                    Badge { label: root.info.batch-id; strong: true; }
+                    Label {
+                        horizontal-stretch: 1; font-size: 14px; font-weight: 650; wrap: word-wrap;
+                        text: root.info.batch-state;
+                        color: root.info.batch-state == "已验收" || root.info.batch-state == "Accepted" ? Ink.ok : Ink.wait;
+                    }
+                }
+                Small { text: root.info.batch-team; wrap: word-wrap; }
+            }
             if root.thinking: Rectangle {
                 height: 42px;
                 Rectangle {
@@ -798,8 +812,8 @@ export component Message inherits Rectangle {
             }
             if root.info.handoff || root.info.actual != "": HorizontalLayout {
                 alignment: start; spacing: 8px;
-                if root.info.actual != "": Action { label: root.info.tag == "meet" ? L.t("引用回应", "Quote and reply") : root.info.actual == "plans" ? L.t("查看计划", "Open plan") : L.t("进入讨论串", "Open thread"); primary: root.info.tag != "meet"; line: root.info.tag == "meet"; small: true; clicked => { root.enter(); } }
-                if root.info.handoff: Action { label: L.t("打开交接文件", "Open handoff"); line: true; clicked => { root.clicked(); } }
+                if root.info.actual != "": Action { label: root.info.tag == "meet" ? L.t("引用回应", "Quote and reply") : root.info.actual == "plans" ? L.t("查看计划", "Open plan") : L.t("讨论串", "Thread"); primary: !root.info.handoff && root.info.tag != "meet"; line: root.info.handoff || root.info.tag == "meet"; small: true; clicked => { root.enter(); } }
+                if root.info.handoff: Action { label: L.t("查看交接", "Handoff"); small: true; primary: true; clicked => { root.clicked(); } }
             }
             if !root.info.local && root.info.proposal == "": HorizontalLayout {
                 spacing: 8px;

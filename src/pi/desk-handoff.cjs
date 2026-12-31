@@ -102,6 +102,13 @@ function publish(c,p,requirements,record){
   check(fs.lstatSync(dest).isFile()&&fs.readFileSync(dest).equals(data),'交接文件已存在且内容不同');
   return {title,time:p.ending.time};
 }
+function read(entry){
+  const dest=entry.file||file(entry.task,entry.time);
+  check((entry.file||!fs.lstatSync(base).isSymbolicLink())&&fs.lstatSync(dest).isFile(),'找不到交接文件');
+  const bytes=fs.readFileSync(dest);
+  if(entry.fileDigest)check(hash(bytes)===entry.fileDigest,'交接文件已变化，未打开');
+  return bytes.toString('utf8').replace(/^\uFEFF/,'');
+}
 function open(entry,onError){
   const dest=file(entry.task,entry.time);
   check(!fs.lstatSync(base).isSymbolicLink()&&fs.lstatSync(dest).isFile(),'找不到交接文件');
@@ -109,4 +116,4 @@ function open(entry,onError){
   const child=require('node:child_process').spawn(path.join(process.env.SystemRoot,'System32','notepad.exe'),[dest],{shell:false,stdio:'ignore',detached:true});
   child.once('error',()=>onError(dest));child.unref();
 }
-module.exports={file,stop,render,publish,open};
+module.exports={file,stop,render,publish,open,read};

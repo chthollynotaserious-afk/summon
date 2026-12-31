@@ -55,6 +55,13 @@ fn ticket_state(tag: &str) -> &'static str {
     }
 }
 
+fn project_row(item: &Item) -> Row {
+    let mut result = row(item);
+    if matches!(item.mood.as_str(), "say" | "result" | "note") {
+        result.parts = typography::markdown(&item.body);
+    }
+    result
+}
 fn report_row(item: &Item) -> Row {
     let mut r = row(item);
     if matches!(item.key.as_str(), "markdown" | "section") {
@@ -87,6 +94,7 @@ fn row(item: &Item) -> Row {
         origin: item.origin.as_str().into(),
         body: item.body.as_str().into(),
         display_body: Default::default(),
+        batch_state: Default::default(), batch_id: Default::default(), batch_team: Default::default(),
         parts: Default::default(),
         stamp: item.stamp.as_str().into(),
         tag: item.tag.as_str().into(),
@@ -681,6 +689,11 @@ impl Display {
                 body,
                 items,
             } => {
+                let lower = label.to_ascii_lowercase();
+                app.set_file_original(false);
+                app.set_file_parts(if stage == "preview" && (lower.ends_with(".md") || lower.ends_with(".markdown")) {
+                    typography::markdown(&body)
+                } else { Default::default() });
                 app.set_file_name(
                     if english
                         && id.starts_with("memory-")
@@ -733,7 +746,7 @@ impl Display {
                 app.set_project_heading(heading.into());
                 app.set_project_context(context.into());
                 app.set_project_preview(preview.into());
-                app.set_project_items(ModelRc::new(VecModel::from(items.iter().map(row).collect::<Vec<_>>())));
+                app.set_project_items(ModelRc::new(VecModel::from(items.iter().map(project_row).collect::<Vec<_>>())));
                 app.set_project_filters(ModelRc::new(VecModel::from(filters.iter().map(row).collect::<Vec<_>>())));
                 app.set_project_buttons(ModelRc::new(VecModel::from(buttons.iter().map(row).collect::<Vec<_>>())));
                 app.set_project_hint(hint.into());

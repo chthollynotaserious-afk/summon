@@ -3,7 +3,7 @@ import { MeetBar, MeetSetup, MeetButton, MeetView } from "meet.slint";
 import { Header, MoreMenu, CaptionButtons } from "header.slint";
 import { Guide } from "guide.slint";
 import { CheckBox, ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
-import { Portrait, L, Ink, Row, TeamEntry, Ask, TextPart, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, MemberCard, Todo, Ticket, TaskCard, EventRow, Message } from "kit.slint";
+import { MarkdownBlock, Portrait, L, Ink, Row, TeamEntry, Ask, TextPart, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, MemberCard, Todo, Ticket, TaskCard, EventRow, Message } from "kit.slint";
 
 import { SessionPanel } from "sessions.slint";
 import { LibraryPanel } from "library.slint";
@@ -319,6 +319,8 @@ export component App inherits Window {
     in property <string> file-name;
     in property <string> file-key;
     in property <string> file-body;
+    in property <[TextPart]> file-parts;
+    in-out property <bool> file-original;
     in property <string> file-meta;
     in property <string> citation;
     in-out property <Fragment> quote;
@@ -1108,7 +1110,21 @@ export component App inherits Window {
                     spacing: 11px;
                     Label { text: root.file-name; font-size: 16px; font-weight: 650; }
                     Small { text: root.file-meta; }
-                    TextEdit { text: root.file-body; read-only: true; wrap: word-wrap; font-size: 15px; }
+                    if root.file-parts.length > 0: HorizontalLayout {
+                        alignment: start; spacing: 6px;
+                        Action { small: true; primary: !root.file-original; label: L.t("排版预览","Preview"); clicked => { root.file-original = false; } }
+                        Action { small: true; primary: root.file-original; label: L.t("查看原文","Source text"); clicked => { root.file-original = true; } }
+                    }
+                    if root.file-parts.length > 0 && !root.file-original: mdFile := ScrollView {
+                        horizontal-scrollbar-policy: always-off; vertical-stretch: 1;
+                        VerticalLayout {
+                            width: mdFile.visible-width; padding: 8px; spacing: 2px; alignment: start;
+                            for block in root.file-parts: MarkdownBlock {
+                                part: block; cjk: !L.english; available: mdFile.visible-width - 16px;
+                            }
+                        }
+                    }
+                    if root.file-original || root.file-parts.length == 0: TextEdit { text: root.file-body; read-only: true; wrap: word-wrap; font-size: 15px; }
                     Small { text: L.t("只点名一人。发送时会附上文件名和全部内容。", "Mention one person. They’ll get the file name and full text."); }
                     HorizontalLayout {
                         alignment: end;

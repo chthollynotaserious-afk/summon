@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
-const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(require('os').tmpdir(),'watchcn-'));
+const home=process.env.SUMMON_ROOM_HOME=fs.realpathSync.native(fs.mkdtempSync(path.join(require('os').tmpdir(),'watchcn-')));
 test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
 const L=require('../src/pi/watch-language.cjs'),W=require('../src/pi/watch-run.cjs');
 const {setup,desktop}=require('./fixtures/pi-rework.cjs');

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),test=require('node:test');
-const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'desk-grant-'));
+const home=process.env.SUMMON_ROOM_HOME=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'desk-grant-')));
 const {setup}=require('./fixtures/pi-rework.cjs'),pi=n=>require('../src/pi/'+n+'.cjs'),P=pi('desk-policy');
 test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
 test('scope and receipts',()=>{
@@ -18,7 +18,7 @@ test('scope and receipts',()=>{
  assert.equal(P.verdict('已完成',true),'任务需要你决策');
 });
 for(const yes of [true,false])test('closed BLOCKED, confirm '+yes,async()=>{
- const id='grant'+yes,root=fs.mkdtempSync(path.join(os.tmpdir(),id));
+ const id='grant'+yes,root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),id)));
  test.after(()=>fs.rmSync(root,{recursive:true,force:true}));fs.writeFileSync(path.join(root,'sample.js'),'const example = 123;\n');
  const r=setup(id,{answers:[{action:'gather',parts:[{seat:'work',ask:'查明原因'}],more:true},{action:'chat',reply:'任务完成，已交付。sample.js 第 1 行'}],
  work:j=>j.step==='work'?'**判断：BLOCKED（仅“现状盘点”部分）。** 本次缺少读取本地项目的工具，无法核对代码。':'sample.js 第 1 行'});

@@ -19,3 +19,9 @@
 ## English
 
 This is a source snapshot for hands-on evaluation. Start with the [build instructions](README.md). Try automatic team selection, evidence checks, permission requests, readable replies and read-only discussion history. In an explicitly configured workspace, verify that Drive results and reports are archived separately and read back. No operator settings, live tasks, chat histories or default Drive destination are provided. Offline tests do not establish unattended reliability or access to external services.
+
+## 桌面阅读更新 / Desktop reading update
+
+- 在批次卡片点「查看交接」，可直接阅读交付正文、复核意见和 Desk 结论。技术记录保留原始要求与校验信息。关联单号只在原群可用。
+- 讨论串、交接和 Markdown 文件预览支持标题、列表及表格。文件预览可以切回原文。代码差异和审批仍展示原始文本。
+- Open handoffs inside Summon, follow related tickets in the original room and switch between formatted Markdown and source in file previews.

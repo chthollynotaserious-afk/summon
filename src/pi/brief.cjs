@@ -148,6 +148,19 @@ async function viewer(html,select,ttl=600000){
   const timer=setTimeout(close,ttl);timer.unref();
   return {url:'http://'+host+prefix,close};
 }
+// Flatten only verified, locally generated brief markup. Never execute it.
+function readText(id){
+  const file=destination(id);
+  check(fs.lstatSync(file).isFile());
+  const bytes=fs.readFileSync(file);
+  check(hash(bytes)===id,'简报已变化，请重新生成。');
+  return bytes.toString('utf8').replace(/^[\s\S]*?<main[^>]*>/i,'')
+    .replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi,'')
+    .replace(/<(?:br|\/(?:h[1-6]|p|div|li|tr|details|summary|article|section))\b[^>]*>/gi,'\n')
+    .replace(/<\/(?:td|th)>/gi,'  ').replace(/<[^>]+>/g,'')
+    .replace(/&(lt|gt|amp|quot|#39);/g,(_,k)=>({lt:'<',gt:'>',amp:'&',quot:'"','#39':"'"})[k])
+    .replace(/\n{3,}/g,'\n\n').trim();
+}
 function open(id,select){
   const file=destination(id);
   check(fs.lstatSync(file).isFile());
@@ -207,4 +220,4 @@ async function run({runtime,group,match,confirm,prepare,valid,key}){
   }
   valid();return publish(p,key,group);
 }
-module.exports={declarations,viewer,build,render,validate,publish,open,list,run,period};
+module.exports={readText,declarations,viewer,build,render,validate,publish,open,list,run,period};

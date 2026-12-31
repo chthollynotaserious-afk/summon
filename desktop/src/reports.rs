@@ -214,7 +214,13 @@ pub struct Note {
 impl Note {
     pub fn paint(&self, app: &App) {
         let english = app.get_english();
-        let title = if english && let Some(ids) = self.title.strip_prefix("工单已登记 ") {
+        let title = if english && self.title == "交接详情" {
+            "Handoff".to_string()
+        } else if english && self.title == "讨论记录" {
+            "Discussion transcript".to_string()
+        } else if english && self.title == "简报" {
+            "Brief".to_string()
+        } else if english && let Some(ids) = self.title.strip_prefix("工单已登记 ") {
             fill("工单已登记 {0}", &[&ids.replace('、', ", ")])
         } else {
             label(&self.title, english).to_owned()

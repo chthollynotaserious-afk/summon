@@ -14,7 +14,7 @@ function fake(){
   const assert=require('node:assert/strict'),out=x=>console.log(JSON.stringify(x));
   const get=k=>args[args.indexOf(k)+1];
   if(args[0]==='login')return console.log('Logged in using ChatGPT');
-  if(args[0]==='--version')return console.log({codex:'codex-cli 0.172.0',claude:'2.1.336 (Claude Code)',opencode:'opencode v2.6.7'}[target]);
+  if(args[0]==='--version')return console.log({codex:'codex-cli 0.172.0',claude:'2.1.358 (Claude Code)',opencode:'opencode v2.6.7'}[target]);
   if(args[0]==='models')return console.log('opencode-go/deepseek-v4.1-flash\nopencode-go/kimi-k3.2-flash');
   const input=fs.readFileSync(0,'utf8'),write=input.endsWith('execute'),model=get('--model');
   assert.ok(!args.some(x=>x.startsWith('--dangerously')||x==='--auto'));

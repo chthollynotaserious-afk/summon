@@ -1199,12 +1199,17 @@ test('morning group only shows the conclusion and can open only its own register
   assert.equal(jobs.length,1);assert.equal(jobs[0].body,'先选目录');
   const h=require('../src/pi/desk-handoff.cjs');
   let opened;
-  t.mock.method(h,'open',x=>{opened=h.file(x.task,x.time)});
+  const read=h.read,external=t.mock.method(h,'open',()=>assert.fail('external viewer'));
+  t.mock.method(h,'read',x=>{opened=h.file(x.task,x.time);return read(x)});
   await d.act('handoff',{id:jobs[0].key,group:'other'});
   await d.act('handoff',{id:'../../untrusted'});
   assert.equal(opened,undefined);
   await d.act('handoff',{id:jobs[0].key});
   assert.ok(fs.existsSync(opened)&&opened.endsWith('.md'));
+  const modal=d.last('note');
+  assert.equal(modal.panel,true);
+  assert.equal(modal.fields[0].body,fs.readFileSync(opened,'utf8').replace(/^\uFEFF/,'').trim());
+  assert.equal(external.mock.callCount(),0);
 });
 
 const memberRow=(d,key='review')=>d.last('state').members.find(x=>x.key===key);

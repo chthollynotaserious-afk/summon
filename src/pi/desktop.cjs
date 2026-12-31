@@ -235,8 +235,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
   const {c,config}=runtime,inputs=new Map(),proposals=new Map(),A=require('./approval.cjs');
   const key='pi:desktop:'+hash(JSON.stringify([config.project,!!config.demo]));
   const briefs=require('./brief.cjs'),briefKey=key+':briefs';
-  let reports=briefs.list(briefKey),reading,readingId=0;
-  function endReading(){readingId++;reading?.close();reading=null}
+  let reports=briefs.list(briefKey);
   runtime.memberNotes=require('./member-memory.cjs').notes(key);
   const chat=conversations({...runtime,async submit(...args){
     const turn=operation;
@@ -461,7 +460,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
   const meeting=require('./workspace-discussion.cjs').launch(runtime,{schedule,skip:name=>sessions.handles(name)});
   const discussions=require('./desktop-discussions.cjs').view(config,meeting);
   const talk=require('./workspace-discussion-view.cjs').ui(meeting,{note:(title,body)=>note(title,body,true),
-    open:file=>require('./desk-handoff.cjs').open({file},f=>note('请打开本机文件',f))});
+    open:file=>emit(require('./desktop-reports.cjs').document('讨论记录',require('./desk-handoff.cjs').read({file}),require('node:path').basename(file)))});
   const team=require('./group-run.cjs').launch(runtime,name=>sessions.handles(name)||meeting.speaking().includes(name),schedule);
   // One short-lived continuation per first ticket. Never replay a reservation.
   const ordered=new Map();
@@ -689,7 +688,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
   // The one way to change the chat on screen.
   function enter(next){
     check(c.board().groups.some(x=>x.id===next&&!x.archived&&!x.deleted),'请先恢复会话');
-    endReading();cancel();memory.reset();sessions.reset();catalog.close();if(next!==s.group){if(!remember)inputs.clear();replies.length=0}s.group=next;save();
+    cancel();memory.reset();sessions.reset();catalog.close();if(next!==s.group){if(!remember)inputs.clear();replies.length=0}s.group=next;save();
     return refresh(true);
   }
   async function receive(data){
@@ -721,24 +720,24 @@ function attach(runtime,write,shutdown,updates,launchProject){
         data={action:'send',group:s.group,line:command,fromWorkspace:data.english?'en':'zh'};
       }
       if(data.action==='handoff'){
-        const result=team.all().find(g=>g.room===s.group&&g.result&&(!g.meta.patch||require('./workspace-group.cjs').verify(g))&&'group-'+g.id===data.id);
-        const report=result?briefs.publish(require('./group-view.cjs').report(result),key+':group-briefs',s.group):reports.find(x=>x.group===s.group&&'brief-'+x.id===data.id);
-        if(report&&data.group===s.group){
-          endReading();
-          const token=readingId;
-          const session=await briefs.open(report.id,n=>{
-            if(closed||token!==readingId||report.group!==s.group||operation||s.pending)return false;
-            const [j]=c.jobDetails([n],s.group);
-            if(!j||j.group!==report.group||j.number!==n)return false;
-            note('任务详情',require('./commands.cjs').show(j,true),true,'/summon show '+n);
-            return true;
-          });
-          if(token===readingId)reading=session;else session?.close();
-          return;
+        check(data.group===s.group,'请从原群打开交接文件');
+        const view=require('./desktop-reports.cjs');
+        const result=team.all().find(g=>g.room===s.group&&g.result&&'group-'+g.id===data.id);
+        if(result){
+          check(!result.meta.patch||require('./workspace-group.cjs').verify(result),'交付文件已变化，请回到讨论串核对');
+          const report=require('./group-view.cjs').report(result);
+          return emit(view.handoff(report,n=>{
+            try{
+              const j=c.jobDetails([n],s.group)[0];
+              return j?.number===n&&j.group===s.group;
+            }catch{return false} // Keep historical delivery readable when the linked ticket is gone.
+          }));
         }
+        const report=reports.find(x=>x.group===s.group&&'brief-'+x.id===data.id);
+        if(report)return emit(view.document('简报',briefs.readText(report.id),report.body));
         const entry=engine.results.find(x=>x.handoff&&x.group===s.group&&'desk-'+x.task===data.id);
-        check(entry&&data.group===s.group,'请从原群打开交接文件');
-        return require('./desk-handoff.cjs').open(entry,file=>note('请打开本机文件',file));
+        check(entry,'请从原群打开交接文件');
+        return emit(view.document('交接详情',require('./desk-handoff.cjs').read(entry),entry.body));
       }
       if(data.action==='update'){
         check(channel&&data.group===s.group,'更新不可用');
@@ -1038,12 +1037,12 @@ function attach(runtime,write,shutdown,updates,launchProject){
       try{catalog.discover()}catch{catalog.act({op:'open'})}
     }
   },detach(){
-    endReading();write=()=>{};seen=0;last=undefined;thread=[];replies.length=0;
+    write=()=>{};seen=0;last=undefined;thread=[];replies.length=0;
     if(s.pending||operation?.folder)cancel();
     if(!remember)inputs.clear();
     memory.reset();sessions.reset();catalog.close();files.clear();
   },connect(writer){write=writer;seen=0;last=undefined},close(){
-    endReading();closed=true;proposals.clear();ordered.clear();meeting.close();team.close();engine.close();channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();replies.length=0;watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;proposals.clear();ordered.clear();meeting.close();team.close();engine.close();channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();replies.length=0;watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance,bubble,chatReply};

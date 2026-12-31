@@ -4,7 +4,14 @@
 // that would have reached a model is captured here.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {test,beforeEach}=require('node:test'),assert=require('node:assert/strict');
-const base=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'meet-'));
+const base=process.env.SUMMON_ROOM_HOME=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'meet-')));
+// This fixture exercises Windows-only pinned seats with mocked programs.
+// Scope the platform adapter to this isolated test file, before config imports it.
+if(process.platform!=='win32'){
+  const clients=require('../src/pi/clients.cjs');
+  require('node:test').mock.method(clients,'windowsReview',r=>
+    r?.location==='local'&&r.pinnedOnly===true&&['claude','codex'].includes(r.target));
+}
 const summon=require('../src/summon.cjs');
 const pin=require('../src/pi/windows-pin.cjs');
 const D=require('../src/pi/workspace-discussion.cjs'),T=require('../src/pi/workspace-tier.cjs');

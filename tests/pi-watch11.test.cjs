@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),test=require('node:test');
-const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(process.env.WATCH11_EVIDENCE||os.tmpdir(),'watch11-'));
+const home=process.env.SUMMON_ROOM_HOME=fs.realpathSync.native(fs.mkdtempSync(path.join(process.env.WATCH11_EVIDENCE||os.tmpdir(),'watch11-')));
 const {setup,desktop}=require('./fixtures/pi-rework.cjs'),W=require('../src/pi/watch-run.cjs'),
  G=require('../src/pi/group.cjs'),D=require('../src/pi/watch-delivery.cjs'),{hash}=require('../src/store.cjs');
 test.after(()=>{if(!process.env.WATCH11_EVIDENCE)fs.rmSync(home,{recursive:true,force:true});else console.log(home)});
@@ -119,7 +119,7 @@ test('fingerprint change, duplicate identity, explicit redo',async()=>{
 test('Windows patch approval by exact digest and real offline command',{skip:process.platform!=='win32'},async t=>{
  const X=require('../src/pi/workspace-group.cjs');
  const r=fixture('patch11',{edits:{edits:[{path:'a.js',old:'one',new:'two'}]}});
- const root=r.config.projectRoot=fs.mkdtempSync(path.join(os.tmpdir(),'patch11-'));
+ const root=r.config.projectRoot=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'patch11-')));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=path.join(root,'a.js');
  fs.writeFileSync(file,'one');fs.writeFileSync(path.join(root,'check.cjs'),"require('assert').equal(require('fs').readFileSync('a.js','utf8'),'two')");

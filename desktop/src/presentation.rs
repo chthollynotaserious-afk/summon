@@ -110,9 +110,24 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
             }
         }).collect::<Vec<_>>()));
     }
+    if matches!(kind, List::Chat) && item.local && item.key.starts_with("group-") && item.actual.starts_with("thread:") {
+        let shown = if english && !item.group_en.is_empty() { &item.group_en } else { &item.body };
+        if let Some((header, text)) = shown.split_once('\n')
+            && let Some((state, rest)) = header.split_once(" · ")
+            && let Some((id, team)) = rest.split_once("  ")
+            && id.strip_prefix('T').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            && !text.trim().is_empty() {
+            r.batch_state = state.into();
+            r.batch_id = id.into();
+            r.batch_team = team.into();
+            r.display_body = text.into();
+            r.parts = super::typography::markdown(text);
+            return r;
+        }
+    }
     if english && matches!(kind, List::Chat) && item.local && item.key.starts_with("group-") && !item.group_en.is_empty() {
         r.display_body = item.group_en.as_str().into();
-        r.parts = super::typography::code_parts(&r.display_body);
+        r.parts = super::typography::markdown(&r.display_body);
         return r;
     }
     match kind {
@@ -556,6 +571,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn thread_markdown_and_batch_headers_are_scoped() {
+        use slint::Model;
+        let body = "### 二、检查日期\n- **输入**：周四\n- 预期结果：提醒";
+        let mut raw = Item {body:body.into(), mood:"say".into(), ..Default::default()};
+        assert!(crate::project_row(&raw).parts.row_count() >= 3);
+        raw.mood = "code".into();
+        assert_eq!(crate::project_row(&raw).parts.row_count(), 0);
+        raw.body = format!("已验收 · T3  Codex 起草，Gemini 复核\n{body}");
+        raw.key = "group-123".into();
+        raw.actual = "thread:123".into();
+        assert!(localized(&raw,List::Chat,false).batch_id.is_empty());
+        raw.local = true;
+        let r = localized(&raw,List::Chat,false);
+        assert_eq!(r.batch_id.as_str(),"T3");
+        assert_eq!(r.display_body.as_str(),body);
+        assert_eq!(r.body.as_str(),raw.body);
+    }
     #[test]
     fn long_meeting_reply_keeps_markdown_parts() {
         use slint::Model;

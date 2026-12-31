@@ -200,4 +200,35 @@ function watchSummary(batch,paused=false,now=Date.now()){
  if(count('unknown'))parts.push(count('unknown')+' 项待核实');
  return parts.join(' · ');
 }
-module.exports={planNote,parsed,response,details,pools,watchSummary};
+function section(title,origin,body,key='section'){
+ const value=text(body);
+ return {key,title,origin,body:value,subtitle:value};
+}
+function document(title,body,source){
+ return {kind:'note',title,panel:true,body:text(body),fields:[section(title,'Document',body)],
+   technical:[section('来源','Source',source||title,'fact')]};
+}
+function handoff(p,canOpen){
+ const fields=[],technical=[],trail=[];
+ const link=(n,title,origin)=>{
+   if(!Number.isSafeInteger(n)||trail.some(x=>x.key===String(n)))return;
+   trail.push({key:String(n),title,origin,enabled:!!canOpen(n)});
+ };
+ for(const a of p.alerts)fields.push(section('范围限制','Limitations',a.text,'fact'));
+ for(const r of p.rows){
+   const label=r.delivery!=null?'交付正文':'独立复核',en=r.delivery!=null?'Delivery':'Review';
+   fields.push(section(label+' · #'+r.number,en+' · #'+r.number,r.delivery??r.extra));
+   technical.push(section('#'+r.number+' · '+r.name,'#'+r.number+' · '+r.name,[r.label,r.tools,r.extra].filter(Boolean).join('\n'),'record'));
+   link(r.number,label,en);
+ }
+ if(p.conclusion){
+   fields.push(section('Desk 结论','Desk assessment',p.conclusion.text));
+   link(p.conclusion.number,'Desk','Desk');
+ }
+ fields.push(section('下一步','Next step',p.next,'fact'));
+ if(trail.length)fields.push({key:'trail',body:trail.map(x=>'#'+x.key).join(' · ')});
+ technical.unshift(section('原始要求','Request',p.headline,'record'),
+   section('执行记录','Run details',[p.title,p.source,p.at,p.metrics.map(([k,v])=>k+' '+v).join(' · '),p.schedule].join('\n'),'record'));
+ return {kind:'note',title:'交接详情',body:'',panel:true,fields,technical,trail};
+}
+module.exports={document,handoff,planNote,parsed,response,details,pools,watchSummary};
