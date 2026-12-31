@@ -9,7 +9,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import clients from '../src/pi/clients.cjs';
 
 for(const role of ['review','work','lead','desk'])test('MCP selects a project variant without rebinding '+role,async t=>{
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'summon-connected-'));
+  const dir=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'summon-connected-')));
   const file=path.join(dir,'clients.json'),config=path.join(dir,'pi.json');
   const script=path.join(dir,'fixture.cjs');
   const write=(p,s)=>fs.writeFileSync(p,s,{mode:0o600});
@@ -19,7 +19,15 @@ fs.appendFileSync(__filename+'.runs',model+'\\n');
 console.log(JSON.stringify({version,id,profile,model,effort,output:'selected '+model+' '+effort}));`);
   const project='plugin-test';
   write(config,JSON.stringify({project,routes:[]}));
-  const base={id:'bridge',protocol:'json-v1',profile:'default',executable:fs.realpathSync(process.execPath),
+  // The hosted tool cache can be group-writable. Trust only a private fixture copy.
+  let executable=fs.realpathSync.native(process.execPath);
+  if(process.platform!=='win32'&&(fs.statSync(executable).mode&0o022)){
+    const copy=path.join(dir,'node');
+    fs.copyFileSync(executable,copy,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
+    fs.chmodSync(copy,0o700);
+    executable=copy;
+  }
+  const base={id:'bridge',protocol:'json-v1',profile:'default',executable,
     script,roles:[role],readOnly:true,enabled:true,subscription:'no-overage'};
   const variants=['opus','claude-opus-5-6','vendor/other'].map((model,i)=>({model,id:'v'+i,effort:'medium',tier:1}));
   write(file,JSON.stringify({version:1,project,clients:[{...base,variants}]}));

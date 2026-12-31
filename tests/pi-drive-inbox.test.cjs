@@ -71,7 +71,15 @@ test('history is read only, keeps meeting minutes, rejects stale keys and other 
  const config={project:'current',demo:false},m={project:JSON.stringify(['current',false]),id:'abcd0011',messages:[{from:'user',text:'议题'}],summary:'结论',created:1};
  const h=pi('desktop-discussions').view(config,{list:()=>[m,{...m,id:'other',project:'wrong'}]});
  assert.equal(h.list().length,1);const key=h.list()[0].key;
- assert.equal(h.open(key).fields.length,3);assert.throws(()=>h.open('abcd0011'));
+ const first=h.open(key);
+ assert.equal(first.technical.length,3);
+ assert.deepEqual(first.fields.map(x=>x.stamp),['议题','纪要']);
+ m.calls=[{id:'1',purpose:'opening'},{id:'2',purpose:'opening'}];
+ m.messages.push({from:'a',text:'### A',call:'1'},{from:'b',text:'B',call:'2'},{from:'a',text:'**reply**'});
+ const view=h.open(key);
+ assert.deepEqual(view.fields.map(x=>x.stamp),['议题','第1轮','第1轮','第2轮','纪要']);
+ assert.equal(view.fields[1].body,'A');assert.equal(view.technical[2].body,'### A');
+ assert.throws(()=>h.open('abcd0011'));
 });
 test('chat disclosure folds identical notes, preserves warnings and separates DS fact inventory',()=>{
  const a=pi('chat-view'),note='本机只读检索 · 授权 2 个文件，摘取 2 个',j={state:'returned',output:'一项确定事实',sourceNote:'#1 work · '+note+'\n#2 review · '+note};

@@ -558,7 +558,7 @@ export component EventRow inherits Hit {
         spacing: 3px;
         HorizontalLayout {
             spacing: 10px;
-            Label { text: root.info.note; font-size: 15px; font-weight: 560; horizontal-stretch: 1; wrap: word-wrap; }
+            Label { text: root.info.key == "round" ? root.info.title : root.info.note; font-size: 15px; font-weight: 560; horizontal-stretch: 1; wrap: word-wrap; }
             if root.info.tag != "": Small { text: root.info.tag; font-size: 13px; color: root.info.mood == "bad" ? Ink.alert : root.info.mood == "wait" ? Ink.wait : Ink.mute; }
         }
         if root.info.body != "": Small { text: root.info.body; font-size: 13px; wrap: word-wrap; }

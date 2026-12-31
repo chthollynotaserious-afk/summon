@@ -1221,6 +1221,13 @@ fn shortcuts(app: &App) {
             WindowEvent::KeyboardInput { event: e, .. }
                 if e.state == ElementState::Pressed && !e.repeat =>
             {
+                if a.get_stop_confirm() {
+                    if e.logical_key == Key::Named(NamedKey::Escape) {
+                        a.set_stop_confirm(false);
+                        return EventResult::PreventDefault;
+                    }
+                    return EventResult::Propagate;
+                }
                 if mods.control_key() && e.physical_key == PhysicalKey::Code(KeyCode::KeyQ) {
                     quit();
                 } else if mods.control_key() && e.physical_key == PhysicalKey::Code(KeyCode::KeyM) {
@@ -1229,7 +1236,7 @@ fn shortcuts(app: &App) {
                     && mods.shift_key()
                     && e.physical_key == PhysicalKey::Code(KeyCode::KeyS)
                 {
-                    a.invoke_act("send".into(), "STOP".into());
+                    a.set_stop_confirm(true);
                 } else if e.logical_key == Key::Named(NamedKey::Escape)
                     && a.get_modal().is_empty()
                     && !a.get_editing()

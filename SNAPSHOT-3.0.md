@@ -25,3 +25,6 @@ This is a source snapshot for hands-on evaluation. Start with the [build instruc
 - 在批次卡片点「查看交接」，可直接阅读交付正文、复核意见和 Desk 结论。技术记录保留原始要求与校验信息。关联单号只在原群可用。
 - 讨论串、交接和 Markdown 文件预览支持标题、列表及表格。文件预览可以切回原文。代码差异和审批仍展示原始文本。
 - Open handoffs inside Summon, follow related tickets in the original room and switch between formatted Markdown and source in file previews.
+- 自由讨论历史的概览按轮次排列，详情保留完整记录。首轮并行发言共用轮次，随后每次回应计一轮。
+- STOP 按钮新增悬停说明与确认。确认会暂停本项目的新派单并请求中断执行，远端结果仍需复核。
+- Discussion history now has a turn overview and full details. STOP asks for confirmation before requesting interruption across the project.

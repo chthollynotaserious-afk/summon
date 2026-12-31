@@ -148,3 +148,44 @@ fn right_click_on_selectable_message_text_opens_context_menu() {
     assert_eq!(app.get_picked().key, "42");
     assert_eq!(app.get_picked().part, "body");
 }
+
+#[test]
+fn stop_requests_confirmation_before_dispatching_once() {
+    let window = prepare();
+    let app = App::new().unwrap();
+    app.set_windows_frame(true);
+    app.set_demo(true);
+    app.set_english(true);
+    let hits = std::rc::Rc::new(std::cell::Cell::new(0));
+    let calls = hits.clone();
+    app.on_act(move |action, arg| {
+        if action == "send" && arg == "STOP" { calls.set(calls.get()+1); }
+    });
+    app.show().unwrap();
+    let click = |x,y| {
+        let position = slint::LogicalPosition::new(x,y);
+        let button = slint::platform::PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved {position});
+        window.dispatch_event(WindowEvent::PointerPressed {position,button});
+        window.dispatch_event(WindowEvent::PointerReleased {position,button});
+    };
+    let before = render(&window,1136,780);
+    window.dispatch_event(WindowEvent::PointerMoved {position:slint::LogicalPosition::new(962.,25.)});
+    let hover = render(&window,1136,780);
+    assert!(hover[1136*70..1136*125] != before[1136*70..1136*125]);
+    click(962.,25.);
+    assert!(app.get_stop_confirm());
+    assert_eq!(hits.get(),0);
+    let _ = render(&window,1136,780);
+    click(120.,320.);
+    assert!(!app.get_stop_confirm());
+    assert_eq!(hits.get(),0);
+    let _ = render(&window,1136,780);
+    click(962.,25.);
+    let panel = render(&window,1136,780);
+    let red = |p: Rgb8Pixel| p.r>140 && p.g<100 && p.b<100;
+    let (x,y) = (390..620).find_map(|y| (540..790).find(|&x| red(panel[y*1136+x])).map(|x|(x,y))).expect("confirmation action");
+    click(x as f32+12.,y as f32+12.);
+    assert!(!app.get_stop_confirm());
+    assert_eq!(hits.get(),1);
+}

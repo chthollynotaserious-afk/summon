@@ -53,17 +53,44 @@ function view(config,engine){
   check(m&&Array.isArray(m.messages),'未找到这场讨论');
   const fields=[{key:'section',title:s.title,origin:s.title,body:[s.source,when(m.created),label(m),'只读 · '+m.messages.length+' 条记录'].join(' · '),
     subtitle:[s.source,when(m.created),'Read only · '+m.messages.length+' entries'].join(' · ')}];
-  const seen=new Set();
+  const seen=new Set(),overview=[],calls=new Map((m.calls||[]).map(x=>[x.id,x]));
+  let turn=0,openingTopic;
+  const summary=body=>{
+   const plain=body.replace(/^ {0,3}(?:#{1,6}|[-*+>])\s+/gm,'').replace(/\*\*|\x60/g,'').replace(/\s+/g,' ').trim();
+   const chars=Array.from(plain);
+   return chars.length>128?chars.slice(0,127).join('')+'…':plain;
+  };
+  function step(stamp,title,body,mood=''){
+   overview.push({key:'round',stamp,title,body:summary(body),mood});
+  }
   for(const x of m.messages){
    const who=x.from==='user'?'你':m.members?.find(a=>a.seat===x.from)?.title||x.from||'Summon';
    const title=[clean(who),when(x.at),x.stale?'迟到或已过时':'',x.kind==='pass'?'跳过':''].filter(Boolean).join(' · ');
    const body=clean(x.text||x.en||(x.kind==='pass'?'本轮未发言。':''))+(x.basis?'\n\n依据  '+clean(x.basis):'');
    if(!body)continue;
+   const purpose=calls.get(x.call)?.purpose;
+   if(x.from!=='system'&&x.kind!=='system'){
+    let stamp;
+    if(x.from==='user')stamp=overview.length?'补充':'议题';
+    else if(x.summary||purpose==='summary')stamp='纪要';
+    else if(x.digest||x.research||purpose==='research')stamp='准备';
+    else {
+     // Parallel independent openings share one turn. Every later response is a turn.
+     const topic=x.topic??0;
+     if(purpose!=='opening'||openingTopic!==topic)turn++;
+     openingTopic=purpose==='opening'?topic:undefined;
+     stamp='第'+turn+'轮';
+    }
+    const name=[clean(who),x.stale?'已过时':'',x.kind==='pass'?'跳过':'',x.kind==='fail'?'未完成':''].filter(Boolean).join(' · ');
+    step(stamp,name,x.text||x.en||body,x.stale||x.kind==='fail'?'bad':x.summary?'ok':'');
+   }
    fields.push({key:'markdown',title,origin:title,body,subtitle:body});seen.add(body);
   }
   const minutes=typeof m.summary==='string'?m.summary:m.summary?.text;
   if(minutes&&!seen.has(minutes))fields.push({key:'markdown',title:'纪要',origin:'Minutes',body:clean(minutes),subtitle:clean(minutes)});
-  return {kind:'note',title:'自由讨论 · 历史记录',body:'',fields,panel:true};
+  if(minutes&&!overview.some(x=>x.stamp==='纪要'))step('纪要','讨论纪要',clean(minutes),'ok');
+  if(!overview.length)step('议题',s.title,'暂无成员发言');
+  return {kind:'note',title:'自由讨论 · 历史记录',body:'',fields:overview,technical:fields,panel:true};
  }
  return {list,open,reset(){expiry=0}};
 }

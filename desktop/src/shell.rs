@@ -47,7 +47,11 @@ fn command(app: &Weak<App>, mini: &Weak<compact::Mini>, op: &str) {
         "hide" => {
             let _ = tiny.hide();
         }
-        "stop" => main.invoke_act("send".into(), "STOP".into()),
+        "stop" => {
+            let _ = tiny.hide();
+            restore(&main);
+            main.set_stop_confirm(true);
+        }
         "exit" => super::quit(),
         "shutdown" => {
             let _ = tiny.hide();

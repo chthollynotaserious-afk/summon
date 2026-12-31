@@ -27,7 +27,13 @@ export component Mini inherits Window {
             Action { label: L.t("打开", "Open"); line: true; clicked => { root.command("show"); } }
             Action { label: L.t("隐藏", "Hide"); clicked => { root.command("hide"); } }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: "STOP"; width: 110px; danger: true; clicked => { root.command("stop"); } }
+            miniStop := Action { label: "STOP"; width: 110px; danger: true; clicked => { root.command("stop"); } }
         }
+    }
+    if miniStop.hover: Rectangle {
+        x: 8px; y: 6px; width: root.width - 16px; height: 49px;
+        border-radius: 8px; background: Ink.card;
+        Small { x: 10px; width: parent.width - 20px; wrap: word-wrap;
+            text: L.t("确认后暂停本项目派单，并请求中断执行中的任务。","Confirm to pause dispatch and request interruption of active work in this project."); }
     }
 }

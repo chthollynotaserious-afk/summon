@@ -39,6 +39,7 @@ export component Header inherits Rectangle {
     in property <int> threads;
     // A dialog carries its own STOP. Only one is ever on screen.
     in property <bool> covered;
+    out property <bool> stop-hover: !root.covered && stopButton.hover;
     callback show(string);
     private property <bool> compact: self.width < (root.windows-frame ? 1076px : 960px);
     private property <bool> tight: root.windows-frame && self.width < 930px;
@@ -90,7 +91,7 @@ export component Header inherits Rectangle {
             line: true; active: root.interactive;
             clicked => { root.show("pause"); }
         }
-        Action { visible: !root.covered; label: "STOP"; danger: true; width: 80px; clicked => { root.show("stop"); } }
+        stopButton := Action { visible: !root.covered; label: "STOP"; danger: true; width: 80px; clicked => { root.show("stop"); } }
     }
 }
 // One window dot. Its sign appears under the pointer.

@@ -223,9 +223,12 @@ export component App inherits Window {
     private property <length> chat-width: clamp(root.chat-space * 0.72, 801px, 1440px);
     private property <length> gutter: max(24px, (root.chat-space - root.chat-width) / 2);
     private property <length> frame-gap: root.windows-frame ? 35px : 0px;
+    in-out property <bool> stop-confirm;
+    private property <bool> hover-stop;
+    private property <bool> history-view: root.receipt-fields.length > 0 && root.receipt-fields[0].key == "round";
     function top(action: string) {
         if action == "project" { root.notice = ""; root.act("workspace","threads"); }
-        else if action == "stop" { root.modal = ""; root.act("send","STOP"); }
+        else if action == "stop" { root.stop-confirm = true; }
         else if action == "pause" { root.act("send",root.paused ? "/summon resume" : "/summon pause"); }
         else if action == "settings" { root.modal = ""; root.act("cli-open",""); }
         else if action == "sessions" { root.modal = ""; root.act("sess-open",""); }
@@ -330,6 +333,7 @@ export component App inherits Window {
     private property <length> menu-x;
     private property <length> menu-y;
     changed modal => {
+        root.hover-stop = false;
         if root.modal != "message" { root.picked = root.empty-quote; }
         if root.modal != "confirm" { root.confirm-full = false; }
     }
@@ -930,7 +934,7 @@ export component App inherits Window {
                         selected: root.language == "" ? "system" : root.language;
                         choose(code) => { root.act("language", code); }
                     }
-                    Action { label: "STOP"; small: true; danger: true; clicked => { root.modal = ""; root.act("send","STOP"); } }
+                    Action { label: "STOP"; small: true; danger: true; changed hover => { root.hover-stop = self.hover; } clicked => { root.top("stop"); } }
                     Action { label: L.t("关闭", "Close"); small: true; line: true; clicked => { root.leave(); } }
                 }
                 Rule {}
@@ -1138,14 +1142,25 @@ export component App inherits Window {
                     if root.receipt-fields.length > 0 || root.report-pools.length > 0 || (root.summary != "" && !root.english): HorizontalLayout {
                         spacing: 8px; alignment: start;
                         Action { label: L.t("概览", "Overview"); primary: !root.expanded-report; clicked => { root.expanded-report = false; } }
-                        Action { label: L.t("技术记录", "Technical record"); primary: root.expanded-report; clicked => { root.expanded-report = true; } }
+                        Action { label: root.history-view ? L.t("详情","Details") : L.t("技术记录", "Technical record"); primary: root.expanded-report; clicked => { root.expanded-report = true; } }
                         if root.report-pools.length > 0 && !root.demo: Action {
                             label:root.quota-refreshing ? L.t("正在刷新…","Refreshing…") : L.t("刷新额度","Refresh");
                             line:true; active:!root.quota-refreshing;
                             clicked=>{root.quota-refreshing = true;root.act("send","/summon quota all");}
                         }
                     }
-                    if root.receipt-fields.length > 0 && !root.expanded-report: ReceiptPanel {
+                    if root.history-view && !root.expanded-report: historyList := ScrollView {
+                        horizontal-scrollbar-policy: always-off;
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: historyList.visible-width; alignment: start;
+                            for step[i] in root.receipt-fields: EventRow {
+                                info: step; first: i == 0; last: i == root.receipt-fields.length - 1;
+                                clicked => { root.expanded-report = true; }
+                            }
+                        }
+                    }
+                    if !root.history-view && root.receipt-fields.length > 0 && !root.expanded-report: ReceiptPanel {
                         fields:root.receipt-fields; trail:root.receipt-trail;
                         inspect(n)=>{root.inspect(n,false,"");}
                     }
@@ -1305,7 +1320,39 @@ export component App inherits Window {
     }
     if root.popover: Action {
         x: parent.width - (root.windows-frame ? 216px : 100px); y: 16px; width: 80px;
-        label: "STOP"; danger: true; clicked => { root.top("stop"); }
+        label: "STOP"; danger: true; changed hover => { root.hover-stop = self.hover; } clicked => { root.top("stop"); }
+    }
+    if !root.stop-confirm && (header.stop-hover || root.hover-stop): Rectangle {
+        width: min(360px, root.width - 36px); height: tip.preferred-height + 24px;
+        x: root.width - self.width - 18px; y: 60px;
+        background: Ink.card; border-width: 1px; border-color: Ink.rule; border-radius: 10px;
+        tip := Label {
+            x: 14px; width: parent.width - 28px; wrap: word-wrap; font-size: 14px;
+            text: L.t("确认后暂停本项目的新派单，并请求中断正在执行的任务。远端可能继续运行。","After confirmation, pause new assignments in this project and request interruption of active work. Remote jobs may continue.");
+        }
+    }
+    if root.stop-confirm: Rectangle {
+        background: #0008;
+        TouchArea { clicked => { root.stop-confirm = false; } }
+        Rectangle {
+            width: min(458px, root.width - 32px); height: promptStop.preferred-height;
+            border-radius: 16px; border-width: 1px; border-color: Ink.rule; background: Ink.paper;
+            TouchArea {}
+            promptStop := VerticalLayout {
+                padding: 22px; spacing: 15px;
+                Label { text: L.t("停止本项目的任务？","Stop work in this project?"); font-size: 19px; font-weight: 650; wrap: word-wrap; }
+                Label { text: L.t("将暂停新派单，停止当前批次和自由讨论，并请求中断正在执行的任务。范围包括本项目的其他会话。","Pause new assignments, stop active batches and discussions, and request interruption of running tasks across this project’s chats."); wrap: word-wrap; font-size: 15px; }
+                Small { text: L.t("已完成的操作不会撤销。远端任务可能继续运行，请核对原单。","Completed actions are not undone. Check original tickets for remote jobs that may still be running."); wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: end; spacing: 10px;
+                    cancelStop := Action { label: L.t("取消","Cancel"); line: true; clicked => { root.stop-confirm = false; } }
+                    Action { danger: true; label: L.t("确认停止","Confirm stop"); clicked => {
+                        if root.stop-confirm { root.stop-confirm = false; root.modal = ""; root.act("send","STOP"); }
+                    } }
+                }
+            }
+            init => { cancelStop.focus(); }
+        }
     }
     if root.windows-frame: CaptionButtons {
         x: parent.width - self.width; y: 0px;
