@@ -2,9 +2,11 @@
 
 mod composer;
 mod guide;
+mod models;
 mod labels;
 mod language;
 mod launcher;
+mod portrait;
 mod presentation;
 mod preview;
 mod reports;
@@ -21,11 +23,11 @@ use serde_json::json;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::sync::{Arc, Mutex};
-use wire::{Frame, Item, Pipe, View};
+use wire::{Frame, Item, Meet, MeetItem, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Ask, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode, TextPart } from "ui/app.slint";
+    export { App, Portrait, Ask, Row, TeamEntry, Meter, PoolGroup, Fragment, ClientDraft, Choice, ComposeMode, TextPart, MeetButton, MeetView, ModelChoice } from "ui/app.slint";
 }
 
 fn meter(q: &wire::Quota) -> Meter {
@@ -53,11 +55,21 @@ fn ticket_state(tag: &str) -> &'static str {
     }
 }
 
+fn report_row(item: &Item) -> Row {
+    let mut r = row(item);
+    if matches!(item.key.as_str(), "markdown" | "section") {
+        r.parts = typography::markdown(item.body.as_str());
+    }
+    r
+}
 fn row(item: &Item) -> Row {
     Row {
         // Interpret the host's existing status before any display translation.
         state: ticket_state(&item.tag).into(),
         key: item.key.as_str().into(),
+        cli: item.cli.as_str().into(),
+        model: item.model.as_str().into(),
+        effort: item.effort.as_str().into(),
         impression: item.impression.as_str().into(),
         legacy_note: item.legacy_note,
         note_key: item.note_key.as_str().into(),
@@ -92,6 +104,19 @@ fn row(item: &Item) -> Row {
         mood: item.mood.as_str().into(),
         note: Default::default(),
         actual: item.actual.as_str().into(),
+        doing: item.doing.as_str().into(),
+        waited: waited(item.since),
+        ..Default::default()
+    }
+}
+fn waited(since: f64) -> i32 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0., |t| t.as_millis() as f64);
+    if since > 0. {
+        ((now - since) / 1000.).clamp(0., 86400.) as i32
+    } else {
+        0
     }
 }
 fn restore(app: &App) {
@@ -121,6 +146,35 @@ fn fit_display(app: &App) {
             (height * scale).round() as u32,
         ));
     }
+}
+// Appear exactly where the previous project's window was, if that spot is
+// still on a screen.
+fn place(app: &App) {
+    let v = std::env::args().skip(2).filter_map(|s| s.parse::<i32>().ok()).collect::<Vec<_>>();
+    let [x, y, w, h, zoomed] = v[..] else { return };
+    let seen = app.window().with_winit_window(|win| {
+        win.available_monitors().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            x + w > p.x + 80 && x < p.x + s.width as i32 - 80 && y >= p.y - 8 && y < p.y + s.height as i32 - 80
+        })
+    });
+    if seen != Some(true) || w < 400 || h < 300 { return; }
+    if zoomed == 1 {
+        app.window().set_maximized(true);
+    } else {
+        app.window().set_position(slint::PhysicalPosition::new(x, y));
+        app.window().set_size(slint::PhysicalSize::new(w as u32, h as u32));
+    }
+}
+// Frames arrive while the state is locked, and `act` takes the same lock.
+// Calling it directly from a frame would freeze the window for good.
+fn act_later(app: &App, action: &'static str, arg: String) {
+    let weak = app.as_weak();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_act(action.into(), arg.into());
+        }
+    });
 }
 fn quit() {
     let _ = slint::quit_event_loop();
@@ -174,16 +228,87 @@ fn stopping(line: &str) -> bool {
             && words.next().is_none()
 }
 
+fn spoken(item: &Item, english: bool) -> Item {
+    let mut own = item.clone();
+    if english {
+        own.body = std::mem::take(&mut own.body_en);
+        own.subtitle = std::mem::take(&mut own.subtitle_en);
+    }
+    own
+}
+
+thread_local! {
+    // Unfinished preparation text, kept per chat like the editor's drafts.
+    static PREPARED: std::cell::RefCell<std::collections::HashMap<String, (SharedString, SharedString)>> =
+        Default::default();
+}
+
+fn swap_prepared(app: &App, from: &str, to: &str) {
+    PREPARED.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        kept.insert(from.into(), (app.get_meet_topic(), app.get_meet_files()));
+        let (topic, files) = kept.remove(to).unwrap_or_default();
+        app.set_meet_topic(topic);
+        app.set_meet_files(files);
+    });
+    // The view on screen still describes the chat being left.
+    app.set_meet(Default::default());
+}
+
+fn present_meet(app: &App, meet: Option<&Meet>, english: bool) {
+    let say = |zh: &str, en: &str| -> slint::SharedString { if english { en } else { zh }.into() };
+    let items = |list: &[MeetItem]| {
+        ModelRc::new(VecModel::from(
+            list.iter()
+                .map(|x| MeetButton {
+                    key: x.key.as_str().into(),
+                    label: say(&x.title, &x.title_en),
+                    detail: say(&x.detail, &x.detail_en),
+                    tone: x.tone.as_str().into(),
+                    checked: x.checked,
+                    ok: x.ok,
+                    primary: x.primary,
+                    danger: x.danger,
+                    moderator: x.moderator,
+                })
+                .collect::<Vec<_>>(),
+        ))
+    };
+    let Some(m) = meet else {
+        app.set_meet(Default::default());
+        return;
+    };
+    // A finished or abandoned draft does not leak into the next one.
+    if app.get_meet().setup && !m.setup {
+        app.set_meet_topic("".into());
+        app.set_meet_files("".into());
+    }
+    app.set_meet(MeetView {
+        shown: true,
+        on: m.on,
+        setup: m.setup,
+        ready: m.ready,
+        limit: m.limit,
+        headline: say(&m.headline, &m.headline_en),
+        topic: m.topic.as_str().into(),
+        note: say(&m.note, &m.note_en),
+    });
+    app.set_meet_members(items(&m.members));
+    app.set_meet_buttons(items(&m.buttons));
+    app.set_meet_checks(items(&m.checks));
+}
+
 fn present(app: &App, s: &View) {
     let english = app.get_english();
     if app.get_group() != s.group.as_str() {
+        swap_prepared(app, &app.get_group(), &s.group);
         app.set_draft("".into());
         app.set_interject(false);
         app.set_modal("".into());
         app.set_notice("".into());
         app.set_ticket("".into());
         app.set_detail_text("".into());
-        app.set_summary("".into());
+        app.set_receipt_fields(ModelRc::default());app.set_summary("".into());
         app.set_citation("".into());
         app.set_quote(Default::default());
         app.set_picked(Default::default());
@@ -210,6 +335,7 @@ fn present(app: &App, s: &View) {
     app.set_group_name(labels::group(&s.group, title, english).into());
     app.set_project(s.project_name.as_str().into());
     app.set_library_only(s.library_only);
+    app.set_threads_waiting(s.waiting);
     app.set_active_jobs(rows(
         s.activity.iter().filter(|j| !j.local && j.busy),
         List::Activity,
@@ -234,8 +360,18 @@ fn present(app: &App, s: &View) {
     app.set_pending_count(pending.clone().count() as i32);
     app.set_recent(rows(pending.take(4), List::Ticket, english));
     let messages = s.jobs.iter().take(24).rev().filter(|j| j.visible_message());
-    app.set_has_thinking(messages.clone().any(Item::thinking));
-    app.set_messages(rows(messages, List::Chat, english));
+    let discussing = s.discussion.as_ref().is_some_and(|m| m.on);
+    app.set_has_thinking(!discussing && messages.clone().any(Item::thinking));
+    app.set_beat(0);
+    match s.discussion.as_ref().filter(|m| m.on) {
+        // In discussion mode the chat shows the meeting and nothing else.
+        Some(meet) => {
+            let own: Vec<Item> = meet.rows.iter().map(|r| spoken(r, english)).collect();
+            app.set_messages(rows(own.iter(), List::Chat, english));
+        }
+        None => app.set_messages(rows(messages, List::Chat, english)),
+    }
+    present_meet(app, s.discussion.as_ref(), english);
     app.set_quotas(ModelRc::new(VecModel::from(
         s.quotas
             .iter()
@@ -342,6 +478,7 @@ fn member(app: &App, s: &View, seat: &str) {
 
 #[derive(Default)]
 struct Display {
+    models: models::Editor,
     view: Option<Box<View>>,
     catalog: presentation::Catalog,
     update_label: String,
@@ -355,6 +492,7 @@ impl Display {
     fn receive(&mut self, app: &App, frame: Frame) {
         let english = app.get_english();
         match frame {
+            Frame::Models(catalog) => self.models.receive(app, catalog),
             Frame::State(s) => {
                 if s.group != app.get_group().as_str() || app.get_notice().is_empty() {
                     self.note = None;
@@ -428,7 +566,6 @@ impl Display {
                     preview::details(details.as_deref().unwrap_or(""), &message, english).into(),
                 );
                 app.set_modal("confirm".into());
-                app.invoke_signal("approval".into());
             }
             Frame::RestoreDraft { group, text } => {
                 if app.get_group().as_str() != group {
@@ -575,7 +712,47 @@ impl Display {
                     }
                 }
             }
-            Frame::Note { title, body, panel, summary } => {
+            Frame::Picked { target, path } => {
+                window_frame::release(app);
+                if path.is_empty() {
+                    return;
+                }
+                if target == "project" {
+                    let mut form = app.get_client_form();
+                    form.folder = path.into();
+                    app.set_client_form(form);
+                } else if app.get_modal().is_empty() {
+                    app.set_modal("reading".into());
+                    act_later(app, "drop", path);
+                }
+            }
+            Frame::Workspace {page,heading,context,preview,items,filters,buttons,hint,send,draft,live} => {
+                // A background update never opens or reopens the panel.
+                if self.confirmation.is_some()||live&&app.get_modal()!="project"{return;}
+                app.set_project_page(page.into());
+                app.set_project_heading(heading.into());
+                app.set_project_context(context.into());
+                app.set_project_preview(preview.into());
+                app.set_project_items(ModelRc::new(VecModel::from(items.iter().map(row).collect::<Vec<_>>())));
+                app.set_project_filters(ModelRc::new(VecModel::from(filters.iter().map(row).collect::<Vec<_>>())));
+                app.set_project_buttons(ModelRc::new(VecModel::from(buttons.iter().map(row).collect::<Vec<_>>())));
+                app.set_project_hint(hint.into());
+                app.set_project_send(send.into());
+                // A background update never replaces words being typed.
+                if let Some(text) = draft { app.set_project_goal(text.into()); }
+                app.set_modal("project".into());
+            }
+            Frame::Note { title, body, panel, summary, fields, technical, pools, trail } => {
+                app.set_quota_refreshing(false);
+                app.set_receipt_trail(ModelRc::new(VecModel::from(trail.iter().map(row).collect::<Vec<_>>())));
+                app.set_receipt_fields(ModelRc::new(VecModel::from(fields.iter().map(report_row).collect::<Vec<_>>())));
+                app.set_technical_fields(ModelRc::new(VecModel::from(technical.iter().map(report_row).collect::<Vec<_>>())));
+                app.set_report_pools(ModelRc::new(VecModel::from(pools.iter().map(|pool| PoolGroup {
+                    name: pool.name.as_str().into(),
+                    stamp: pool.stamp.as_str().into(),
+                    state: pool.state.as_str().into(),
+                    meters: ModelRc::new(VecModel::from(pool.meters.iter().map(meter).collect::<Vec<_>>())),
+                }).collect::<Vec<_>>())));
                 app.set_summary(summary.into());
                 app.set_expanded_report(false);
                 if !matches!(title.as_str(),"任务详情" | "任务进度") {
@@ -618,6 +795,7 @@ impl Display {
                 app.set_up_token(token.into());
             }
             Frame::Show => app.invoke_signal("show".into()),
+            Frame::Yield => act_later(app, "yield", "".into()),
             Frame::Notify { event } => app.invoke_signal(event.into()),
             Frame::Quit => quit(),
         }
@@ -663,6 +841,17 @@ impl Display {
                     );
                 }
             }
+            "yield" => {
+                window_frame::hand_over();
+                let mut drafts = std::mem::take(&mut self.drafts);
+                drafts.insert(group, app.get_draft().into());
+                let (at, size) = (app.window().position(), app.window().size());
+                pipe.send(json!({"action":"stash","drafts":drafts,
+                    "goal":if app.get_modal()=="project"{json!(app.get_project_goal().as_str())}else{serde_json::Value::Null},
+                    "place":[at.x,at.y,size.width,size.height,app.window().is_maximized() as i32]}));
+                pipe.flush();
+                quit();
+            }
             "exit" => quit(),
             "mini" => app.invoke_signal("mini".into()),
             "hide" => {
@@ -675,6 +864,13 @@ impl Display {
                 pipe.send(json!({"action":"remember","on":!app.get_remember(),"group":group}))
             }
             "access" => pipe.send(json!({"action":"access","id":arg,"group":group})),
+            "workspace" => {
+                // An older chat notice does not belong to the page being opened.
+                if arg != "draft" {
+                    app.set_notice("".into());
+                }
+                pipe.send(json!({"action":"workspace","group":group,"op":arg,"english":app.get_english(),"goal":app.get_project_goal().as_str()}))
+            }
             "member-note" => {
                 let who = app.get_who();
                 pipe.send(json!({"action":"send","group":group,"noteKey":who.note_key.as_str(),
@@ -719,7 +915,42 @@ impl Display {
                     );
                 }
             }
+            "team-model" => {
+                if let Some((id, seat)) = arg.split_once('|')
+                    && let Some(person) = self.view.as_ref().and_then(|v| v.jobs.iter()
+                        .filter_map(|j| j.draft.as_ref()).find(|d| d.id == id))
+                        .and_then(|d| d.seats.iter().find(|s| s.seat == seat && s.adjustable))
+                {
+                    app.set_model_seat(Row {
+                        key: seat.into(), title: seat.into(), cli: person.client.as_str().into(),
+                        model: person.model.as_str().into(), effort: person.effort.as_str().into(),
+                        proposal: id.into(), ..Default::default()
+                    });
+                    app.set_modal("models".into());
+                    self.models.act(app, pipe, "open", "model");
+                }
+            }
+            op if op.starts_with("team-") => {
+                if let Some((id, seat)) = arg.split_once('|') {
+                    pipe.send(json!({"action":"team","group":group,"op":&op[5..],"id":id,"seat":seat}));
+                }
+            }
+            op if op.starts_with("models-") => {
+                self.models.act(app, pipe, &op[7..], arg);
+            }
             "handoff" => pipe.send(json!({"action":"handoff","group":group,"id":arg})),
+            // The Windows file dialog; what it returns arrives like a dropped file.
+            "meet" if arg == "addfile" => {
+                pipe.send(json!({"action":"pick","target":"file","group":group}))
+            }
+            "meet" => pipe.send(json!({"action":"discussion","group":group,"op":arg,"english":app.get_english(),
+                "topic":app.get_meet_topic().as_str(),"files":app.get_meet_files().as_str()})),
+            // Put the reference in the editor. Nothing is sent until the person does.
+            "meet-quote" => {
+                let draft = format!("#{} {}", arg.trim_start_matches('m'), app.get_draft());
+                let end = draft.len() as i32;
+                app.invoke_place(draft.into(), end);
+            }
             "shutdown" => pipe.send(json!({"action":"shutdown","confirmed":true})),
             "approve" | "reject" | "edit-night" => {
                 if let Some(id) = self.confirmation.take() {
@@ -772,7 +1003,10 @@ impl Display {
                     "arg":app.get_library_query().as_str()}),
                 );
             }
-            "drop" => pipe.send(json!({"action":"drop","path":arg,"group":group})),
+            "pick" => pipe.send(json!({"action":"pick","target":arg,"group":group})),
+            "drop" => pipe.send(
+                json!({"action":"drop","path":arg,"group":group,"english":app.get_english()}),
+            ),
             "clear" | "choose" | "use" => {
                 pipe.send(json!({"action":action,"id":arg,"group":group}))
             }
@@ -788,7 +1022,7 @@ impl Display {
                 if !arg.starts_with("/summon show ") && !arg.starts_with("/summon check ") {
                     app.set_ticket("".into());
                 }
-                let mut request = json!({"action":"send","line":arg,"group":group,"interject":!stop && action=="interject"});
+                let mut request = json!({"action":"send","line":arg,"group":group,"teamCards":true,"interject":!stop && action=="interject"});
                 let quote = app.get_quote();
                 if !stop && action != "send" && !quote.key.is_empty() {
                     let number = quote.key.parse::<u64>().ok().filter(|_| {
@@ -813,6 +1047,9 @@ impl Display {
                     app.set_quote(Default::default());
                 } else if !stop && action == "compose" && !app.get_citation().is_empty() {
                     request["citation"] = json!(app.get_citation().as_str());
+                }
+                if app.get_meet().on {
+                    request["english"] = json!(app.get_english());
                 }
                 pipe.send(request);
                 if action != "send" {
@@ -885,6 +1122,17 @@ fn shortcuts(app: &App) {
         match event {
             WindowEvent::Occluded(obscured) => a.set_obscured(*obscured),
             WindowEvent::CloseRequested => a.set_obscured(true),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                #[cfg(windows)]
+                {
+                    let weak = a.as_weak();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = weak.upgrade() {
+                            window_frame::sync(&app);
+                        }
+                    });
+                }
+            }
             WindowEvent::RedrawRequested => {
                 if first_frame {
                     first_frame = false;
@@ -1051,7 +1299,10 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_language(mode.into());
     app.set_reduced_motion(reduced_motion());
     composer::bind(&app);
-    app.set_version(env!("CARGO_PKG_VERSION").into());
+    app.global::<Portrait>().on_render(portrait::render);
+    app.global::<Portrait>()
+        .on_round(|who, image, size| portrait::round(&who, image, size));
+    app.set_version(concat!(env!("CARGO_PKG_VERSION"), " · Snapshot 3.0").into());
     if guide::first() {
         app.set_guide_step(1);
     }
@@ -1085,6 +1336,17 @@ fn main() -> Result<(), slint::PlatformError> {
     app.window()
         .on_close_requested(|| slint::CloseRequestResponse::HideWindow);
     app.show()?;
+    // Taking over from another project: the user just asked for this window.
+    // Its monitors are known only once the event loop has created it.
+    if std::env::args().len() > 2 {
+        let weak = app.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(20), move || {
+            if let Some(app) = weak.upgrade() {
+                place(&app);
+                app.window().with_winit_window(|w| w.focus_window());
+            }
+        });
+    }
     #[cfg(windows)]
     window_frame::sync(&app);
     shortcuts(&app);

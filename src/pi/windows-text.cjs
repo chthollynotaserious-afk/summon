@@ -6,8 +6,9 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const {check,hash}=require('../store.cjs');
 const {parseStrictJson}=require('../strict-json.cjs');
-const {absolute,external,proposed,windowsRoute}=require('./clients.cjs');
+const {absolute,external,proposed,windowsRoute,programKind,preset}=require('./clients.cjs');
 const {environment,run,safeOutput}=require('./cli-adapter.cjs');
+const {flags,matches,Mismatch}=require('../selection.cjs');
 const codex=require('../codex.cjs');
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const name=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(x);
@@ -28,7 +29,7 @@ function read(file,type){
 }
 function parameters(r){
   return r.target==='codex'?codex.readOnlyArgs(r):
-    ['--print','--model',r.model,'--effort',r.effort,'--output-format','json','--restricted',
+    ['--print','--model',r.model,...flags(r),'--output-format','json','--restricted',
       '--strict-mcp-config','--max-turns','1','--tools','','--disable-slash-commands','--setting-sources','','--no-session-persistence'];
 }
 function inspect(env=process.env){
@@ -59,10 +60,19 @@ function inspect(env=process.env){
     if(root)for(const item of [file,home,executable,script].filter(Boolean))
       check(!require('./desktop-project.cjs').within(root,item),'keep clients outside the project');
     seats.add(position);homes.add(home.toLowerCase());
+    const kind=programKind(executable,script);
+    check(!kind||kind===target,'Windows program and approved client differ');
+    const args=preset(kind,r.model,r.effort);
     return {id:'win-'+target,profile,home,executable,script,protocol:'text',roles:['review'],
-      variants:[{id:'fixed',model:r.model,effort:r.effort,tier:1}]};
+      variants:[{id:'fixed',model:r.model,effort:r.effort,tier:1,...(args?{args}:{})}]};
   });
   const native=proposed(file,{version:1,project,clients:programs});
+  // This mapping verifies its own exact argument vector, including the
+  // account check. Keep the interpreter prefix only, never two presets.
+  for(const [i,entry] of native.entries.entries()){
+    const count=programs[i].variants[0].args?.length;
+    if(count)entry.exec.args=entry.exec.args.slice(0,-count);
+  }
   const view=clients.map((c,i)=>{
     const {executable,script}=c,r=native.entries[i].route;
     return {...c,model:r.model,effort:r.effort,exeSha256:native.digests.get(executable),
@@ -161,27 +171,32 @@ function decode(bytes,r,privateValues){
     result=codex.decode({},events);
     check(result.state==='returned');
     const done=events.find(e=>e.type==='turn.completed');
-    result.provider.effort=done.effort??null;
     check(done.profile===undefined||done.profile===r.cli.profile);
   }else{
     const a=parseStrictJson(body);
     check(a?.type==='result'&&a.subtype==='success'&&!a.is_error&&(a.num_turns===undefined||a.num_turns===1)&&
       (a.profile===undefined||a.profile===r.cli.profile));
     const models=Object.keys(a.modelUsage||{});
-    check(models.every(m=>m===r.model));
+    check(models.length<=1&&(!a.model||!models.length||a.model===models[0]));
     result={state:'returned',output:a.result,provider:{model:a.model??models[0]??null,effort:a.effort??null},
       tokens:Object.fromEntries(Object.entries(a.usage||{}).filter(([k,v])=>/token/i.test(k)&&Number.isSafeInteger(v)&&v>=0))};
   }
   const {output,provider}=result;
-  check((provider.model===null||provider.model===r.model)&&(provider.effort===null||provider.effort===r.effort));
   const bodyText=safeOutput(output).toLowerCase().replaceAll('\\','/');
   check(!privateValues.some(x=>x&&bodyText.includes(x.toLowerCase().replaceAll('\\','/'))));
+  if(!matches(r,provider)){
+    const actual=JSON.stringify(provider).toLowerCase().replaceAll('\\','/');
+    check(!privateValues.some(x=>x&&actual.includes(x.toLowerCase().replaceAll('\\','/'))));
+    throw new Mismatch(provider);
+  }
   const tokens=Object.fromEntries(Object.entries(result.tokens).filter(([k,n])=>
     /^(?:input|output|total|reasoning|reasoning_output|cached_input|cache_read_input|cache_creation_input)_tokens$/.test(k)&&
     Number.isSafeInteger(n)&&n>=0));
   return {state:'returned',output,provider,tokens};
 }
-async function send(project,r,{signal,permit,prompt,preflight}){
+async function send(project,r,{signal,permit,prompt,preflight,effort,native}){
+  if(native)return {state:'blocked',reason:'native_scope_unavailable'};
+  if(effort!==undefined&&effort!==r.effort)return {state:'blocked',reason:untrusted};
   if(signal.aborted||!preflight())return {state:'blocked',reason:'not_permitted'};
   let entry;
   try{entry=verify(project,r)}catch{return {state:'blocked',reason:untrusted}}
@@ -194,4 +209,4 @@ async function send(project,r,{signal,permit,prompt,preflight}){
   return run({...p,args:[...p.args,...d.args]},isolated(p,r),prompt,signal,permit,
     bytes=>decode(bytes,r,[login,d.accountSha256,d.executable,d.home,d.script]));
 }
-module.exports={inspect,trust,revoke,catalog,verify,fingerprint,send};
+module.exports={isolated,inspect,trust,revoke,catalog,verify,fingerprint,send};

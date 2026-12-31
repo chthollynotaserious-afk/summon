@@ -1,5 +1,7 @@
 # Summon
 
+[Snapshot 3.0 · Changes and trial guide](SNAPSHOT-3.0.md) · Source preview
+
 **You might like Claude’s interface designs, prefer Codex for backend work and want Gemini to question both.** Summon lets you bring those choices together on one task.
 
 [Desktop app](#try-one-task-offline) · [Codex plugin](plugins/summon/README.md) · [English](README.md) / [简体中文](README.zh-CN.md) · [MIT](LICENSE)
@@ -34,7 +36,7 @@ Add one instruction to the conversation. **“Keep the exchange rate from the da
 
 When one model can finish the job, use it directly. Summon earns its place when you repeatedly carry drafts, questions and decisions between tools.
 
-## Desktop app · 1.1.0-preview.2
+## Desktop app · 1.1.0-preview.3
 
 [Windows guide](desktop/PREVIEW.en.md)
 
@@ -47,7 +49,7 @@ When one model can finish the job, use it directly. Summon earns its place when 
 This branch contains preview source. Older [release downloads](https://github.com/chthollynotaserious-afk/summon/releases) may have different features. Install Git, Node.js 24 and a Rust toolchain with 2024 edition support. The first build downloads dependencies. On Linux, use a graphical desktop with fonts for your chosen language.
 
 ```sh
-git clone --branch trial/preview-02 https://github.com/chthollynotaserious-afk/summon.git
+git clone --branch trial/preview-03 https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 cargo build --release --locked --manifest-path desktop/Cargo.toml
 node scripts/desktop.cjs --demo

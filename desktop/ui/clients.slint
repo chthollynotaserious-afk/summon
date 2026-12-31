@@ -271,12 +271,16 @@ export component Clients inherits VerticalLayout {
     if root.stage == "project": VerticalLayout {
         spacing: 12px;
         Label { text: L.t("打开本机项目", "Open a local project"); font-size: 19px; font-weight: 650; }
-        Text { text: L.t("输入或拖入项目文件夹。确认后会另开窗口。成员设置、CLI 授权和任务记录按项目保存在用户目录，不会改动项目内容。", "Enter or drop a project folder. Review it to open a new window. Summon saves each project’s team, CLI permissions and tasks in your home folder. Your project files stay untouched."); color: Ink.mute; wrap: word-wrap; }
-        LineEdit {
-            height: 40px;
-            placeholder-text: L.t("项目文件夹的完整路径", "Full path to the project folder");
-            text: root.draft.folder;
-            edited(t) => { root.draft.folder = t; }
+        Text { text: L.t("选择或拖入项目文件夹。确认后在这个窗口里切换过去，原项目的任务在后台继续。成员设置、CLI 授权和任务记录按项目保存在用户目录，不会改动项目内容。", "Choose or drop a project folder. This window switches to it, and tasks in the current project keep running. Summon saves each project’s team, CLI permissions and tasks in your home folder. Your project files stay untouched."); color: Ink.mute; wrap: word-wrap; }
+        HorizontalLayout {
+            height: 40px; spacing: 8px;
+            LineEdit {
+                horizontal-stretch: 1;
+                placeholder-text: L.t("项目文件夹的完整路径", "Full path to the project folder");
+                text: root.draft.folder;
+                edited(t) => { root.draft.folder = t; }
+            }
+            Action { label: L.t("选择文件夹", "Choose folder"); line: true; clicked => { root.request("pick",""); } }
         }
         if root.show-help: Rectangle {
             background: Ink.panel;
@@ -286,7 +290,7 @@ export component Clients inherits VerticalLayout {
                 spacing: 12px;
                 alignment: center;
                 Label { text: L.t("1     在 CLI 里登录，核对账号和费用", "1     Sign in to your CLI. Check the account and costs."); }
-                Label { text: L.t("2     在新窗口打开「设置」，添加并检查 CLI", "2     Open Settings in the new window to add and check the CLI."); }
+                Label { text: L.t("2     切换后打开「设置」，添加并检查 CLI", "2     After switching, open Settings to add and check the CLI."); }
                 Label { text: L.t("3     点空闲成员，选 profile、模型和档位", "3     Select an idle member, then a profile, model and effort."); }
             }
         }
@@ -435,7 +439,7 @@ export component Clients inherits VerticalLayout {
                         changed-value(t) => { root.draft.model = t; } }
                     Field { label: L.t("档位", "Effort"); hint: L.t("例如 low", "e.g. low"); value: root.draft.effort;
                         changed-value(t) => { root.draft.effort = t; } }
-                    Field { label: L.t("档位序号", "Tier"); hint: "1–8"; value: root.draft.tier;
+                    Field { label: L.t("授权层级", "Access tier"); hint: "1–8"; value: root.draft.tier;
                         changed-value(t) => { root.draft.tier = t; } }
                 }
                 CheckBox {
@@ -466,7 +470,7 @@ export component Clients inherits VerticalLayout {
                     CheckBox { text: "Lead"; checked: root.draft.lead; toggled => { root.draft.lead = self.checked; } }
                     CheckBox { text: "Work"; checked: root.draft.work; toggled => { root.draft.work = self.checked; } }
                     CheckBox { text: "Review"; checked: root.draft.review; toggled => { root.draft.review = self.checked; } }
-                    Small { text: L.t("Work 限第 1 档", "Work requires tier 1"); }
+                    Small { text: L.t("按授权范围使用", "Within granted access"); }
                     Rectangle { horizontal-stretch: 1; }
                 }
                 Text { color: Ink.mute; font-size: 12px; wrap: word-wrap;

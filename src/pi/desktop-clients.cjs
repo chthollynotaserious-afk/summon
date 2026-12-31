@@ -49,7 +49,7 @@ function catalog(runtime,emit,launch,welcome){
       const key=randomUUID();
       visible.set(key,x.id);
       items.push({key,title:x.label+'  /  '+x.profile,tag,busy:!!busy,
-        subtitle:x.model+'  ·  '+x.effort+'  /  第 '+x.tier+' 档',
+        subtitle:x.model+'  ·  '+x.effort+'  /  授权层级 '+x.tier,
         body:(scopes[x.protocol]||x.protocol)+'    ·    '+x.roles.join(' / '),
         origin:x.route,enabled:!list.error,stamp:(x.state==='approved'?'已授权':'待核验')+'  ·  额度未知',
         route:users.length?users.map(p=>'@'+p.name+(p.number?' #'+p.number:'')).join('  '):'暂无绑定'});
@@ -76,9 +76,17 @@ function catalog(runtime,emit,launch,welcome){
     checkIdle();
     const p=proposal(config,{op:'add',form});
     const pins=c.positions().filter(x=>x.route.startsWith(p.id+'.'));
-    check(!pins.length,'新增档位前请先解绑 '+pins.map(p=>'@'+p.name).join('、')+'。');
+    check(!pins.length||p.append&&pins.every(x=>x.state==='idle'),'请先结束相关任务 / Finish pending tasks');
     selected={p,id:randomUUID(),generation:c.board().generation,expires:Date.now()+300000};
     frame('review','已发现 · 尚未授权。程序会以你的本机权限运行，可能向服务商发送任务。',[],p.body,selected.id);
+  }
+  function reviewVariant(r,choice,name,snapshot){
+    check(editable&&c.board().generation===snapshot.generation,changed);
+    checkIdle();
+    const p=require('./desktop-inventory.cjs').variant(config,r,choice,name,snapshot);
+    clear();
+    selected={p,id:randomUUID(),generation:snapshot.generation,expires:Date.now()+60000};
+    frame('review','核对新参数，确认后仅切换 @'+name+' / Review the new preset. Only @'+name+' will switch.',[],p.body,selected.id);
   }
   let picks=[],first=false;
   function providerOf(x){
@@ -130,11 +138,12 @@ function catalog(runtime,emit,launch,welcome){
       const dest=locate(folder);
       const gen=epoch;
       return async confirm=>{
-        if(!await confirm('打开独立的本机项目窗口？\n'+dest.root+
-          '\n当前窗口保持不变。配置和账本保存在项目外，已有项目沿用其授权。不会添加或运行新程序。'))return;
+        const active=c.board().jobs.filter(x=>['reserved','running','waiting','unknown'].includes(x.state));
+        if(!await confirm('在这个窗口里打开项目？\n'+dest.root+
+          '\n原项目在途或待核实 '+active.length+' 单 '+active.map(x=>'#'+x.number).join('、')+'，结果仍回到原项目。\n原项目的任务在后台继续。配置和账本保存在项目外，已有项目沿用其授权。不会添加或运行新程序。'))return;
         check(gen===epoch&&locate(folder).dir===dest.dir,changed);
         await launch(dest.root);
-        if(gen===epoch)page('项目窗口已打开。请在新窗口中检查 CLI。');
+        if(gen===epoch)page('项目已打开。请在新项目里检查 CLI。');
       };
     }
     if(op==='unbind'){
@@ -233,12 +242,12 @@ function catalog(runtime,emit,launch,welcome){
         }
         check(gen===epoch,changed);
         commit(runtime,p,generation);
-        page(p.add?'已授权。点空闲成员选择 CLI、profile、模型和档位。':'已移除。未删除程序或原生登录。');
+        page(p.intent?'已确认参数并切换 / Approved and switched @'+p.intent.name:p.add?'已授权。点空闲成员选择 CLI、profile、模型和档位。':'已移除。未删除程序或原生登录。');
       }catch(e){
         if(gen===epoch)page(reason(e));
       }
     };
   }
-  return {act,close,clear,discover};
+  return {act,close,clear,discover,reviewVariant};
 }
 module.exports={catalog};

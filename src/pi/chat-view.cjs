@@ -9,6 +9,19 @@ function friendly(reason=''){
   const low=/weekly quota below stop line: ([\w-]+)/.exec(reason);
   if(low)return low[1].toUpperCase()+' 的周余量低于停派线。请点名其他空闲成员，或等额度恢复。';
   const messages=new Map([
+    ['paused or task budget spent','任务已暂停或原预算已耗尽，保留原单。'],
+    ['rework limit reached, return to user','已达到两次返工上限，请核对原单。'],
+    ['worker_missing','工作进程已退出，执行结果待核实，请勿重发。'],
+    ['native_write_unverified','收到回复，但没有可核对的写入工具回执，未采纳候选。'],
+    ['native_read_violation','只读副本发生变化，本次结果已拒收。'],
+    ['native_sensitive_output','回件或候选含敏感内容，未保留正文。'],
+    ['native_candidate_invalid','候选差异与副本未能核对，未采纳。'],
+    ['native_evidence_invalid','工具证据未能核对，未采纳候选。'],
+    ['native_scope_changed','本次文件或原生授权需重新核对。'],
+    ['native_transport_unknown','原生请求发出后失去回执，先核对原单。'],
+    ['native_evidence_unknown','核对原生回执时中断，先核对原单。'],
+    ['native_record_unknown','原生回执入账中断，先核对原单。'],
+    ['product tests failed or incomplete','检查未通过或不完整，请在原单中核对失败证据。'],
     ['close the settled root assignment','任务尚未结算或已失效。请核对原单状态，勿重复发送。'],
     ['original revision unavailable','这条记录不支持原单重做。需要修改时，请另发一条新消息。'],
     ['use the exact original request','重做需要完整原文，请重新输入原来的请求。'],
@@ -18,12 +31,14 @@ function friendly(reason=''){
     ['run approved product tests before review','请先验证结果，再进行验收。'],
     ['configure a reviewed verification suite first','这个项目还没有配置验证工具。'],
     ['请先处理当前请求','上一条消息仍在处理，请稍后再发。'],
-    ['paused','当前已暂停，请先点右上角的「恢复派活」。'],
+    ['paused','当前已暂停，请先点右上角的「恢复任务」。'],
     ['unknown target or command','没有找到这个成员或命令，输入 @ 可以选人。']
   ]);
   return messages.get(reason)||reason;
 }
 function chatReply(info){
+  const watch=info.watch&&require('./desktop-reports.cjs').response(info);
+  if(watch)return watch;
   const wish=require('../wish.cjs');
   const f=info.lead&&wish.finding(info);
   if(f&&f.data.s==='OK'&&f.data.decision==='supported'&&f.data.choice==='use'&&
@@ -38,18 +53,38 @@ function waitUntil(row,info){
   if(!Number.isFinite(info.started)||!['reserved','running','waiting'].includes(row.state))return Infinity;
   return info.started+(row.position==='triage'?90000:240000);
 }
+// What a member is really doing, from the ticket itself. Never a guess about
+// the model's thoughts and never a made-up percentage.
+function stage(row){
+  if(row.state==='waiting')return '排队中，轮到就开始';
+  if(row.state==='reserved')return '正在发送';
+  if(row.position==='triage')return row.step?.startsWith('summary')?'正在汇总大家的结论':row.step==='replan'?'正在重新安排分工':'正在理解你的需求';
+  if(row.phase==='rework')return '正在按意见修改';
+  if(/^review(\.|$)/.test(row.position||''))return '正在核对结果';
+  return '正在处理';
+}
 function assistant(row,info,loaded=true){
-  const desk=row.position==='triage'&&info.output?deskMessage(info.output):null;
+  if(info.briefFor&&info.output)return {hiddenChat:true,thinking:false,generated:true,body:''};
+  const watch=(info.watch||row.position==='triage')&&require('./desktop-reports.cjs').response(info);
+  const desk=watch?{body:watch,generated:true}:row.position==='triage'&&info.output?deskMessage(info.output):null;
   const running=['reserved','running','waiting'].includes(row.state);
   const hiddenChat=!!desk?.hiddenChat||!loaded&&!running;
   const expired=Date.now()>=waitUntil(row,info);
-  const thinking=!hiddenChat&&running&&!expired&&!row.stopRequested&&!row.reason&&!info.output;
+  const agy=require('./agy-tools.cjs');
+  const progress=running&&!expired&&!row.stopRequested&&agy.stages[info.agyStages?.at(-1)?.code];
+  const reasonCode=info.reason||row.reason;
+  const reasons=require('./native-tools.cjs').reasons;
+  const problem=Object.hasOwn(agy.errors,reasonCode)?agy.errors[reasonCode]:Object.hasOwn(reasons,reasonCode)&&reasons[reasonCode];
+  const thinking=!progress&&!hiddenChat&&running&&!expired&&!row.stopRequested&&!row.reason&&!info.output;
   const generated=!!desk?.generated||!info.output;
   let body='';
   if(!hiddenChat&&!thinking){
-    if(row.state==='unknown')body='结果待核实，请核对原单，勿重复派发。';
+    if(progress)body=progress;
+    else if(row.state==='unknown'&&problem)body=problem+'。执行结果待核实，请查看原单，别重复发送。';
+    else if(row.state==='unknown')body='结果待核实，请核对原单，勿重复派发。';
     else if(row.stopRequested&&running)body=progressText.stopped;
     else if(expired)body='等待时间较长，还没收到结果。请查看原来的记录。';
+    else if(reasonCode==='search_unconfirmed')body='未取得搜索执行证据，未采纳正文。请核对原单。';
     else if(desk)body=desk.body;
     else if((info.reason||row.reason)==='abandoned')body='没收到结果，你已经不等它了。';
     else if(info.output)body=chatReply(info);
@@ -59,7 +94,11 @@ function assistant(row,info,loaded=true){
       body=detail!==reason&&detail?detail:progressText[row.state]||progressText.unknown;
     }
   }
-  return {hiddenChat,thinking,generated,body:text(body)};
+  if(body&&info.output&&(info.sourceNote||info.sourceScope)){
+    const panel=require('./gather.cjs');
+    body=panel.qualify(body,panel.sourceStatus(info));
+  }
+  return {hiddenChat,thinking,generated,...(desk?.plan&&!hiddenChat?{plan:true}:{}),body:text(body)};
 }
 
 // Browser sessions receive snippets only for their own submissions and
@@ -75,4 +114,43 @@ function feed(runtime,board,session){
     return [{number:row.number,hiddenChat,thinking,generated,body:body.length>2000?body.slice(0,1999).toWellFormed()+'…':body}];
   });
 }
-module.exports={friendly,chatReply,assistant,waitUntil,feed};
+// Keep exact replies and anchors in the technical view. Only shorten the
+// visible answer; the approvals, original ledger and model context stay intact.
+function receiptNotes(j){
+ const raw=j.sourceNote|| (j.sourceScope&&j.output?require('./gather.cjs').sourceStatus(j):'');
+ const same=new Map(),other=[];
+ for(const line of String(raw||'').split('\n')){
+  const m=/^(#\d+ [\w.-]+) · (本机只读检索 · .+)$/.exec(line);
+  if(!m){if(line)other.push(line);continue}
+  if(!same.has(m[2]))same.set(m[2],[]);
+  same.get(m[2]).push(m[1]);
+ }
+ return [...same].map(([s,ids])=>ids.join('、')+'\n'+s).concat(other).join('\n\n');
+}
+function reader(j,body){
+ if(!j.output||!body||j.watch||j.state!=='returned'||j.privateContext)return body;
+ let s=body;
+ if(j.sourceNote||j.sourceScope){
+  const note=require('./gather.cjs').sourceStatus(j);
+  // Suppress only the repetitive host-generated *positive* disclosure.
+  // Scope failures, missing grants, and warnings must remain visible.
+  if(note&&s.startsWith(note+'\n')&&note.split('\n').every(x=>/^(?:#\d+ [\w.-]+ · )?本机只读检索 · /.test(x)))
+   s=s.slice(note.length+1);
+  else if(note)return body;
+ }
+ if(!j.sourceScope?.indexDigest&&!j.sourceNote?.includes('本机只读检索')&&!(j.position==='triage'&&/^summary/.test(j.step)))return s;
+ if(/^(?:[#*\s]*)(?:BLOCKED|PARTIAL|INCOMPLETE|任务需要你决策|该任务不建议继续)/i.test(s))return s;
+ const front=s.split(/\n\s*#{1,4}\s*(?:技术依据|核对依据|技术附录|证据与细节|完整报告)\s*(?:\n|$)/,1)[0].trim();
+ const trimRefs=t=>t.replace(/[（(][^（）()\n]{0,180}\.[a-z0-9]{1,8}[:：#]L?\d+[^（）()\n]{0,240}[)）]/gi,'')
+   .replace(/[\x60]?(?:[\w.-]+\/)*[\w.-]+\.[a-z0-9]{1,8}[:：#]L?\d+(?:[-–]L?\d+)?[\x60]?/gi,'').trim();
+ if(front&&front.length<s.trim().length)return trimRefs(front)||s;
+ if(s.length<340)return s;
+ const paragraphs=s.trim().split(/\n\s*\n/),status=/^任务完成[，,、 ]*已?交付\s*$/.test(paragraphs[0])?paragraphs.shift():'';
+ const intro=paragraphs.find(x=>x.trim().length>24&&!x.startsWith('|'))||paragraphs[0];
+ if(!intro||/^(?:\x60{3}|~~~|\|)/m.test(intro))return s;
+ const short=trimRefs(intro);
+ if(!short||short.length>600)return s;
+ const decision=/(?:需要?你(?:决定|确认|选择)|请你(?:决定|确认)|待你决定|待决定)[^\n。]{3,180}[。？]?/u.exec(s)?.[0];
+ return [status,short,decision&&!short.includes(decision)&&trimRefs(decision),'完整内容见「详情 → 技术记录」。'].filter(Boolean).join('\n\n');
+}
+module.exports={reader,receiptNotes,stage,friendly,chatReply,assistant,waitUntil,feed};

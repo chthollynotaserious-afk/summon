@@ -17,8 +17,9 @@ function sent(j,parts,all){
   })};
 }
 // Kimi's hand-out as a chat message. Each line is the ask in a real ticket.
-function handout(j,output,all,role){
-  const d=j.position==='triage'&&output?decided(output,j.step):undefined;
+function handout(j,output,all,role,arranged){
+  const d=arranged||(j.position==='triage'&&output?decided(output,j.step):undefined);
+  if(d?.action==='declined')return '已拒绝本次组队，未派发。';
   if(d?.plain)return d.reply;
   if(d?.action!=='gather')return;
   const {again,parts}=sent(j,d.parts,all);
@@ -46,7 +47,7 @@ function build({own,detail,role,said,live,clip,reason}){
     for(const j of jobs){
       const x=detail.get(j.number)||{},start=x.started||x.at||j.at,end=x.finished||j.at;
       if(j.position==='triage'){
-        const d=x.output&&decided(x.output,j.step);
+        const d=x.arranged||x.output&&decided(x.output,j.step);
         if(running(j))add(j,start,j===first?'正在安排':'正在看大家的回复','进行中','busy');
         else if(d?.action==='gather'){
           const {again,parts}=sent(j,d.parts,own),went=parts.filter(p=>p.number);

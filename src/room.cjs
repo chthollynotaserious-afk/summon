@@ -26,7 +26,7 @@ function reserveText(q,assets){
   const key=textKey(q.id);
   const fingerprint=hash(JSON.stringify([q.target,q.model,q.effort,q.mode,q.prompt,
     !!q.retain,!!q.disposable,q.checkpoint??null,!!q.credits_off_confirmed,!!q.cache_result,
-    ...(q.work?[[q.work.id,q.work.epoch]]:[]),...(assets?[assets]:[])]));
+    ...(q.work?[[q.work.id,q.work.epoch]]:[]),...(assets?[assets]:[]),...(q.effortMode?[q.effortMode]:[])]));
   return tx((get,put)=>{
     // An explicitly shared work scope also catches exact replays with a new ID.
     // Unrelated work and distinct models are intentionally independent.
@@ -272,7 +272,7 @@ function grant(q,background=false,lookup=false){
     const ref=background?r.binding:work.bind(get,q);
     const children=background?scope.policy(q):undefined;
     const signature=(q.work||background)?hash(JSON.stringify([ref,target,model,effort,mode,prompt,
-      [...aliases].sort(),feedback,[...ops].sort(),planHash,
+      [...aliases].sort(),feedback,[...ops].sort(),planHash,...(q.effortMode?[q.effortMode]:[]),
       ...(background&&(children||q.parent!==undefined||q.resume!==undefined)?[children,q.parent,q.step,q.resume]:[])])):undefined;
     if(background&&taken&&!r.events.some(e=>e.type==='grant'&&e.id===id&&e.signature===signature))
       return {state:'conflict',id};
@@ -307,7 +307,7 @@ function grant(q,background=false,lookup=false){
     put('job:'+id,{ticket,ops:tools,planHash,plan,work:ref,hintKey:hint?.key,peerHintKey:hint?.peerKey,
       generation:background?q.generation:undefined,state:background?'queued':'ready',
       expires:background&&q.parent?Math.min(get('job:'+q.parent).expires,Date.now()+900000):Date.now()+900000,
-      request:{aliases,context,room,revision,id,target,model,effort,prompt,mode,children,credits_off_confirmed,authorized:true,disposable:background}});
+      request:{aliases,context,room,revision,id,target,model,effort,effortMode:q.effortMode,prompt,mode,children,credits_off_confirmed,authorized:true,disposable:background}});
     log({type:'grant',id,target,model,effort,aliases,feedback,ops:tools,work:ref,signature,
       ...(background?{children,parent:q.parent,step:q.step,resume:q.resume,depends:q.resume?r.handoff.verified:undefined}:{})});
     return {room,revision,id,ticket};
@@ -414,7 +414,7 @@ async function once(q,signal){
     seen.add(k);
     return true;
   });
-  const request={target,model,effort,mode,prompt,authorized,credits_off_confirmed,id,work,lookup_only,disposable:true};
+  const request={target,model,effort,effortMode:q.effortMode,mode,prompt,authorized,credits_off_confirmed,id,work,lookup_only,disposable:true};
   if(files.length)Object.assign(request,{revision:hash(JSON.stringify(files.map(({data,...meta})=>meta))),share:{files,ops:[]}});
   return runText(request,signal,request.revision);
 }

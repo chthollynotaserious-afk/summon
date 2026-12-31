@@ -42,6 +42,13 @@ fn hit(x: f32, y: f32, width: f32, height: f32, drag_end: f32, maximized: bool) 
             Hit::Client
         };
     }
+    if maximized {
+        return if drag_end > 0. && y < 68. && x < drag_end {
+            Hit::Caption
+        } else {
+            Hit::Client
+        };
+    }
     // Under a dialog, never turn its controls (or Stop) into a drag region.
     if y < 12. || (drag_end > 0. && y < 68. && (x < drag_end || y >= 52.)) {
         Hit::Caption
@@ -51,7 +58,11 @@ fn hit(x: f32, y: f32, width: f32, height: f32, drag_end: f32, maximized: bool) 
 }
 
 #[cfg(windows)]
-pub use native::sync;
+pub use native::{hand_over, release, sync};
+#[cfg(not(windows))]
+pub fn release(_: &crate::App) {}
+#[cfg(not(windows))]
+pub fn hand_over() {}
 
 #[cfg(windows)]
 mod native {
@@ -64,17 +75,46 @@ mod native {
     };
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Dwm::{
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+        },
         Graphics::Gdi::{
             GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
             ScreenToClient,
         },
         UI::{
+            Input::KeyboardAndMouse::EnableWindow,
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
     };
 
     const ID: usize = 1;
+
+    thread_local! {
+        static SYNCED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, usize::MAX)) };
+    }
+
+    // The system file dialog disables this window while it is open. If its
+    // process dies, Windows leaves us disabled, so always take input back.
+    pub fn release(app: &App) {
+        app.window().with_winit_window(|w| {
+            if let Ok(handle) = w.window_handle()
+                && let RawWindowHandle::Win32(handle) = handle.as_raw()
+            {
+                // SAFETY: owned, live top-level HWND on its UI thread.
+                unsafe { EnableWindow(handle.hwnd.get() as HWND, 1) };
+            }
+            w.focus_window();
+        });
+    }
+
+    // The next project's window belongs to another process. Windows lets it
+    // come forward only if the one the user just clicked in agrees.
+    pub fn hand_over() {
+        // SAFETY: no pointers; refusal only leaves the window behind others.
+        unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    }
 
     pub fn sync(app: &App) {
         if !app.get_windows_frame() {
@@ -99,11 +139,31 @@ mod native {
                 return false;
             };
             let hwnd = handle.hwnd.get() as HWND;
+            let key = hwnd as usize;
+            let (prev_hwnd, prev_data) = SYNCED.with(|c| c.get());
+            if prev_hwnd == key && prev_data == data {
+                return true;
+            }
             // SAFETY: owned, live top-level HWND on its UI thread. The
             // identical callback and ID update data without stacking hooks.
-            unsafe {
+            let ok = unsafe {
+                if prev_hwnd != key {
+                    // A window without the system frame is square unless it asks.
+                    // Windows 10 refuses this harmlessly.
+                    let round = DWMWCP_ROUND;
+                    DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                        (&raw const round).cast(),
+                        size_of_val(&round) as u32,
+                    );
+                }
                 SetWindowSubclass(hwnd, Some(caption), ID, data) != 0
+            };
+            if ok {
+                SYNCED.with(|c| c.set((key, data)));
             }
+            ok
         });
         if installed == Some(false) {
             // Never leave the user with an immovable window.
@@ -239,6 +299,9 @@ mod tests {
             assert_eq!(at(3., 3., true, 420.), Hit::Caption);
             assert_eq!(at(1134., 778., true, 420.), Hit::Client);
             assert_eq!(at(1073., 20., true, 420.), Hit::Zoom);
+            assert_eq!(at(520., 4., true, 420.), Hit::Client);
+            assert_eq!(at(520., 34., true, 420.), Hit::Client);
+            assert_eq!(at(630., 56., true, 420.), Hit::Client);
             assert_eq!(at(220., 51., false, 0.), Hit::Client);
         }
     }

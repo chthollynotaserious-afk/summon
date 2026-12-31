@@ -25,15 +25,17 @@ EXTRA = {'taffy':'taffy','clipboard-win':'clipboard-win',
 # Keep web assets and browser transport, Pi host, tests and toolchains out.
 CORE = (
     'background candidates codex dialogue frames generation implementation media '
-    'paths room sandbox scope similar store strict-json summon temporary wish work'
+    'paths room sandbox scope similar store strict-json selection summon temporary wish work'
 ).split()
 PI = (
     'approval artifact cli cli-adapter client clients cloud commands config control conversation receipts chat-view '
-    'demo gather coordinator discover metered member-memory desk-handoff desk-memory desk-quota night timeline machine desktop-clients desktop-inventory desktop-project desktop-drop desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
-    'runtime ui usage windows-text'
-).split() + ['autofresh','windows-pin']
-FILES = ['LICENSE', 'plugins/summon/skills/delegate/SKILL.md',
-         'scripts/desktop.cjs','scripts/deepseek-balance.cjs','scripts/pi-clients.cjs','scripts/pi-verify.cjs',
+    'demo gather assignments group group-run group-help group-view workspace workspace-edit workspace-native workspace-task workspace-run workspace-group workspace-panel review threads thread-view window-slot coordinator discover metered member-memory desk-handoff desk-memory desk-quota night watch-run watch-delivery timeline machine desktop-clients desktop-inventory desktop-project desktop-drop folder-reader folder-turn agy-tools native-tools brief brief-view desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
+    'runtime ui usage windows-text model-catalog desktop-models workspace-tier workspace-discussion workspace-discussion-view zip-read'
+).split() + ['autofresh','windows-pin','watch-language','night-guard','night-native','night-progress','watch-observation','watch-host','desktop-reports','relay-review','desk-policy','desk-drive','desk-quality','desk-outbox','desk-supplement','desktop-discussions','drive-inbox','drive-pair']
+FILES = ['src/pi/ProjectBroker.exe',
+         *[f'src/vendor/jsdiff/{name}' for name in ('LICENSE','README.md','patch/create.js','diff/line.js','diff/base.js','util/params.js')],
+         'LICENSE', 'plugins/summon/skills/delegate/SKILL.md',
+         'scripts/desktop.cjs','scripts/deepseek-balance.cjs','scripts/read-document.py','scripts/read-doc.cjs','scripts/pi-clients.cjs','scripts/pi-verify.cjs',
          'scripts/pi-windows.cjs','scripts/pi-doctor.cjs',
          'scripts/example-cli-bridge.cjs','config/pi.clients.example.json',
          'config/pi.demo.example.json','config/pi.example.json',
@@ -182,6 +184,7 @@ def main():
     entries['Summon'+exe]=binary.read_bytes()
     if not entries['Summon'+exe].startswith(b'MZ' if win else b'\x7fELF'):
         raise ValueError('unexpected target binary')
+    entries['licenses/logos.md']=(ROOT/'ui/logos/NOTICE.md').read_bytes()
     entries['README.md']=(DESKTOP/'TRIAL.md').read_bytes()
     entries['README.en.md']=(DESKTOP/'README.en.md').read_bytes()
     entries['licenses/crates.txt'],entries['licenses/third-party.txt']=credits(args.target)

@@ -5,6 +5,7 @@ const {check,hash}=require('../store.cjs');
 const {regular}=require('./read-text.cjs');
 const {directory,slug}=require('./native-memory.cjs');
 const {codex,id,same,changed}=require('./session-codex.cjs');
+const {flags,matches}=require('../selection.cjs');
 const {rpc,run,lost}=require('./session-io.cjs');
 
 // Claude's slug is lossy. Require an exact cwd and session id in the
@@ -85,11 +86,12 @@ function claude(client){
     const args=['--resume',session.id,'-p','--output-format','json','--tools','',
       '--strict-mcp-config','--permission-mode','dontAsk','--permission-prompts','none','--setting-sources','user',
       '--settings',JSON.stringify({disableAllHooks:true,disableSkillShellExecution:true}),
-      '--disable-slash-commands','--model',route.model];
-    if(route.effort!=='default')args.push('--effort',route.effort);
+      '--disable-slash-commands','--model',route.model,...flags({...route,target:'claude'})];
     const result=await run(client,args,text,program.timeoutMs,signal);
+    const models=Object.keys(result.modelUsage||{});
     check(result.type==='result'&&result.subtype==='success'&&result.is_error===false&&
-      result.session_id===session.id&&Object.hasOwn(result.modelUsage||{},route.model),changed);
+      result.session_id===session.id&&models.length===1&&(!result.model||result.model===models[0])&&
+      matches({...route,target:'claude'},{model:models[0],effort:result.effort}),changed);
     // A terminal result is never a same-turn steer acknowledgement.
     accepted({method:'--resume',index:1,turn:''});
     return {index:1,turn:'',status:'completed',marker:saved(folder,root,session.id,4*1024*1024).seal};

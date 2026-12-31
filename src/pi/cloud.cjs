@@ -5,6 +5,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFile}=require('node:child_process');
 const {check,hash}=require('../store.cjs');
 const {parseStrictJson}=require('../strict-json.cjs');
+const {flags}=require('../selection.cjs');
 const relay=require('../summon.cjs');
 const id=s=>typeof s==='string'&&/^[a-zA-Z0-9][\w.-]{0,127}$/.test(s);
 const codexId=s=>id(s)&&/^task_[\w-]{8,}$/.test(s);
@@ -22,7 +23,7 @@ function destination(route){
     (target!=='claude'||route.creditsOff===true),'authorization_or_billing_unverified');
   check(route.disabled!==true&&route.online!==false&&(route.expiresAt===undefined||
     (Number.isSafeInteger(route.expiresAt)&&route.expiresAt>Date.now())),'route_unavailable');
-  check(id(model)&&['none','low','medium','high','xhigh','max'].includes(effort)&&
+  check(id(model)&&(['default','none','low','medium','high','xhigh','max'].includes(effort)||target==='codex'&&effort==='ultra')&&
     (target==='codex'||effort!=='none'),'invalid_model_or_effort');
   check(r?.verified===true,'verify_cloud_destination');
   const common=['verified','model','effort'];
@@ -31,7 +32,7 @@ function destination(route){
   if(target!=='agy'){
     check(r.model===model&&r.effort===effort,'remote_model_or_effort_unverified');
   }else{
-    check(model==='gemini-4-neon-'+effort&&(r.model===undefined||r.model===model)&&
+    check(effort!=='default'&&model==='gemini-4-neon-'+effort&&(r.model===undefined||r.model===model)&&
       (r.effort===undefined||r.effort===effort),'require_neon_selection');
   }
   if(target==='codex'){
@@ -106,8 +107,8 @@ async function send(route,request,exec=execute){
   const {target,model,effort}=route,r={...route.remote},bound=identity(route);
   const args=target==='codex'?
     ['cloud','exec','--env',r.environment,'--branch',r.branch,'--attempts','1','-c','model='+JSON.stringify(model),
-      '-c','model_reasoning_effort='+JSON.stringify(effort),'--','-']:
-    ['-p','--cloud',r.session,'--model',model,'--effort',effort,'--output-format','json'];
+      ...flags(route),'--','-']:
+    ['-p','--cloud',r.session,'--model',model,...flags(route),'--output-format','json'];
   let attempted=false;
   try{
     if(preflight!==undefined&&preflight()!==true)return blocked('not_permitted');
@@ -171,7 +172,7 @@ function agyHandoff(route){
   check(route.target==='agy','require_agy');
   const {project,conversation}=route.remote;
   return ['--remote-agent','--project',project,'--conversation',conversation,'--model',route.model,
-    '--effort',route.effort,'--mode','plan','--settings',JSON.stringify({modelProvider:'',useG1Credits:false})];
+    '--mode','plan','--settings',JSON.stringify({modelProvider:'',useG1Credits:false})];
 }
 const counts=new Set(['input_tokens','output_tokens','total_tokens','cached_input_tokens','reasoning_tokens',
   'thinking_tokens','cache_read_tokens','cache_write_tokens','inputTokens','outputTokens','totalTokens',

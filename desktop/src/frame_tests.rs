@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Avatar } from "ui/kit.slint";
+    import { Avatar, Portrait } from "ui/kit.slint"; export { Portrait }
     export component SampleAvatar inherits Window {
         in property <image> art;
         background: #273848;
@@ -46,6 +46,7 @@ fn render(window: &MinimalSoftwareWindow, width: u32, height: u32) -> Vec<Rgb8Pi
 fn avatar_alpha_composites_over_the_current_surface() {
     let window = prepare();
     let sample = SampleAvatar::new().unwrap();
+    sample.global::<Portrait>().on_render(super::portrait::render);
     let mut mark = SharedPixelBuffer::<Rgba8Pixel>::new(26, 26);
     for pixel in mark.make_mut_slice().iter_mut().skip(26 * 9).take(26 * 8) {
         *pixel = Rgba8Pixel::new(64, 200, 255, 255);
@@ -73,7 +74,7 @@ fn windows_title_strip_keeps_stop_clear_of_the_caption_controls() {
         for english in [false, true] {
             app.set_english(english);
             app.set_dark(!english);
-            for width in [820, 930, 1136] {
+            for width in [820, 930, 1136, 1920, 2560] {
                 let px = |n: usize| (n as f32 * scale).round() as usize;
                 let stride = px(width);
                 let pixels = render(&window, stride as u32, px(432) as u32);
@@ -86,8 +87,64 @@ fn windows_title_strip_keeps_stop_clear_of_the_caption_controls() {
                     red(width - 174),
                     "Stop missing on {width} x {scale}, {english}"
                 );
-                assert!(!(width - 126..width).any(red));
+                // The close dot is red by design. STOP must stay clear of the rest.
+                assert!(!(width - 126..width - 42).any(red));
             }
         }
     }
+}
+
+#[test]
+fn portrait_preserves_color_and_removes_only_the_outer_matte() {
+    let _window = prepare();
+    let sample = SampleAvatar::new().unwrap();
+    sample.global::<Portrait>().on_render(super::portrait::render);
+    let mut art = SharedPixelBuffer::<Rgba8Pixel>::new(256, 256);
+    for (i, pixel) in art.make_mut_slice().iter_mut().enumerate() {
+        let x = i % 256;
+        let y = i / 256;
+        let inside = (40..216).contains(&x) && (40..216).contains(&y);
+        let highlight = (104..152).contains(&x) && (104..152).contains(&y);
+        *pixel = if inside && !highlight {
+            Rgba8Pixel::new(64, 200, 255, 255)
+        } else {
+            Rgba8Pixel::new(252, 252, 252, 255)
+        };
+    }
+    sample.set_art(Image::from_rgba8(art));
+    sample.show().unwrap();
+    let pixels = render(&_window, 33, 33);
+    assert_eq!(pixels[2 * 33 + 16], Rgb8Pixel::new(39, 56, 72));
+    assert_eq!(pixels[9 * 33 + 16], Rgb8Pixel::new(64, 200, 255));
+    assert_eq!(pixels[16 * 33 + 16], Rgb8Pixel::new(252, 252, 252));
+}
+
+#[test]
+fn right_click_on_selectable_message_text_opens_context_menu() {
+    let window = prepare();
+    let app = App::new().unwrap();
+    app.set_group("g1".into());
+    app.set_messages(slint::ModelRc::new(slint::VecModel::from(vec![super::Row {
+        key: "42".into(),
+        title: "Lead".into(),
+        body: "Selectable reply body for context menu verification".into(),
+        quotable: true,
+        ..Default::default()
+    }])));
+    app.show().unwrap();
+    let _ = render(&window, 1136, 780);
+    // Click inside the reply TextInput bubble (below the 68px header and avatar row).
+    let pos = slint::LogicalPosition::new(420., 135.);
+    window.dispatch_event(WindowEvent::PointerMoved { position: pos });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: pos,
+        button: slint::platform::PointerEventButton::Right,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: pos,
+        button: slint::platform::PointerEventButton::Right,
+    });
+    assert_eq!(app.get_modal(), "message");
+    assert_eq!(app.get_picked().key, "42");
+    assert_eq!(app.get_picked().part, "body");
 }

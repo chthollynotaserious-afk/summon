@@ -124,22 +124,10 @@ impl Shell {
     }
     pub fn notify(&self, app: &App, event: &str) {
         let summary = match event {
-            "approval" => "有一项请求等待确认",
-            "receipt" => "任务状态已更新，请查原单",
-            "quota" => "额度状态已变化，请核对",
+            "result" => "任务已交付，点开查看结果",
             _ => return,
         };
-        // The main approval already owns the foreground. Only alert separately
-        // for a hidden or inactive window; never put content in the alert.
-        if event == "approval"
-            && app.window().is_visible()
-            && app
-                .window()
-                .with_winit_window(|w| w.has_focus())
-                .unwrap_or(false)
-        {
-            return;
-        }
+        // Progress, receipts and approvals stay as counts in the window.
         self.summary.set(summary);
         self.toast
             .set_summary(super::labels::label(summary, app.get_english()).into());

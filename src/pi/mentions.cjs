@@ -10,21 +10,23 @@ const apostrophe=(s,i)=>/['’]/.test(s[i])&&/[a-z]/i.test(s[i-1]||'')&&/[a-z]/i
 // Only scan the user's request. A literal is an opaque token, not whitespace:
 // removing it could join words or turn an example into a list of recipients.
 function visible(line){
-  let result='',end='';
+  let result='',end='',from=0;
+  const literals=[];
   for(let i=0;i<line.length;){
     const ch=line[i];
     if(end){
-      if(line.startsWith(end,i)&&!apostrophe(line,i)){i+=end.length;end=''}
+      if(line.startsWith(end,i)&&!apostrophe(line,i)){i+=end.length;end='';literals.push(line.slice(from,i))}
       else i++;
       continue;
     }
     if((!i||line[i-1]==='\n')&&/^[ \t]*[>＞]/.test(line.slice(i))){
       const nl=line.indexOf('\n',i);
-      result+=data;
+      result+=data;literals.push(line.slice(i,nl<0?undefined:nl));
       if(nl<0)break;
       i=nl;
       continue;
     }
+    from=i;
     if(ch==='\x60'||line.startsWith('~~~',i)){
       let j=i+1;
       while(line[j]===ch)j++;
@@ -37,7 +39,13 @@ function visible(line){
     }
     result+=data;
   }
-  return {text:result,unclosed:!!end};
+  // Put the hidden literals back into a slice of the visible text.
+  const restore=(s,at)=>{
+    if(result.split(data).length-1!==literals.length)return s;
+    let n=result.slice(0,at).split(data).length-1;
+    return s.split(data).reduce((a,b)=>a+literals[n++]+b);
+  };
+  return {text:result,unclosed:!!end,restore};
 }
 
 function scan(line){
@@ -57,7 +65,9 @@ function scan(line){
 }
 
 function resolve(ref,pins){
-  const candidates=pins.filter(p=>p.name===ref.name||p.target===ref.name||p.route.toLowerCase()===ref.name);
+  const candidates=pins.filter(p=>ref.name==='gemini'&&p.target==='agy'?
+    !p.model||/^gemini-/i.test(p.model):
+    p.name===ref.name||p.target===ref.name||p.route.toLowerCase()===ref.name);
   if(ref.name&&candidates.length===1&&candidates[0].name!=='triage')return candidates[0].name;
 }
 
@@ -88,6 +98,11 @@ function withheld(zh,en,single){
     if(!single&&/^找人/.test(object))return true;
     if(/^(?:问诊|desk|通知|打扰|转派|调用(?:任何|真实|外部)?(?:大?模型|AI|CLI))/i.test(object))return true;
     if(/^(?:派|发(?:给|送(?!邮件)|出|[，。！；]|$)|转交|分派|下发|交给|给|让|安排|启动|开始|开工|参与|参加|接收|接单)/.test(object))return true;
+    // "其他文件不动" next to a real change says what to leave alone. "这个功能不做"
+    // or a sentence with nothing else to do still withholds the work.
+    const parts=zh.split(/[，,。！!；;：:？?]/),before=zh.slice(0,m.index).split(/[，,。！!；;：:？?]/);
+    if(/^不/.test(m[0])&&/^[动碰](?:[，,。；;！!]|$)/.test(object)&&/(?:文件|代码|内容|部分|逻辑|接口|地方|样式|功能|注释|配置|测试|文字|布局|其他|其它|其余|别的|别处)(?:都|也|均|一律|全部|全都|先)?$/.test(before.at(-1))&&
+      parts.some((s,i)=>i!==before.length-1&&/改|修|加|换|删|写|调|补|实现|优化|增/.test(s)&&!/不|别|勿|禁止/.test(s)))continue;
     // A negated action without an object withholds the assignment. With
     // a concrete object it may narrow the task ("不必看附录", "不要查密码").
     if(/^(?:执行|做|动|跑|处理|查|检查|看|碰|复核|核对|接手|审查|审核|评审|跟进)(?:任务|派单|工作|手|这|了|[，。！；,.;!]|$)/.test(object))return true;
@@ -108,7 +123,7 @@ function withheld(zh,en,single){
 // condition or withdrawal. Resolve bare names in later clauses for vetoes
 // only. They can never add a recipient (including through Desk).
 function qualified({refs,task,prefix,text},pins){
-  const names=new Set([...builtins,'lead','review','work',...refs.map(r=>r.name),
+  const names=new Set([...builtins,'gemini','lead','review','work',...refs.map(r=>r.name),
     ...pins.flatMap(p=>[p.name,p.target,p.route?.toLowerCase()])]);
   // Arbitrary profile and route aliases can be ordinary words (e.g. A,
   // work, review). Only use the marked copy for recipient-specific tests.
@@ -172,11 +187,23 @@ function sharedTask(task){
   });
 }
 
+function veto(input,group){
+  const {text,refs}=input;
+  const zh=text.replace(/\s+/g,'');
+  const en=text.replace(/’/g,"'").replace(/\s+/g,' ');
+  // Asking to talk before any work starts is a message for Desk. Nothing is
+  // assigned by it, so "别开工" here is not a reason to refuse the words.
+  const talk=!refs.length&&!group&&/讨论|商量|商议|聊聊|聊一下|聊一聊|聊下|想一想|研究一下|做个?计划|出个?(?:计划|方案)/.test(zh);
+  const heard=talk?zh.replace(/(?:先|暂时|请)*(?:别|不要|先不|不用|不)(?:急着|先)?(?:开工|动手|开始|执行|改文件|改代码)/g,''):zh;
+  const discuss=!refs.length&&!group&&/\b(?:discuss|talk (?:it|this) (?:over|through)|talk first|brainstorm)\b/i.test(en);
+  const heardEn=discuss?en.replace(/\b(?:do not|don't) (?:start|begin|proceed|work)(?: (?:yet|now|on it|on this))?/gi,''):en;
+  return withheld(heard,heardEn,!group&&refs.length===1);
+}
 function conflict(input,group,pins=[],mixed=false){
   const {text,prefix,refs,task}=input;
   const zh=text.replace(/\s+/g,'');
   const en=text.replace(/’/g,"'").replace(/\s+/g,' ');
-  if(withheld(zh,en,!group&&refs.length===1)||qualified(input,pins))return true;
+  if(veto(input,group)||qualified(input,pins))return true;
   if(group&&!sharedTask(task))return true;
   if(/^(?:(?:请|先|暂时)?(?:等我|等确认|等批准|除非|仅在|只有当)|(?:until|wait for|only after|unless|provided that)\b)/i.test(task))return true;
   if(/^(?:请|先|暂时)?(?:若|如果|if\b)/i.test(task)&&
@@ -189,7 +216,7 @@ function conflict(input,group,pins=[],mixed=false){
   // A bare name in a dependent hand-off must not turn into a simple
   // leading @provider request or into an unaddressed Desk turn.
   if(/(?:失败|通过|完成|成功)(?:时|后)?(?:才|再)(?:给|让|发|交|转|由)/.test(zh))return true;
-  const participants=text.match(/\b(?:codex|claude|agy|ds|kimi|lead)\b/gi)||[];
+  const participants=text.match(/\b(?:codex|claude|agy|gemini|ds|kimi|lead)\b/gi)||[];
   if(!group&&refs.length<2&&participants.length<2)return false;
 
   const sequence=/顺序|先后|串行|依次|逐[个一]|轮流|挨个|一次一[个人位]|错开|排队|接在.{1,24}后|再由|然后|随后|接着|之后|之前|完成后|结束后|才交|才发|再[给让派发]|先[^。；!！]{0,48}再|[→⇒]|->/;
@@ -219,6 +246,27 @@ function compatible(line,{target,position,pins,group=false,mixed=false}={}){
   if(!input.refs.length)return true;
   if(group)return false;
   if(position)return input.refs.every(ref=>resolve(ref,pins)===position);
-  return !!target&&input.refs.every(ref=>ref.name===target);
+  if(input.refs.some(ref=>ref.name==='gemini')&&pins?.some(p=>p.target==='agy'&&p.model&&!/^gemini-/i.test(p.model)))return false;
+  return !!target&&input.refs.every(ref=>(ref.name==='gemini'?'agy':ref.name)===target);
 }
-module.exports={resolve,mentions,compatible,clarify};
+// Natural address lists apply only to the desktop composer. Commands and
+// handoffs keep their separate, explicit recipient rules.
+function desktopPair(line,pins){
+  const input=scan(line),{refs,prefix,indirect,text,task}=input;
+  if(indirect||refs.length!==2||/[\r\n]/.test(text.slice(0,refs[1].end))||!task||/[\uFFFC]/.test(task))return;
+  const names=refs.map(r=>resolve(r,pins));
+  if(!names.every(Boolean)||names[0]===names[1])return;
+  const gap=text.slice(refs[0].end,refs[1].start).trim();
+  const ordered=/^(?:请)?先$/.test(prefix.trim())&&/^[，,]?(?:再|然后|后)$/.test(gap);
+  if(!ordered&&!independent({...input,task:'各自检查'}))return;
+  const serial=/^(?:请)?(?:按顺序|依次|串行|逐个|先后|按点名顺序|in order\b|sequentially\b)[，,:：\s]*/i.exec(task);
+  const body=task.slice(serial?.[0].length||0).trim();
+  if(!body||/^(?:谁|哪|如何|怎么|为什么|who\b|which\b|how\b|why\b)/i.test(body)||/^(?:先|等|暂|请问|能否|可以并行|可否|是否|不要|别|勿|禁止|如果|假设|只让|只给|的)/.test(body)||
+    /(?:串行|依次|并行|顺序|各自|分别|同时|独立|先后).*[?？]/.test(body)||
+    /(?:[?？].+|并行算法|并行处理吗|并发执行吗|按次序|改为|不要并发)/.test(body))return;
+  if((serial||ordered)&&/各自|并行|分别|同时|独立|in parallel/i.test(body))return;
+  const normalized=scan('@'+refs[0].name+' @'+refs[1].name+' '+body.replace(/[?？]$/,''));
+  if(conflict(normalized,true,pins))return;
+  return {names,serial:!!(ordered||serial),body};
+}
+module.exports={visible,withholds:line=>veto(scan(line),false),desktopPair,resolve,mentions,compatible,clarify};

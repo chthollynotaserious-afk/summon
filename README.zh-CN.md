@@ -1,5 +1,7 @@
 # Summon
 
+[快照 3.0 · 更新与试用说明](SNAPSHOT-3.0.md) · 源码预览
+
 **你可以喜欢 Claude 设计的界面，也喜欢 Codex 写的后端，还想听听 Gemini 有没有别的思路。** 在 Summon 里，这三件事可以放在同一个任务里做。
 
 [桌面完整版](#先试一单) · [Codex 小插件](plugins/summon/README.zh-CN.md) · [简体中文](README.zh-CN.md) / [English](README.md) · [MIT](LICENSE)
@@ -34,7 +36,7 @@
 
 如果一个模型已经能把事情做好，直接用它就行。你经常要把 A 的结果交给 B，再把 B 的疑问带回 A 时，Summon 才最省事。
 
-## 桌面完整版 · 1.1.0-preview.2
+## 桌面完整版 · 1.1.0-preview.3
 
 [Windows 使用说明](desktop/PREVIEW.zh-CN.md)
 
@@ -47,7 +49,7 @@
 这是预览版源码。[Releases](https://github.com/chthollynotaserious-afk/summon/releases) 中的旧包和本分支功能可能不同。准备 Git、Node.js 24 和支持 Rust 2024 的工具链。首次构建需要下载依赖，Linux 还需桌面图形环境和中文字体。
 
 ```sh
-git clone --branch trial/preview-02 https://github.com/chthollynotaserious-afk/summon.git
+git clone --branch trial/preview-03 https://github.com/chthollynotaserious-afk/summon.git
 cd summon
 cargo build --release --locked --manifest-path desktop/Cargo.toml
 node scripts/desktop.cjs --demo

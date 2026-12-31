@@ -3819,8 +3819,9 @@ dependencies = [
 
 [[package]]
 name = "summon-desktop"
-version = "1.1.0-preview.2"
+version = "1.1.0-preview.3"
 dependencies = [
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "slint",

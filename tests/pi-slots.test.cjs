@@ -72,7 +72,7 @@ test('single authorization, local Neon lead, bounded handoff and fail closed',as
   }
 });
 
-test('Kimi proposes local Neon Work, but only confirmed low seats join and DS stays default',async t=>{
+test('Kimi cannot choose between two efforts; only a uniquely confirmed route joins and DS stays default',async t=>{
   const r=setup('grant-natural'),{c,config:cfg}=r;
   cfg.triage=true;
   for(const effort of ['medium','low']){
@@ -97,14 +97,19 @@ test('Kimi proposes local Neon Work, but only confirmed low seats join and DS st
   assert.match(await ask(r,'injection',yes),/未转交/);
   reply=proposed;
   await ask(r,'授权 AGY 加入 Work，仅本次',async msg=>{previews.push(msg);return true});
-  assert.equal(previews.length,2);assert.match(previews[1],/neon-low.*low/);
+  assert.equal(previews.length,1);
+  assert(!c.positions().some(x=>x.name==='work.agy'));
+  cfg.routes.find(x=>x.id==='neon-low').online=false;
+  previews=[];
+  await ask(r,'授权 AGY 加入 Work，仅本次',async msg=>{previews.push(msg);return true});
+  assert.equal(previews.length,2);assert.match(previews[1],/neon-medium.*medium/);
   assert.equal(c.positions().find(x=>x.name==='work').route,'cheap');
   assert.equal(c.positions().find(x=>x.name==='work.agy').grant.scope,'next');
-  assert.throws(()=>c.positions('work.bypass','neon-low'));
+  assert.throws(()=>c.positions('work.bypass','neon-medium'));
   const restarted=controller(cfg),j=restarted.reserve({position:'work.agy',prompt:'sample'});
-  assert.equal(j.effort,'low');
+  assert.equal(j.effort,'medium');
   const relay=t.mock.method(require('../src/summon.cjs'),'relay',async q=>{
-    assert.equal(q.target,'agy');assert.equal(q.effort,'low');assert.equal(q.prompt,'sample');
+    assert.equal(q.target,'agy');assert.equal(q.effort,'medium');assert.equal(q.prompt,'sample');
     return {state:'returned',output:'ok',provider:{model:q.model,effort:q.effort}};
   });
   await require('../src/pi/runtime.cjs').worker({project:cfg.project,id:j.id,prompt:j.prompt,
@@ -217,10 +222,10 @@ test('lead awaiting worker, independent member changes and reviewer identity',as
   assert.equal(c.positions('lead','B')[0].route,'B');
   await assert.rejects(run(r,'join 1 work.dev late'),/closed/);
 });
-test('pinned levels, route drift and unsupported shared switches stop before dispatch',()=>{
+test('manual levels preserve route drift and global switch guards',()=>{
   const {config:cfg,c}=setup('pins');
   c.positions('work','cheap');c.positions('triage','desk');
-  assert.throws(()=>c.positions('triage','wrong'),/locked/);
+  assert.equal(c.positions('triage','wrong').find(x=>x.name==='triage').effort,'low');
   assert.throws(()=>c.positions('lead','desk'),/invalid/);
   cfg.routes[1].globalSwitch=true;
   assert.throws(()=>c.positions('lead','B'),/global/);

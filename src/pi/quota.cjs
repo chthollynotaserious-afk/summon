@@ -16,6 +16,7 @@ const clockUncertain=(get,target,now)=>{
 };
 const key=(project,target)=>'pi:quota:'+bucket(target)+':'+hash(project);
 function read(){
+  if(process.env.SUMMON_PI_PIN_FILE)check(require('./windows-pin.cjs').approved('agy'),'AGY client changed');
   const exe=process.platform==='win32'?path.join(os.homedir(),'.local','bin','agy.exe'):'agy';
   return new Promise((resolve,reject)=>{
     const p=execFile(exe,['usage','--json'],{env:cliEnv(),cwd:root,windowsHide:true,timeout:20000,maxBuffer:65536},
@@ -45,7 +46,7 @@ function weeklyRemaining(get,project,target){
   return last?.remaining??get(key(project,target))?.windows.find(w=>w.id.endsWith('weekly'))?.remaining;
 }
 // Preserve a stop until a positive reading of the same window replaces it.
-function limits(get,project,target,weekly,five,finish=0){
+function limits(get,project,target,weekly,five,finish=0,inclusive=false){
   const data=current(get,project,Date.now(),target);
   const windows=[...(data?.windows||[])];
   for(const [suffix,k] of [['weekly',weeklyKey(project,target)],['5h',key(project,target)+':last-five']]){
@@ -55,7 +56,8 @@ function limits(get,project,target,weekly,five,finish=0){
   const holds=[];
   for(const w of windows){
     const short=w.id.endsWith('5h'),week=w.id.endsWith('weekly');
-    const hard=w.remaining===0||belowWeeklyFloor(w.remaining,short?five:week?weekly:0);
+    const line=short?five:week?weekly:0;
+    const hard=w.remaining===0||belowWeeklyFloor(w.remaining,line)||(inclusive&&w.remaining===line/100);
     const reserve=week&&belowWeeklyFloor(w.remaining,finish);
     if(hard||reserve)holds.push({kind:short?'五小时':week?'周':'月',reset:w.resetAt,reserve:!hard});
   }
@@ -146,6 +148,7 @@ function save(target,project,source,windows,now,signals=[]){
   });
 }
 function codexLimits(){
+  if(process.env.SUMMON_PI_PIN_FILE)check(require('./windows-pin.cjs').approved('codex'),'Codex client changed');
   const {spawn}=require('node:child_process');
   const env=cliEnv();
   if(process.env.CODEX_HOME)env.CODEX_HOME=process.env.CODEX_HOME;

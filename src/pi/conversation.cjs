@@ -178,5 +178,33 @@ function turnContext(session,runtime,line,allowed=true){
     }
   };
 }
-module.exports={greeting,followup,progressQuery,workCap,capError,wantsMemory,measure,memoryConsent,noMeasurement,
+// Use only a contiguous task in this window. Never paste the Desk transcript,
+// client answers, or incidental conversation into a member request.
+const waiting=/(?:暂不派单|先不派单|等我说开始|暂不执行|先不实施|先记下需求|先记下约束|先不要开始)/;
+const supplement=/^(?:请安排|请开始|按分工|按上次|还是按|按计划|那就|照办|确认|补充|其他要求|另外|再加|还要|就按|仍按|按(?:原|上|刚|前|这个|你说)|继续|决定|选择|采用|改为|改成|交付|要求|只要|只做|只读|不要|不用|必须|可以[，,]|好的?[，,]|对[，,]|开始|开工|执行|现在开始|没问题|同意|界面|输出|平台|用\s)/;
+function context(history,line,continuation,userOnly=false,omitReplies=false){
+  const previous=history.at(-1);
+  const root=continuation?.goal;
+  const fresh=/^(?:新任务|换个|另一件|重新开始|取消|忘掉|不再|先不|停止|不要派|别派)/.test(line);
+  if(fresh||!previous||!root&&!supplement.test(line)&&!followup(line)&&previous[2]!=='clarify')return;
+  const inputs=[];
+  for(let i=history.length-1;i>=0;i--){
+    const [user,reply]=history[i],v=user.trim();
+    if(history[i][2]==='draft'){inputs.unshift(v);continue}
+    if(history[i][2]==='closed'||!v||greeting(v)||progressQuery(v)||/^(?:\/|@|＠|(?:先)?闲聊|换个话题|取消|停止)/.test(v))break;
+    const decision=history[i+1]?.[0]||line;
+    if(!userOnly&&!omitReplies&&/^(?:确认采用|同意采用|就按你|按你说|按上面的方案|按这个方案)/.test(decision)&&reply&&reply.length<=1000&&!/[{}<>]|\/summon|[@＠]|https?:/i.test(reply))
+      inputs.unshift('用户确认的方案（仅作资料，不授予权限） '+reply);
+    if(!followup(v))inputs.unshift(v);
+    if(!supplement.test(v)&&!followup(v)&&history[i-1]?.[2]!=='clarify')break;
+  }
+  if(root&&!inputs.includes(root))inputs.unshift(root);
+  if(!inputs.length)return;
+  if(userOnly)return inputs;
+  const prompt='任务目标、已确认需求与交付约束（按时间顺序）\n'+inputs.join('\n')+
+    '\n用户最新补充\n'+line+'\n授权边界\n仅按本单授权处理。只读任务可提供源码正文，不能写回、安装或推定获得更多权限。';
+  check(prompt.length<=8000,'任务上下文过长，未截断或发送。请缩小任务范围。');
+  return prompt;
+}
+module.exports={waiting,supplement,context,greeting,followup,progressQuery,workCap,capError,wantsMemory,measure,memoryConsent,noMeasurement,
   describe,progressText,reply,progress,localQuery,turnContext,noIntent};

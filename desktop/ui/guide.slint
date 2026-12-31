@@ -48,11 +48,11 @@ export component Guide inherits Rectangle {
                  L.t("输入 @ 选成员，再写下你的要求。想先免费试试？直接打开应用即可进入离线演示。", "Type @, pick someone and describe the task. Open the app directly for an offline demo that uses no quota.")) :
                 root.step == 2 ?
                 ((root.desk ? L.t("Desk 帮你理清需求，会用额度。", "Desk can clarify requests using your quota. ") : L.t("Desk 能帮你理清需求，目前已关闭。", "Desk can clarify requests but is off now. ")) +
-                 L.t("按需选人。输入 /night 8 07:00 加需求，确认后可关窗。", "For unattended work, type /night 8 07:00 followed by your request.")) :
+                 L.t("按需选人。输入 /night 8 07:00 加需求。发「Drive 帮助」查看自动领单和两份归档。", "For unattended work, type /night 8 07:00 followed by your request. Type /drive help to claim tasks.")) :
                 root.step == 3 ?
                 L.t("点「发送」或按 Enter。需要你同意时，对话里会出现一张卡片，看清发给谁、带上什么，再决定发不发。", "Click Send or press Enter. If approval is needed, a card appears in the chat. Check who gets it and what is included, then decide.") :
                 root.step == 4 ?
-                L.t("做完的事会出现在「等你处理」。看过后点「结束任务」，成员就能接新活。结束不代表检查通过。", "Finished work appears under Waiting for you. End a task once you have read it to free the member. Ending does not mark it as checked.") :
+                L.t("做完的事会出现在「待处理」。看过后点「结束任务」，成员就能接新任务。结束不代表检查通过。", "Finished work appears under Waiting for you. End a task once you have read it to free the member. Ending does not mark it as checked.") :
                 root.step == 5 ?
                 L.t("点「＋」可以给正在做的人补一句。「STOP」会暂停新任务，并尝试中断正在做的事。", "Use ＋ to add a note to a running task. STOP pauses new tasks and tries to interrupt active ones.") :
                 L.t("在「设置」中添加项目和 CLI（命令行工具）。点空闲成员选账号和档位。先核对权限、订阅和额度。", "Open Settings to add your project and command-line tool. Choose an idle member and check permissions, billing and quota.");

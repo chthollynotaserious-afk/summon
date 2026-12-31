@@ -27,6 +27,7 @@ async function run([id,file,suite,profile='',...rest],host){
   const script=require('../src/pi/artifact.cjs').reviewedSuite({file,sha256:suite,profile});
   const c=host||controller(readConfig());
   const item=c.verification(id,undefined,{suite,profile});
+  let failure;
   try{
     const home=fs.mkdtempSync(path.join(os.tmpdir(),'pi-suite-'));
     const env={HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,TMP:home,TEMP:home,TMPDIR:home,
@@ -47,6 +48,8 @@ async function run([id,file,suite,profile='',...rest],host){
     const stats=/\n# tests (\d+)\n# suites \d+\n# pass (\d+)\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms [\d.]+\s*$/.exec(text);
     const names=[...text.matchAll(/^ok \d+ - ([\w.-]{1,128})[ \t]*$/gm)].map(m=>m[1]);
     const products=[...text.matchAll(/^# summon-product ([a-f0-9]{64})[ \t]*$/gm)].map(m=>m[1]);
+    const failed=[...text.matchAll(/^not ok (\d+) - /gm)].slice(0,12).map(m=>Number(m[1])).filter(Number.isSafeInteger);
+    failure={log:hash(text),failed};
     const passed=Number(stats?.[2]);
     check(!p.error&&stats&&passed===Number(stats[1])&&passed>0&&products.length===1&&
       names.includes('run')&&hash(fs.readFileSync(script))===suite,'product tests failed or incomplete');
@@ -67,7 +70,7 @@ async function run([id,file,suite,profile='',...rest],host){
     const review=c.verification(id,{nonce:item.nonce,suite,profile,log,names,passed,product:products[0],independent,reviewers,inputs});
     return {state:'verified',product:item.sha256,suite,profile,log,passed,ms:Math.round(performance.now()-start),review};
   }catch(e){
-    try{c.verification(id,{nonce:item.nonce,failed:true})}catch{} // Superseded, never reinstate an old result.
+    try{c.verification(id,{nonce:item.nonce,failed:true,failure})}catch{} // Superseded, never reinstate an old result.
     throw e;
   }
 }

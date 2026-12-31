@@ -208,3 +208,43 @@ test('ordinary questions and commands are not mistaken for progress, a greeting,
     assert.equal(greeting(input),false,input);assert.equal(wantsMemory(input),false,input);
   }
 });
+
+
+test('#77 desktop preserves scoped multi-turn payload and rechecks local blockers',async t=>{
+  const r=setup('scoped77',{answers:[{action:'lead'},{action:'chat',reply:'给出源码，尚未运行'}],
+    work:()=>JSON.stringify({s:'BLOCKED',result:'工作区为空，缺少编译器'})});
+  const w=desktop(r);t.after(w.win.close);
+  await w.send('我要做一个松果计数器，上限为七。禁止联网。暂不派单。');
+  await w.send('补充：负数按零处理，交付函数源码，等我说开始。');
+  assert.equal(r.sent.length,0);
+  await w.send('确认，开始吧。请安排成员完成，不实际写文件。');
+  for(let i=0;i<100&&!r.sent.some(x=>x.step==='summary');i++){
+    w.win.refresh(true);await new Promise(ok=>setTimeout(ok,20));
+  }
+  assert.deepEqual(roles(r),['triage','lead','triage']);
+  for(const s of ['松果计数器','上限为七','禁止联网','按零处理','交付函数源码','不实际写文件','授权边界'])
+    assert.ok(r.sent[1].prompt.includes(s),s);
+  assert.match(r.sent[2].prompt,/子步骤未完成/);
+});
+test('#77 user-confirmed decision stays with the task, incidental chat stays out',()=>{
+  const {context}=require('../src/pi/conversation.cjs');
+  const goal=context([['周末天气','无关闲聊','chat'],['制作画板','使用矢量格式','clarify'],
+    ['确认采用，交付源码','成员评价','chat']],'开始吧');
+  assert.match(goal,/制作画板[\s\S]*使用矢量格式[\s\S]*交付源码/);
+  assert.doesNotMatch(goal,/天气|闲聊|成员评价/);
+});
+
+
+test('#77 real controller keeps the task beyond four chat turns and excludes old conversation',async t=>{
+  const chat={action:'chat',reply:'记下了'};
+  const r=setup('long77',{answers:[chat,{action:'clarify',reply:'哪种语言？'},chat,chat,chat,chat,{action:'lead'},chat],
+    work:()=> '代码正文'});
+  const w=desktop(r);t.after(w.win.close);
+  for(const line of ['周末去爬山','做一个分数计算器，禁止联网','用 JavaScript','补充：整数','另外，遇到负数归零','交付函数正文','确认，请安排执行']){
+    await w.send(line);
+  }
+  const job=r.sent.find(x=>x.position==='lead');
+  assert.ok(job);
+  for(const s of ['分数计算器','禁止联网','JavaScript','整数','负数归零','函数正文'])assert.ok(job.prompt.includes(s),s);
+  assert.doesNotMatch(job.prompt,/爬山|哪种语言|记下了/);
+});

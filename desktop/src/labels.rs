@@ -91,8 +91,8 @@ fn fill_local(key: &str, args: &[&str], english: bool) -> String {
 }
 
 pub fn group(id: &str, name: &str, english: bool) -> String {
-    if english && id == "default" && name == "默认群 · 终端与旧单" {
-        en(name).into()
+    if id == "default" && name == "默认群 · 终端与旧单" {
+        label(name, english).into()
     } else {
         name.into()
     }
@@ -118,12 +118,6 @@ pub fn error(raw: &str, english: bool) -> String {
         return fill("请先处理 @{0} 的工单 #{1}，再更改 CLI。", &[name, number]);
     }
     if let Some(name) = raw
-        .strip_prefix("新增档位前请先解绑 ")
-        .and_then(|x| x.strip_suffix('。'))
-    {
-        return fill("新增档位前请先解绑 {0}。", &[name]);
-    }
-    if let Some(name) = raw
         .strip_prefix("已绑定 ")
         .and_then(|x| x.strip_suffix("，移除前请先解绑。"))
     {
@@ -140,10 +134,10 @@ pub fn update(raw: &str, english: bool) -> String {
 }
 
 pub fn tier(raw: &str) -> String {
-    if let Some((prefix, level)) = raw.strip_suffix(" 档").and_then(|r| r.rsplit_once("第 "))
+    if let Some((prefix, level)) = raw.rsplit_once("授权层级 ")
         && level.parse::<u8>().is_ok()
     {
-        return format!("{}{}", prefix, fill("第 {0} 档", &[level]));
+        return format!("{}{}", prefix, fill("授权层级 {0}", &[level]));
     }
     raw.into()
 }

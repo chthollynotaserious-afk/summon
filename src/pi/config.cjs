@@ -18,7 +18,7 @@ function configure(raw,env=process.env){
     (raw.routes||[]).map(input=>{
       check(!input.cli&&valid(input.id)&&targets.includes(input.target),'invalid route');
       const route={...input,noExtraCost:false,creditsOff:false,balanceOff:false};
-      delete route.pluginLead;delete route.blocker;delete route.localLead;delete route.pinnedReview;
+      delete route.clientIssue;delete route.pluginLead;delete route.blocker;delete route.localLead;delete route.pinnedReview;
       delete route.windowsText; // Runtime capability, never supplied by a project.
       try{
         check(route.manual===undefined||route.manual===false||
@@ -34,10 +34,12 @@ function configure(raw,env=process.env){
         if(route.target==='claude')check(route.creditsOff,'verify_credits');
         if(['ds','kimi'].includes(route.target))go.validate(route);
         else if(route.target==='agy'&&route.location==='local'){
-          check(!route.remote&&env.SUMMON_PI_LOCAL_AGY===project&&route.model==='gemini-4-neon-'+route.effort&&
-            ['low','medium','high'].includes(route.effort),'require_authorized_local_neon');
+          check(!route.remote&&env.SUMMON_PI_LOCAL_AGY===project&&valid(route.model)&&valid(route.effort)&&
+            (route.model==='gemini-4-neon-'+route.effort||env.SUMMON_PI_AGY_MODELS===project),'require_authorized_local_neon');
           route.localLead=true;
-        }else if(windowsReview(route)&&env.SUMMON_PI_WINDOWS===project&&project==='summon-local-ai'){
+          // The legacy grant covered Neon only. A broader grant must come from the launcher.
+          route.agyCatalog=env.SUMMON_PI_AGY_MODELS===project;
+        }else if(windowsReview(route)&&env.SUMMON_PI_WINDOWS===project&&project==='summon-desktop-opt-in'){
           // Preserve the two pre-existing pinned rc.6 seats only. Never fall back from an rc.8 manifest.
           check(env.SUMMON_PI_PIN_FILE&&path.isAbsolute(env.SUMMON_PI_PIN_FILE)&&route.pinnedOnly===true&&
             !route.remote&&!route.materials&&!route.manual&&!route.globalSwitch&&valid(route.model)&&valid(route.effort)&&
@@ -56,10 +58,10 @@ function configure(raw,env=process.env){
           check(!route.remote&&route.location==='linux'&&process.platform==='linux'&&
             env.SUMMON_PI_LINUX===project,'requires_authorized_linux');
           check(valid(route.model)&&valid(route.effort),'verify_model');
-          if(route.target==='agy')check(route.model==='gemini-4-neon-'+route.effort,'require_neon');
+          if(route.target==='agy')check(route.model==='gemini-4-neon-'+route.effort,'Linux AGY grant covers Neon only');
         }
       }catch(e){route.online=false;route.blocker=e.message}
-      if(process.platform==='win32'&&project==='summon-local-ai'&&env.SUMMON_PI_LEAD_PLUGINS===project&&
+      if(process.platform==='win32'&&project==='summon-desktop-opt-in'&&env.SUMMON_PI_LEAD_PLUGINS===project&&
         route.online&&env.SUMMON_PI_PIN_FILE&&path.isAbsolute(env.SUMMON_PI_PIN_FILE)&&(route.localLead||route.pinnedReview))
         route.pluginLead=true;
       return route;
@@ -84,6 +86,7 @@ function readConfig(){
   if(!config.demo)for(const r of config.routes){
     if(r.online===true&&require('./client.cjs').clientState(r)==='missing'){
       r.online=false;r.blocker='client_missing';
+      if(process.env.SUMMON_PI_PIN_FILE&&r.location==='local'&&!r.cli)r.clientIssue=require('./windows-pin.cjs').issue(r.target);
     }
   }
   if(!config.demo&&process.env.SUMMON_PI_CLIENTS){

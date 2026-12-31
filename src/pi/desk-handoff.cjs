@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {hash,root,check}=require('../store.cjs');
 const {summaryDecision}=require('./commands.cjs');
+const night=require('./night-progress.cjs');
 const base=process.env.NODE_TEST_CONTEXT?path.join(root,'handoffs'):path.join(os.homedir(),'.summon','desk-handoffs');
 const name=j=>j.position==='triage'?'Desk · '+j.model:({ds:'DS',kimi:'Kimi',agy:'AGY',codex:'Codex',claude:'Claude'}[j.target]||j.position);
 const states={returned:'已交回',failed:'失败',cancelled:'已取消',blocked:'未发出',running:'进行中',waiting:'等待中',unknown:'未收到回件',reserved:'已排队',stale:'已过期'};
@@ -40,14 +41,16 @@ function render(c,p,requirements){
     const evidence=members.filter(j=>new RegExp('#'+j.number+'(?!\\d)').test(row));
     const claim=plain(row.replace(/^R\d+\s+(?:(?:完成|部分完成|未完成|没做到)\s+)?/,''));
     const external=evidence.some(j=>/https?:\/\/[^\s]+/i.test(clean(j.output)));
-    const missing=!final||!claim||/无法|缺少|未能|不足|待核|未核|未完成|部分完成|没做到/.test(row);
+    const issue=night.active(p)&&night.assess(p,row,req);
+    const missing=issue||!final||!claim||/无法|缺少|未能|不足|待核|未核|未完成|部分完成|没做到/.test(row);
     const needsTest=/实测|跑测试|部署|验收|执行测试|运行测试|写文件|安装/.test(req);
     const status=!row||!claim||/未完成|没做到|无法完成/.test(row)||/缺少关联回件/.test(row)||!evidence.length&&missing?'没做到':needsTest||missing||!evidence.length?'部分完成':'完成';
-    const why=claim||(members.length?'回件尚未形成逐项结论':'没有可用的逐项结论');
+    const why=issue&&claim?issue:claim||(members.length?'回件尚未形成逐项结论':'没有可用的逐项结论');
     const grade=!evidence.length?'证据不足':external?'有来源可查':'成员的判断';
     return {req:plain(req),status,why:why+(needsTest?'，本单未执行测试或操作':''),grade,evidence};
   });
-  const title=reply?cut(plain(remarks.join(' ')||items.map(x=>x.why).join('；')).replace(/^结论[：: ]*/,''),260)||'没有结论':'没有结论';
+  const conclusion=reply?cut(plain(remarks.join(' ')||items.map(x=>x.why).join('；')).replace(/^结论[：: ]*/,''),260)||'没有结论':'没有结论';
+  const title=night.active(p)&&end.blocked?'未完成 · '+cut(plain(end.reason).replace(/^未完成 · /,'')+(reply?' · '+conclusion:' · 没有结论'),260):conclusion;
   const warnings=[...jobs.filter(j=>j.position!=='triage'&&j.state!=='returned').map(j=>name(j)+' · '+(states[j.state]||'未交回')),...items.filter(x=>x.status!=='完成'||x.grade==='证据不足').map(x=>x.req+' · '+x.why),
     ...gaps,...new Set([...p.missing,...p.failed,...(p.queue||[]).map(x=>x.seat+' 尚未开始')].map(plain))];
   const todo=advice.length?advice:items.filter(x=>x.status!=='完成').map(x=>'先看「'+x.req+'」现有证据和缺口');
@@ -59,11 +62,18 @@ function render(c,p,requirements){
     ...warnings.map(x=>'- '+cut(x,120)),'','---','','## 详情','','### 结论与依据','',
     final?'Desk · '+final.model+' 汇总 #'+final.number:'没有结论。已交回 '+members.length+' 份成员材料。','',
     ...items.map((x,i)=>'- R'+(i+1)+' '+x.req+' · '+(x.evidence.map(j=>'#'+j.number+' '+name(j)).join('、')||'无关联回件')),
+    ...(p.verification?['','### 交付核对','',require('./desk-quality.cjs').summary(p.verification),
+      ...p.verification.issues.map(s=>'- '+plain(s)),...p.verification.pairs.map(a=>'- #'+a.number+
+       (a.replaced||a.superseded?' 已由补交替代':'')+' · SHA-256 '+a.digest),'']:[]),
     '','### 进度小结','',literal([p.memo?.进度,p.memo?.上轮判断,p.memo?.本轮问题,...(p.memo?.待核对||[])].filter(Boolean).join('\n')||'未形成小结'),'',
     '### 调用与时间线',''];
   const sent=jobs.filter(j=>j.dispatched);
   out.push('账本已派发 '+sent.length+' 次，其中 Desk '+sent.filter(j=>j.position==='triage').length+' 次，成员 '+sent.filter(j=>j.position!=='triage').length+' 次。未发出 '+(jobs.length-sent.length)+' 次。','');
   for(const j of jobs)out.push('- #'+j.number+' '+name(j)+' '+(j.funds?j.funds.description+' · ':'')+(states[j.state]||'待核对')+' · '+at(j.started)+(j.finished?' → '+at(j.finished):''));
+  if(p.events?.length){
+    out.push('','### 值守记录','',p.fixed?'指定分工 · '+p.fixed.parts.map(x=>x.seat).join('、'):'Desk 按需分工','');
+    for(const e of p.events)out.push('- '+at(e.time)+' · 第 '+e.round+' 轮 · '+plain(e.kind)+(e.seat?' · '+e.seat:'')+(e.number?' #'+e.number:''));
+  }
   out.push('','### 原始回件','','以下为只读回件，敏感行和实测断言已遮蔽。','');
   for(const j of jobs.filter(j=>j.output&&j.state==='returned')){
     out.push('#### #'+j.number+' '+name(j),'',literal(j.output),'');
@@ -95,6 +105,7 @@ function publish(c,p,requirements,record){
 function open(entry,onError){
   const dest=file(entry.task,entry.time);
   check(!fs.lstatSync(base).isSymbolicLink()&&fs.lstatSync(dest).isFile(),'找不到交接文件');
+  if(entry.fileDigest)check(hash(fs.readFileSync(dest))===entry.fileDigest,'交接文件已变化，未打开');
   const child=require('node:child_process').spawn(path.join(process.env.SystemRoot,'System32','notepad.exe'),[dest],{shell:false,stdio:'ignore',detached:true});
   child.once('error',()=>onError(dest));child.unref();
 }

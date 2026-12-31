@@ -29,7 +29,7 @@ const jobKey=id=>key('job',id);
 const productChecks=(t,j)=>[...new Set(['run',...t.required,...(j.independent?['independent']:[])])];
 const leaseKey=target=>key('owner',target);
 const owner=(get,t)=>get(leaseKey(t))||{epoch:0,manual:false};
-const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(sealed(r)?[r.cli.seal]:[])]));
+const routeKey=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.remote,r.pool,r.tools,r.manual,r.materials,...(r.effortMode?[r.effortMode]:[]),...(sealed(r)?[r.cli.seal]:[])]));
 // Read-only lookup may follow a renamed endpoint, never a changed
 // destination or model. Dispatch and retry continue to use the exact pin.
 const lookupKey=r=>routeKey({...r,id:'',remote:r.remote&&
@@ -52,7 +52,7 @@ function save(put,j){
   const {ref,epoch,memory,acceptance,candidate,candidateDigest}=j;
   put(index(j.id),{...short(j),ref,epoch,memory,acceptance,candidate,candidateDigest,
     accepted:j.accepted,verification:j.verification?.state,stopRequested:j.stopRequested,
-    deskWatch:j.deskWatch,started:j.started,dispatched:j.dispatched,model:j.model,finished:j.finished,requested:j.effort,measured:j.provider?.effort});
+    workerPid:j.workerPid,coordinator:j.coordinator,verifier:j.verification?.pid,staged:j.staged,deskWatch:j.deskWatch,started:j.started,dispatched:j.dispatched,model:j.model,finished:j.finished,requested:j.effort,measured:j.provider?.effort});
 }
 function loadUsage(get,slots,routes){
   const usage=slots.filter(s=>s.state!=='blocked').map(s=>({...s,state:active(s)?
@@ -198,11 +198,14 @@ function controller(config){
       (j.position?['lead','work'].includes(position(j.position))&&j.goal:
         ['mixed','work'].includes(j.lead?.mode)&&t.outcome?.id===j.id&&t.outcome.digest===j.digest)&&
       !j.materials.length&&['cloud','local','cli'].includes(j.location),'original revision unavailable');
+    check(!j.repair?.unchanged&&j.verification?.reason!=='candidate_drift','返工未改变交付，请先核对失败证据，未继续派发。');
+    check(j.verification?.state!=='checking','pending jobs');
     check(!stopped(view(get),j.task)&&t.used<t.budget,'paused or task budget spent');
     const lease=owner(get,j.target);
     check(owns(get,j)&&!lease.manual&&lease.epoch===j.epoch&&work.current(get,j.ref)&&
-      routes.some(r=>r.online&&routeKey(r)===j.routeHash),'original route unavailable');
-    return {id:j.id,memory:memory.version(get,project),target:t.leadTarget,limits:j.limits};
+      (j.position?[resolvePosition(get,j.position,get(members)?.[j.position])]:routes).some(r=>r.online&&routeKey(r)===j.routeHash),'original route unavailable');
+    return {id:j.id,memory:memory.version(get,project),target:t.leadTarget,limits:j.limits,
+      failure:j.verification?.state==='failed'?hash(JSON.stringify(j.verification)):undefined};
   }
   function rework(id){
     return tx(get=>{
@@ -264,10 +267,17 @@ function controller(config){
   // Only an approved catalog can add a client. Keep the same controller,
   // pin hashes, leases, original tickets and per-project generation on reload.
   const catalogKey=key('client-revision',project);
+  // A client identity can be pinned to more than one seat. Only sealed
+  // clients retain exclusivity after return until the user settles the job.
+  function clientOccupant(get,slots,route,except){
+    if(!route)return;
+    const held=sealed(route),dest=sessionKey(route);
+    return slots.find(s=>s.location===route.location&&s.sessionKey===dest&&(held||s.target===route.target)&&
+      (active(s)||held&&!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
+        (s.project!==project||!get(root(s.task))?.accepted)));
+  }
   function clientBusy(get,slots,route,except){
-    return sealed(route)&&(owner(get,route.target).manual||slots.some(s=>s.location===route.location&&s.sessionKey===sessionKey(route)&&
-      (active(s)||!s.closed&&!s.accepted&&s.state==='returned'&&s.id!==except&&
-        (s.project!==project||!get(root(s.task))?.accepted))));
+    return sealed(route)&&(owner(get,route.target).manual||!!clientOccupant(get,slots,route,except));
   }
   function installClients(next,revision,exchange){
     const fixed=routes.filter(r=>!clientRoute(r));
@@ -281,11 +291,41 @@ function controller(config){
       if(exchange){
         check(get(catalogKey)===config.clientRevision&&get(generation)===exchange.generation,
           '岗位或清单已更改，请重新核对。');
-        for(const pin of Object.values(get(members)||{})){
+        const pins=get(members)||{},append=exchange.append;
+        if(append?.intent)check(JSON.stringify(pins)===JSON.stringify(append.intent.snapshot.pins),'成员已改变 / Refresh members');
+        for(const [name,pin] of Object.entries(pins)){
           const old=routes.find(r=>clientRoute(r)&&r.id===pin.route);
-          if(old)check(next.some(r=>r.id===old.id&&routeKey(r)===routeKey(old)),
-            '请先解除相关岗位绑定。');
+          if(!old)continue;
+          const same=next.find(r=>r.id===old.id);
+          if(same&&routeKey(same)===routeKey(old))continue;
+          // The UI can append an explicitly reviewed preset while retaining
+          // every earlier byte of this exact program, profile and grant.
+          check(append&&append.id===old.cli.id&&same?.online&&same.cli.identity===old.cli.identity&&
+            pin.hash===routeKey(old)&&!sessionRoute(old)&&!pin.grant,'请先解除相关岗位绑定。');
+          checkIdleMember(get,slots,name,old,pin);
+          const activate=append.intent?.name===name;
+          const variant=activate?next.find(x=>x.id===append.route):same;
+          check(variant?.online&&variant.cli.seal===same.cli.seal&&variant.billing===old.billing&&
+            (!activate||old.cli.tier===variant.cli.tier&&!variant.meter),'授权范围已变化 / Grant changed');
+          // Appending a preset replaces the seal for the whole profile.
+          // Carry only this member's history from the explicitly retained
+          // variants. Never import history from a different account.
+          const catalog=require('./model-catalog.cjs'),history={};
+          for(const r of routes.filter(x=>x.cli?.seal===old.cli.seal&&x.cli.identity===old.cli.identity)){
+            const value=pin.history?.[hash(JSON.stringify([catalog.context(old),r.model]))];
+            if(value)history[hash(JSON.stringify([catalog.context(variant),r.model]))]=value;
+          }
+          pin.history=history;
+          if(activate){
+            for(const r of [old,variant]){
+              const key=hash(JSON.stringify([catalog.context(variant),r.model]));
+              if(r.effort==='default')delete history[key];else history[key]=r.effort;
+            }
+            pin.route=variant.id;del(unavailable(name));
+          }
+          pin.hash=routeKey(variant);pin.modelRevision=randomUUID();
         }
+        if(append)put(members,pins);
       }
       for(const s of slots){
         if(s.project!==project||s.location!=='cli'||s.demo!==demo)continue;
@@ -294,7 +334,7 @@ function controller(config){
         const proposed=next.find(x=>x.id===s.route);
         check(proposed&&routeKey(proposed)===job(get,s.id).routeHash,'client busy or awaiting acceptance');
       }
-      if(get(catalogKey)!==revision){put(catalogKey,revision);invalidate(put)}
+      if(get(catalogKey)!==revision){put(catalogKey,revision);if(!exchange?.append)invalidate(put)}
       if(exchange)rollback=exchange.publish();
     })}catch(e){rollback?.();throw e}
     routes.splice(0,routes.length,...fixed,...next);
@@ -341,7 +381,7 @@ function controller(config){
       });
     },true);
   }
-  const weekly=p=>p.weeklyFloor??(project==='summon-local-ai'?5:10);
+  const weekly=p=>p.weeklyFloor??(project==='summon-desktop-opt-in'?5:10);
   const deskSettings=p=>({five:10,finish:15,day:20,night:60,kimi:64,...p.deskSettings});
   function settings(change){
     return tx((get,put)=>{
@@ -377,16 +417,93 @@ function controller(config){
   }
   // Execute the same reducer up to reservation. Throwing closes the SQLite
   // transaction without committing a ticket, seat grant or budget charge.
-  function preview(q,prior){
-    const rollback={};
+  function preview(q,prior,queued=false){
+    const rollback={queued};
     try{reserve(q,prior,rollback)}catch(e){if(e!==rollback)throw e;return rollback.plan}
   }
   function position(name){
     check(typeof name==='string'&&/^(?:triage|(?:lead|work|review)(?:\.[a-z0-9_-]{1,32})?)$/.test(name),'invalid position');
     return name.split('.')[0];
   }
+  function selectedRoute(base,pin){
+    const v=pin.selection;
+    check(v.base===routeKey(base)&&v.context===require('./model-catalog.cjs').context(base),'profile or program changed');
+    return {...base,model:v.model,effort:v.effort,effortMode:v.effortMode};
+  }
+  // The scope of a card is narrower than a member setting. Keep the same
+  // identity, grant, billing route and provider. Never append a new preset.
+  function taskRoute(get,name,pin,choice){
+    const current=resolvePosition(get,name,pin);
+    if(!choice)return current;
+    check(!pin.grant&&!current.meter&&!current.remote&&!current.windowsText&&!sessionRoute(current)&&
+      current.noExtraCost&&current.billing==='subscription'&&!choice.extend&&!choice.manual,
+      '该选择需要单独确认 / Separate approval required');
+    const next=choicePin(get,current,pin,choice);
+    const r=resolvePosition(get,name,next);
+    check(r.noExtraCost&&!r.meter&&sessionKey(r)===sessionKey(current)&&r.target===current.target&&
+      (current.cli?.kind!=='opencode'||current.model.split('/')[0]===r.model.split('/')[0]),
+      '本单不可更换账号、供应商或计费来源 / Same account, provider and billing only');
+    return r;
+  }
+  function choicePin(get,current,pin,choice){
+    const catalog=require('./model-catalog.cjs'),base=routes.find(x=>x.id===pin.route);
+    if(clientRoute(current)){
+      const next=routes.find(x=>x.id===choice.route);
+      check(next&&next.cli?.seal===current.cli.seal&&next.cli.identity===current.cli.identity&&
+        next.model===choice.model&&next.effort===choice.effort&&next.billing===current.billing&&
+        config.clientRevision===get(catalogKey),'请先确认该变体 / Approve this variant first');
+      return {...pin,route:next.id,hash:routeKey(next)};
+    }
+    catalog.validate(base,choice);
+    const selection={manual:!!choice.manual,model:choice.model,effort:choice.effort,effortMode:choice.effortMode,base:routeKey(base),context:catalog.context(base)};
+    return {...pin,selection,hash:routeKey(selectedRoute(base,{selection}))};
+  }
+  function memberRoute(name,choice){
+    return tx(get=>taskRoute(get,name,get(members)?.[name],choice),true);
+  }
+  const pinTag=pin=>hash(JSON.stringify([pin?.hash,pin?.modelRevision]));
+  // Save the human-approved handout beside (never over) the raw Desk
+  // receipt, in the very same transaction that first persists the queue.
+  function recordTeam(get,put,p){
+    const j=job(get,p.root.id),at=j.number===p.at?j:job(get,p.at),pins=get(members)||{};
+    if(p.regrant){
+      const a=j.teamApproval,old=job(get,p.regrant.number),seat=old.position;
+      check(a&&a.id===p.proposalId&&a.seats.includes(seat)&&old.task===j.task&&old.version===j.version&&old.group===j.group&&
+        current(get,j)&&!j.stopRequested&&!old.stopRequested&&old.state==='returned'&&old.closed&&
+        p.approvedGeneration===get(generation)&&a.pins[seat]===pinTag(pins[seat])&&!a.extra?.[seat]&&
+        (require('./desk-policy.cjs').blocked(old.output)||a.retryPartial&&old.sourceScope?.indexDigest&&
+          a.files===hash(JSON.stringify(old.sourceScope))&&require('./desk-policy.cjs').sourceGap(old.output)&&
+          p.regrant.source?.material?.expanded&&!p.regrant.source.native&&!p.regrant.source.web&&
+          p.regrant.source.material.until===old.sourceScope.until&&
+          JSON.stringify(p.regrant.source.material.base)===JSON.stringify(old.sourceScope.base)&&
+          JSON.stringify(p.regrant.source.material.selection)===JSON.stringify(old.sourceScope.selection)),'补权原单或授权已变化');
+      const s=p.regrant.source;
+      (a.extra??={})[seat]={step:p.regrant.step,native:s.native?.id,mode:s.native?.mode,web:!!s.web,files:s.material&&hash(JSON.stringify(s.material))};
+      save(put,j);return;
+    }
+    check(j.task===p.root.task&&j.version===p.root.version&&j.position==='triage'&&
+      !j.teamApproval&&j.state==='returned'&&!j.stopRequested&&current(get,j)&&
+      !at.arranged&&at.position==='triage'&&at.task===j.task&&at.version===j.version&&
+      at.state==='returned'&&!at.stopRequested&&current(get,at)&&
+      p.approvedGeneration===get(generation)&&Object.entries(p.approvedPins).every(([name,tag])=>pinTag(pins[name])===tag),
+      '任务或成员已变化，请重新确认 / Review this team again');
+    j.teamApproval={id:p.proposalId,retryPartial:p.source?.retryPartial===true,seats:p.cast,pins:p.approvedPins,selections:p.selections,
+      native:p.source?.native?.id,mode:p.source?.native?.mode,web:!!p.source?.web,files:p.source?.material&&hash(JSON.stringify(p.source.material))};
+    at.arranged={action:'gather',parts:p.queue,say:p.say,more:!p.alone};
+    save(put,j);
+    if(at!==j)save(put,at);
+  }
+  function declineTeam({root,at}){
+    tx((get,put)=>{
+      const j=job(get,at);
+      if(!j.arranged&&j.position==='triage'&&j.task===root.task&&j.version===root.version){
+        j.arranged={action:'declined'};save(put,j);
+      }
+    });
+  }
   function resolvePosition(get,name,pin){
-    const kind=position(name),r=routes.find(x=>x.id===pin?.route);
+    const kind=position(name),base=routes.find(x=>x.id===pin?.route);
+    const r=base&&pin.selection?selectedRoute(base,pin):base;
     check(r&&r.online===true&&r.authorized===true&&!r.disabled&&!r.manual&&allowed(get,r)&&
       (!pin.hash||pin.hash===routeKey(r)),'position unavailable or binding changed');
     check(!r.globalSwitch,'global switching unsupported');
@@ -402,11 +519,9 @@ function controller(config){
         (kind!=='work'||r.cli.tier===1&&name==='work')&&!pin.grant,'client capability not approved');
       return r;
     }
-    if(r.target==='agy'&&r.location==='local')check(r.localLead&&(flexible||kind==='lead'||kind==='work'&&pin.grant&&r.effort==='low'),'local AGY requires Lead or authorized low Work');
+    if(r.target==='agy'&&r.location==='local')check(r.localLead&&(flexible||kind==='lead'||kind==='work'&&pin.grant),'local AGY requires Lead or authorized Work');
     if(flexible)return r;
-    const tier=kind==='triage'?2:kind==='work'?1:0;
     check(kind==='triage'?r.target==='kimi':r.target!=='kimi','invalid position target');
-    if(tier)check(config.levels?.[r.model]?.[tier-1]===r.effort&&r.effort!=='default','position effort locked');
     return r;
   }
   function occupied(get,all,name){
@@ -436,7 +551,34 @@ function controller(config){
     }
     return n<=max;
   }
+  function nativeLive(id){
+    return tx(get=>{
+      const j=job(get,id);
+      return !!j.nativeGrant&&j.state==='running'&&!j.stopRequested&&
+        !stopped(view(get),j.task)&&permittedWork(get,j)&&current(get,j)&&
+        (!j.team||require('./group.cjs').current(get,j));
+    },true);
+  }
   function permittedWork(get,j){
+    if(j.teamTurn){
+      const pin=get(members)?.[j.position];
+      if(j.teamTurn.generation!==get(generation)||j.teamTurn.pin!==pinTag(pin))return false;
+      // The detached worker has only the selected, immutable route. Its
+      // digest and the original (independent) seat tag must both match.
+      const selected=routes.find(r=>r.id===j.route&&routeKey(r)===j.routeHash);
+      if(selected){
+        if(!selected.authorized||!selected.online||selected.disabled)return false;
+      }else{
+        try{if(routeKey(taskRoute(get,j.position,pin,j.taskChoice))!==j.routeHash)return false}
+        catch{return false}
+      }
+    }
+    if(j.nativeGrant){
+      const pin=get(members)?.[j.position];
+      if(!require('./workspace-native.cjs').active(j.nativeGrant)||pin?.hash!==j.routeHash||
+        j.nativeGrant.binding!==j.routeHash||j.nativeGrant.modelRevision!==pin?.modelRevision||j.nativeGrant.generation!==get(generation)||
+        !groups(get).some(x=>x.id===j.group&&!x.archived&&!x.deleted))return false;
+    }
     // A once handoff cannot race another reservation or an intervening
     // membership change between reservation, claim and actual dispatch.
     if(j.turnGeneration!==undefined&&(j.turnGeneration!==get(generation)||j.number!==view(get).lastNumber))return false;
@@ -460,6 +602,60 @@ function controller(config){
       put(members,pins);invalidate(put);
     });
   }
+  // Only the attached desktop can commit a choice. Never change the manifest,
+  // executable approval, subscription pool or any other seat sharing this route.
+  function modelSnapshot(){
+    return tx(get=>({pins:get(members)||{},generation:get(generation),revision:get(catalogKey)}),true);
+  }
+  const unavailable=name=>key('model-unavailable',project,demo,name);
+  function reportModel(snapshot,name,problem){
+    tx((get,put,del)=>{
+      const current=get(members)?.[name];
+      if(!current||snapshot.generation!==get(generation)||JSON.stringify(current)!==JSON.stringify(snapshot.pins[name]))return;
+      if(problem)put(unavailable(name),{hash:current.hash,problem});
+      else if(get(unavailable(name)))del(unavailable(name));
+    });
+  }
+  function checkIdleMember(get,all,name,current,pin){
+      const scope=hash(JSON.stringify([project,!!demo]));
+      const meetings=(get('pi:meets01:'+scope)||[]).map(id=>get('pi:meet01:'+id)).filter(m=>m&&m.state!=='ended');
+      const teams=(get('pi:groups04:'+scope)||[]).map(id=>get('pi:group04:'+id)).filter(g=>g&&!['published','archived'].includes(g.phase));
+        check(!occupied(get,all,name)&&!clientBusy(get,all,current)&&
+          !meetings.some(m=>m.members.some(x=>x.active&&x.seat===name))&&
+          !teams.some(g=>g.meta.bindings?.[name]||g.members.includes(name))&&
+          !(get('pi:desktop:'+scope+':panels')||[]).some(p=>name==='triage'||p.bindings?.[name])&&
+          !all.some(j=>j.project===project&&j.demo===demo&&active(j)&&j.route===pin.route),
+          name+' · 请先结束任务、组队或讨论 / Finish the pending task, group or discussion');
+  }
+  function changeModels(snapshot,changes){
+    const catalog=require('./model-catalog.cjs');
+    return tx((get,put,del,db)=>{
+      const pins=get(members)||{},all=rows(db);
+      check(snapshot.generation===get(generation)&&snapshot.revision===get(catalogKey)&&
+        JSON.stringify(pins)===JSON.stringify(snapshot.pins),'成员或授权已变化 / Refresh members');
+      for(const {name,choice} of changes){
+        const pin=pins[name],current=resolvePosition(get,name,pin),base=routes.find(x=>x.id===pin.route);
+        checkIdleMember(get,all,name,current,pin);
+        check(!pin.grant||grantState(pin.grant)==='active'&&!pin.grant.task&&pin.grant.modelControl===true,'请重新确认临时授权 / Renew temporary grant');
+        check(!current.windowsText&&!sessionRoute(current)&&!current.remote&&!current.manual,'原生会话或固定授权须重新确认 / Session or fixed grant requires approval');
+        const history={...pin.history};
+        const last=hash(JSON.stringify([catalog.context(base),catalog.family(current)]));
+        if(current.effort!=='default')history[last]=current.effort;
+        Object.assign(pin,choicePin(get,current,pin,choice));
+        const next=resolvePosition(get,name,pin);
+        if(clientRoute(current))check(!clientBusy(get,all,next),'client busy or awaiting acceptance');
+        check(next.online&&next.authorized&&next.noExtraCost===current.noExtraCost,'授权已变化 / Authorization changed');
+        const id=hash(JSON.stringify([catalog.context(base),choice.family]));
+        if(choice.effort==='default')delete history[id];else history[id]=choice.effort;
+        pin.history=history;
+        // Invalidate previews for this seat, even for A → B → A. The project
+        // generation also owns unrelated active groups, meetings and grants.
+        pin.modelRevision=randomUUID();
+        del(unavailable(name));
+      }
+      put(members,pins);
+    });
+  }
   function positions(name,route,scope){
     return tx((get,put,del,db)=>{
       const pins=get(members)||{},all=rows(db);
@@ -476,7 +672,7 @@ function controller(config){
             return {name,state:'revoked'};
           }
           check(!old&&route!=='-'&&scope.hash===routeKey(routes.find(x=>x.id===route)),'slot already exists or route changed');
-          grant={id:randomUUID(),scope:scope.value};
+          grant={id:randomUUID(),scope:scope.value,modelControl:scope.modelControl===true};
           if(scope.value.startsWith('#')){
             const j=job(get,scope.value),t=get(root(j.task));
             check(j.position?.split('.')[0]==='lead'&&j.step==='main'&&!j.discussion&&!j.closed&&
@@ -511,13 +707,20 @@ function controller(config){
   }
   function describePositions(get,all,pins){
     return Object.entries(pins).map(([name,pin])=>{
-      const j=occupied(get,all,name);
-      let r;
-      try{r=resolvePosition(get,name,pin)}catch{}
+      let r,problem;
+      try{r=resolvePosition(get,name,pin)}catch(e){
+        if(e.message==='profile or program changed')problem='账号配置或程序已变化 / Account profile or program changed';
+      }
+      const own=occupied(get,all,name),j=own||clientOccupant(get,all,r);
+      if(r&&owner(get,r.target).manual)problem='客户端由用户接管 / Client under manual control';
+      const unavailableModel=get(unavailable(name));
+      if(r&&unavailableModel?.hash===pin.hash)problem=unavailableModel.problem;
       const grant=pin.grant&&{...pin.grant,state:grantState(pin.grant)};
-      const state=!r?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
+      const state=!r||problem&&!j?'unavailable':j?'busy':grant&&grant.state!=='active'?grant.state:'idle';
       return {name,route:pin.route,target:r?.target,model:r?.model,effort:r?.effort,
-        ...(grant?{grant}:{}),state,number:j?.number};
+        ...(problem?{problem}:{}),...(!r&&pin.selection?{lastModel:pin.selection.model,lastEffort:pin.selection.effort}:{}),
+        ...(pin.modelRevision?{modelRevision:pin.modelRevision}:{}),...(grant?{grant}:{}),state,number:j?.number,
+        ...(j?{busyState:j.state,busySeat:j.position,shared:!own,foreign:j.project!==project||j.demo!==demo}:{})};
     });
   }
   // One consistent, metadata-only view for a single-turn authorization.
@@ -533,6 +736,45 @@ function controller(config){
         routes:describe(effective(get,true),loadUsage(get,all,routes))};
     };
     return readExisting(scope,false)??scope(()=>null);
+  }
+  function reviseGroup(id,room,item,words,version){
+    const groupsApi=require('./group.cjs');
+    return groupsApi.update(id,(g,get)=>{
+      check(g.project===JSON.stringify([project,demo])&&g.room===room&&g.version===version&&
+        get(generation)===g.meta.generation&&!stopped(view(get),g.meta.task)&&
+        groups(get).some(x=>x.id===room&&!x.deleted&&!x.archived),'项目或授权已变化，保留原交付');
+      const pins=get(key('positions',project,demo));
+      for(const [seat,digest] of Object.entries(g.meta.bindings))
+        check(routeKey(resolvePosition(get,seat,pins?.[seat]))===digest,'成员已变化，保留原交付');
+      groupsApi.revise(g,item,words);
+    });
+  }
+  // Stop one team only. Unlike pause(), nobody else's grant is touched.
+  function stopWatch(run,item,room){return stopTeam(null,room,{run,item})}
+  function stopTeam(id,room,watch){
+    return tx((get,put,del,db)=>{
+      const requested=[];
+      for(const s of rows(db).filter(s=>s.project===project&&s.demo===demo&&active(s))){
+        const j=job(get,s.id);
+        if(j.group!==room||(watch?j.watch!==watch.run||j.watchItem!==watch.item:j.team?.group!==id))continue;
+        if(!j.dispatched&&['reserved','running'].includes(j.state))block(get,put,j,'paused_before_send');
+        else if(j.state==='running'&&['local','cli'].includes(j.location)){j.stopRequested=true;save(put,j);requested.push(j.number)}
+      }
+      return requested;
+    });
+  }
+  function archiveGroup(id,room){
+    return tx((get,put,del,db)=>{
+      const task=require('./group.cjs').archive(get,put,id,JSON.stringify([project,demo]),room);
+      const t=get(root(task));
+      if(!t)return;
+      for(const ref of t.attempts){
+        const j=job(get,ref);
+        check(j.group===room&&j.team?.group===id&&!active(j)&&j.verification?.state!=='checking','在途或未知原单须先核对');
+        if(!j.closed){j.closed=true;save(put,j)}
+      }
+      t.closed=true;put(root(task),t);
+    });
   }
   function closePosition(id,decision){
     return tx((get,put,del,db)=>{
@@ -571,7 +813,8 @@ function controller(config){
         job(get,t.attempts[0]).position!=='triage'||j.sessionRef)return false;
       if(!j.dispatched)block(get,put,j,'not_started');
       else{
-        j.state=j.terminalState='cancelled';j.reason='desk_timeout';funds.settle(get,put,j);j.finished=Date.now();
+        j.reason=j.state==='unknown'?'desk_unknown_expired':'desk_timeout';
+        j.state=j.terminalState='cancelled';funds.settle(get,put,j);j.finished=Date.now();
         work.end(get,put,j.ref,j.id,j.state);meter(get,put,db,j);
       }
       j.closed=true;save(put,j);return true;
@@ -580,14 +823,24 @@ function controller(config){
   function abandon(id){
     const j=tx(get=>job(get,id),true);
     check(j.state==='unknown'&&j.dispatched&&!j.closed,'not an unresolved ticket');
-    receive(j.id,{state:'cancelled',reason:'abandoned',source:'manual'});
+    const settled=receive(j.id,{state:'cancelled',reason:'abandoned',source:'manual'});
+    // A managed sub-ticket closes in receive(). Calling closePosition
+    // twice used to report an error after the decision was already saved.
+    if(j.step!=='main'&&settled.closed&&settled.reason==='abandoned')
+      return {task:j.task,closed:true,accepted:false};
     return closePosition(j.id);
+  }
+  // The same decision for one call inside a team: only that call is settled.
+  function abandonTeam(id,team){
+    const j=tx(get=>job(get,id),true);
+    check(j.state==='unknown'&&j.dispatched&&j.team?.group===team,'not an unresolved team ticket');
+    receive(j.id,{state:'cancelled',reason:'abandoned',source:'manual'});
   }
   function reserve(q,prior,rollback){
     const role=q.position===undefined?null:position(q.position);
     const {task=randomUUID(),step='main',prompt,background=false,phase='execute',required=[]}=q;
     // Kimi may read every reply of a gathering. Other prompts stay short.
-    const room=role==='triage'?60000:12000;
+    const room=role==='triage'||q.teamLease||q.sourceScope?60000:12000;
     check(valid(task)&&valid(step)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=room&&
       !prompt.includes('\0')&&typeof background==='boolean','invalid task');
     check(['plan','handoff','discuss','execute','review','rework','unknown'].includes(phase)&&
@@ -597,7 +850,7 @@ function controller(config){
     const discussion=phase==='discuss'||q.lead==='chat';
     const limits=prior?.limits??q.limits;
     checkLimits(limits,targetIds(routes.filter(r=>!clientRoute(r)||r.cli.roles.includes('review'))));
-    const positionMode=role==='lead'&&!q.turn&&!q.sessionRef&&!(q.parent&&discussion)?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
+    const positionMode=role==='lead'&&!q.nativeGrant&&!q.turn&&!q.sessionRef&&!(q.parent&&discussion)?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
     let instruction=positionMode&&wish.lead(positionMode);
     const reviewScope=limits?.independent||limits?.reviewers?
       {independent:true,reviewers:limits.reviewers?.slice().sort().join(',')}:undefined;
@@ -627,7 +880,7 @@ function controller(config){
       check(background||!slots.some(s=>s.project===project&&!s.background&&active(s)&&!elsewhere(s)),'foreground pending');
       check(!stopped(p,task),'paused');
       check(!memory.conflicted(get,project),'resolve memory conflict');
-      const t=get(root(task))||{version:1,accounting:2,used:0,budget,required,attempts:[],demo,pins:routes.map(routeKey),allow:q.allow??routes.map(r=>r.id)};
+      const t=get(root(task))||{version:1,accounting:2,used:0,budget,required,attempts:[],demo,pins:[...routes.map(routeKey),...Object.values(get(members)||{}).map(p=>p.hash).filter(Boolean)],allow:q.allow??routes.map(r=>r.id)};
       if(!t.attempts.length&&auth)t.group=auth.group;
       if(q.night){
         const {calls,until}=q.night;
@@ -642,6 +895,20 @@ function controller(config){
       // Kimi's own settled ticket may root a one-level, read-only gathering.
       const desk=q.parent&&auth?.seatOnly&&!q.turn&&t.attempts.length&&(t.deskParent||t.attempts[0])===job(get,q.parent).id&&
         job(get,q.parent).position==='triage'?job(get,q.parent):undefined;
+      if(q.teamTurn||q.taskChoice){
+        const turn=q.teamTurn,prior=desk?.teamApproval,pin=get(members)?.[q.position];
+        const grant=step===q.position?prior:prior?.extra?.[q.position];
+        check(turn&&valid(turn.id)&&desk&&q.viaPi&&!t.until&&turn.pin===pinTag(pin)&&
+          turn.generation===get(generation)&&!q.turn&&!q.retry&&(!q.web||role!=='triage'&&(rollback&&!prior||grant?.web))&&!q.nativeSearch&&!q.leadPlugins&&
+          !q.privateContext&&!q.attachment&&!q.sessionRef&&!q.includeMemory&&!q.materials&&
+          (!q.taskChoice||role!=='triage'&&!q.nativeGrant&&!q.sourceScope)&&
+          (rollback&&!prior||prior?.id===turn.id&&prior.pins[q.position]===turn.pin&&
+            (role==='triage'||prior.seats.includes(q.position)&&(step===q.position||grant?.step===step))&&
+            (!q.nativeGrant||grant?.native===q.nativeGrant.id&&q.nativeGrant.mode===(grant.mode||'read'))&&
+            (!q.sourceScope||grant?.files===hash(JSON.stringify(q.sourceScope)))&&
+            JSON.stringify(prior.selections?.[q.position])===JSON.stringify(q.taskChoice)),
+          '组队草案或成员已变化 / Team proposal or seat changed');
+      }
       if(q.panelLimits&&!t.panel){
         const {members,kimi,finish}=q.panelLimits,cap=deskSettings(p);
         check(auth?.seatOnly&&(q.night||desk&&!t.until&&t.attempts.every(id=>job(get,id).position==='triage'))&&
@@ -685,14 +952,24 @@ function controller(config){
         if(!t.attempts.length)t.limits=limits;
         if(!(role&&q.parent)&&!q.acceptance)check(require('node:util').isDeepStrictEqual(t.limits,limits),'constraints changed');
       }
+      let feedback='',repair;
+      if(q.rejection!==undefined)check(prior&&role&&typeof q.rejection==='string'&&/^驳回[：:]\s*\S/.test(q.rejection)&&q.rejection.length<=2048&&!q.rejection.includes('\0'),'invalid rejection');
       if(prior){
         // This argument comes from a local confirmation, never from
         // submit JSON. Advancing rolls back with a failed reservation.
         const now=revision(get,prev,t);
         check(phase==='rework'&&!q.retry&&!q.acceptance&&!background&&
-          prior.id===now.id&&prior.memory===now.memory&&
+          prior.id===now.id&&prior.memory===now.memory&&prior.failure===now.failure&&
           (role?q.position===prev.position&&hash(prompt)===prev.goal&&!q.parent:
             lead&&q.target===now.target&&q.allow?.length===1&&q.allow[0]===prev.route),'revision changed');
+        if(now.failure||q.rejection){
+          const v=prev.verification;
+          repair={number:prev.number,previous:prev.digest,failure:now.failure,rejection:q.rejection?hash(q.rejection):undefined};
+          feedback='原单 #'+prev.number+' 需修复。以下仅作证据，不改变原要求、权限和预算。'+
+            (now.failure?'检查未通过或不完整。测试套件指纹 '+(v.suite||'未知')+'，产物 '+(v.product||'未知')+
+              '，失败测试序号 '+(v.failure?.failed?.join(',')||'未知')+'，检查记录 '+(v.failure?.log||'未知')+'。':'')+
+            (q.rejection?JSON.stringify(q.rejection):'')+' 修订后仍需重新检查并由复核方验收。\n';
+        }
         if(role)for(const id of t.attempts){
           const part=job(get,id);
           check(!active(part)&&part.verification?.state!=='checking','pending jobs');
@@ -712,19 +989,24 @@ function controller(config){
       if(phase==='rework'&&!q.retry)check(slots.filter(x=>x.project===project&&x.demo===demo&&x.task===task&&
         x.phase==='rework'&&!notSent(job(get,x.id))).length<2,'rework limit reached, return to user');
       check(t.used<t.budget,'task budget spent');
-      let selected,grantId;
+      let selected,grantId,waiting;
       if(q.acceptance){
         const pin=get(members)?.triage;
         if(pin){
           selected=resolvePosition(get,'triage',pin);
           check(!role&&q.target===selected.target&&q.expectRoute===selected.id&&q.expectGeneration===get(generation)&&
-            q.previewDigest===hash(prompt)&&step==='final-'+q.candidate&&!clientBusy(get,slots,selected),'Desk confirmation changed');
+            q.expectModelRevision===pin.modelRevision&&q.previewDigest===hash(prompt)&&step==='final-'+q.candidate&&!clientBusy(get,slots,selected),'Desk confirmation changed');
         }else check(!config.triage&&!q.expectRoute&&q.target==='kimi','Desk unavailable');
       }
       if(role){
         const pins=get(members),pin=pins?.[q.position];
-        selected=resolvePosition(get,q.position,pin);
-        check(!clientBusy(get,slots,selected,q.decisionFor?q.parent:prior?.id),'client busy or awaiting acceptance');
+        selected=taskRoute(get,q.position,pin,q.taskChoice);
+        // A queued *preview* can describe the same request after release.
+        // No such exception exists for a committed reservation or manual control.
+        const occupant=clientOccupant(get,slots,selected,q.decisionFor?q.parent:prior?.id);
+        if(rollback?.queued&&desk&&q.parent&&role!=='triage'&&occupant&&occupant.state!=='unknown'&&occupant.task!==task)
+          waiting=occupant;
+        check(!sealed(selected)||!owner(get,selected.target).manual&&(!occupant||waiting),'client busy or awaiting acceptance');
         if(q.expectGrant)check(pin.grant?.id===q.expectGrant,'Work grant changed');
         if(pin.grant){
           const g=pin.grant;
@@ -739,12 +1021,14 @@ function controller(config){
             !source.stopRequested&&current(get,source),'stale triage confirmation');
         }
         if(q.turn){
-          check(q.expectGeneration===get(generation),'once binding changed');
+          check(q.expectGeneration===get(generation)&&q.expectModelRevision===pin.modelRevision,'once binding changed');
           check(q.expectNumber===(p.lastNumber||0)+1,'stale once confirmation');
         }
         check(!q.lead&&!q.acceptance&&!q.retry&&!q.target&&!q.materials&&!q.evidence,'position fixes dispatch');
         const busy=occupied(get,slots,q.position);
-        if(busy&&!((prior||q.decisionFor)&&busy.task===task))throw Error(q.position+' busy ticket '+busy.number+' '+busy.state);
+        if(!waiting&&rollback?.queued&&desk&&q.parent&&role!=='triage'&&busy&&busy.state!=='unknown'&&busy.task!==task)
+          waiting=busy;
+        if(busy&&busy!==waiting&&!((prior||q.decisionFor)&&busy.task===task))throw Error(q.position+' busy ticket '+busy.number+' '+busy.state);
         // Members of a gathering are bounded by their seats and this task's budget.
         if(!desk&&(q.parent||q.turn&&background)){
           check(slots.filter(x=>x.project===project&&x.demo===demo&&x.position&&x.background&&active(x)).length<2,
@@ -784,7 +1068,8 @@ function controller(config){
         check(!belowFloor(get,target),'weekly quota below stop line: '+target);
       }
       // A gathering is read-only, so its Lead runs without native plugins.
-      const pluginLead=!desk&&q.position==='lead'&&selected?.pluginLead===true&&!q.privateContext&&!q.sessionRef;
+      const pluginLead=!!(q.turn||q.leadPlugins===true)&&!q.nativeGrant&&!q.teamLease&&!q.attachment&&!q.nativeSearch&&!desk&&q.position==='lead'&&selected?.pluginLead===true&&!q.privateContext&&!q.sessionRef;
+      if(q.leadPlugins)check(pluginLead&&auth?.seatOnly&&!q.turn&&!q.parent&&!q.retry&&q.leadPlugins===true,'单独确认本次原生插件 / Confirm native plugins for one call');
       if(pluginLead&&positionMode)instruction=wish.lead(positionMode,true);
       const winReview=windowsRoute(selected)||!!selected?.pinnedReview;
       if(location==='cli'||winReview){
@@ -816,13 +1101,17 @@ function controller(config){
         check(q.retry===true&&notSent(prev)&&prev.requestHash===fp,'step already used or retry changed');
       }
       const usage=loadUsage(get,slots,routes);
+      if(waiting)for(const row of usage)if(row.id===waiting.id)row.state='done';
       // Pin the exact ordered material manifest AND visible text before
       // choosing a retry. Another route may bind the same alias differently.
       const retry=prev?.version===t.version;
       const payloads=new Map();
-      for(const r of routes){
-        if(!role&&!q.acceptance&&r.target==='ds'&&config.levels&&r.effort!==config.levels[r.model]?.[0])continue;
-        if(!t.pins.includes(routeKey(r))||!allow.includes(r.id)||(r.manual===true)!==(q.handoff===true)||
+      for(const base of routes){
+        const r=selected?.id===base.id?selected:base;
+        // A newly confirmed model may differ from the Desk's initial
+        // snapshot. Its original configured route must still be in scope.
+        const inScope=t.pins.includes(routeKey(r))||q.teamTurn&&r===selected&&t.pins.includes(routeKey(base));
+        if(!inScope||!allow.includes(r.id)||(r.manual===true)!==(q.handoff===true)||
           (retry&&prev.manual!==(r.manual===true)))continue;
         const materials=[];
         for(const name of aliases){
@@ -833,7 +1122,7 @@ function controller(config){
         }
         if(materials.length!==aliases.length)continue;
         // Visibility is an upper bound. Go receives only this task's text.
-        const text=instruction?instruction+'\n'+prompt:role?prompt:materialText(get,r.target,prompt,protocol,q.evidence,q.includeMemory===true);
+        const text=feedback+(instruction?instruction+'\n'+prompt:role?prompt:materialText(get,r.target,prompt,protocol,q.evidence,q.includeMemory===true));
         if(retry&&(JSON.stringify(prev.materials)!==JSON.stringify(materials)||
           prev.material!==digestText(text,materials)))continue;
         payloads.set(r.id,{text,materials});
@@ -841,15 +1130,54 @@ function controller(config){
       const deprioritize=retry&&target==='auto'&&prev.reason!=='paused_before_send'?prev.route:undefined;
       const now=Date.now();
       const windows=demo?{}:{codex:quota.current(get,project,now,'codex'),agy:quota.current(get,project,now)};
-      const route=choose(effective(get),{...request,allow:allow.filter(x=>payloads.has(x)),
+      const route=choose(effective(get).map(r=>selected?.id===r.id?
+        {...r,model:selected.model,effort:selected.effort,effortMode:selected.effortMode}:r),{...request,allow:allow.filter(x=>payloads.has(x)),
         deprioritize,previous:!background?p.previous:undefined},usage,now,windows);
+      const blocked=get(unavailable(q.position||(q.acceptance?'triage':'')));
+      if(blocked&&blocked.hash===routeKey(route))throw Error(blocked.problem);
       const id=randomUUID(),targetId=route.target;
+      check(!route.cli?.legacyPreset,'旧预设不能保证纯讨论隔离，请从成员行重新确认 / Review the restricted preset before dispatch');
       if(sessionRoute(route)||q.sessionRef){
         check(sessionRoute(route)&&role&&auth&&!demo&&!q.turn&&!q.parent&&!q.privateContext&&
           require('./native-session.cjs').approved(q,route),'请在桌面「会话」绑定并单独确认原生会话');
       }
       check(!q.web||desk&&target==='ds'&&location==='local'&&!demo,'search is only for a gathering');
-      const privacy=q.web?{web:true}:pluginLead?{pluginLead:true}:q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
+      if(q.nativeSearch)check(q.nativeSearch===true&&auth?.seatOnly&&!q.turn&&!q.retry&&!q.parent&&!q.web&&!q.sessionRef&&
+        !desk&&!demo&&!q.privateContext&&route.pinnedReview&&route.location==='local'&&route.noExtraCost&&
+        route.billing==='subscription'&&route.readOnlyVerified&&!route.remote&&!route.meter&&
+        (route.target==='codex'||route.target==='claude'&&route.creditsOff),'此路线不支持单次原生搜索，未派发');
+      if(q.continueAfter){
+        check(desk?.attachment&&q.attachment&&t.attempts.length&&job(get,t.attempts.at(-1)).number===q.continueAfter&&
+          t.attempts.every(id=>{
+            const x=job(get,id);
+            return x.position!==q.position&&['returned','failed','blocked'].includes(x.state)&&
+              !x.stopRequested&&!x.accepted&&x.verification?.state!=='checking';
+          }),'原任务已变化，请重新核对');
+      }
+      if(q.attachment)check(auth?.seatOnly&&role&&route.readOnlyVerified&&route.tools?.includes('text')&&
+        !q.web&&!q.nativeSearch&&!q.sessionRef&&!q.privateContext&&!q.turn&&
+        typeof q.attachment==='string'&&q.attachment.length<=12000,'未授权材料路线');
+      if(q.briefFor)check(auth?.seatOnly&&role==='triage'&&route.target==='kimi'&&route.pool==='go'&&
+        !q.parent&&!q.web&&!q.nativeSearch&&!q.attachment&&!q.privateContext&&q.briefFor===hash(prompt),'简报授权已变化');
+      if(q.nativeGrant){
+        check(role&&auth?.seatOnly&&q.viaPi&&!demo&&!route.meter&&!q.privateContext&&!q.sessionRef&&
+          !q.web&&!q.nativeSearch&&!q.attachment&&!q.briefFor&&!q.acceptance&&!q.includeMemory&&
+          !q.turn&&!q.retry&&!q.night&&!q.handoff&&!q.materials&&!pluginLead,'invalid native scope');
+        require('./workspace-native.cjs').verify(q.nativeGrant,route,q.position,config.projectRoot);
+      }
+      if(q.sourceScope){
+        check(route.location!=='cloud'||prompt.length<=12000,q.position+' · 未看到源码 · 云端请求超过 12000 字符，请缩小范围 / Reduce the selection');
+        check(role&&desk&&auth?.seatOnly&&q.viaPi&&!demo&&!route.meter&&!q.sessionRef&&!q.web&&!q.turn&&!q.retry&&
+          !q.nativeGrant&&!q.nativeSearch&&!q.includeMemory&&!pluginLead&&route.readOnlyVerified,'未授权材料路线');
+        require('./workspace-group.cjs').boundFiles(q.sourceScope,task,q.position,routeKey(route),config.projectRoot);
+      }
+      const privacy=q.nativeGrant?{nativeGrant:{...q.nativeGrant,generation:auth.generation,modelRevision:get(members)?.[q.position]?.modelRevision}}:q.briefFor?{briefFor:q.briefFor}:q.attachment?{attachment:q.attachment,...(q.continueAfter?{continueAfter:q.continueAfter}:{})}:q.nativeSearch?{nativeSearch:true}:q.web?{web:true}:pluginLead?{pluginLead:true}:q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
+      if(q.sourceScope)privacy.sourceScope=q.sourceScope;
+      if(q.teamTurn){
+        privacy.teamTurn=q.teamTurn;
+        if(q.taskChoice)privacy.taskChoice=q.taskChoice;
+      }
+      if(q.sourceNote&&desk&&typeof q.sourceNote==='string'&&!q.nativeGrant&&!q.sourceScope)privacy.sourceNote=q.sourceNote;
       if(privacy.privateContext)check(auth&&role&&!demo&&route.location!=='linux'&&!route.manual,
         '本地记忆只能发送到已授权且不另存任务原文的岗位');
       let bindingVersion=null;
@@ -872,26 +1200,37 @@ function controller(config){
         check(rollback||auth.paid===route.cli.seal,'未确认按量付费');
       }
       if(auth||rollback){
-        const plan={...privacy,group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
+        const {teamTurn,...previewFields}=privacy;
+        const plan={...previewFields,group:t.group||'default',position:q.position,route:route.id,target:targetId,sessionKey:sessionKey(route),
           model:route.model,effort:route.effort,location,phase,version:t.version,materials,text,
           ...(route.cli?{profile:route.cli.profile,client:route.cli.label}:{}),
           scope:hash(JSON.stringify([routeKey(route),bindingVersion,owner(get,targetId).epoch,
-            memory.version(get,project),q.task,step,limits,t.workCap,grantId,fp,t.used,t.until,t.budget,t.panel]))};
+            memory.version(get,project),q.task,step,limits,t.workCap,grantId,fp,t.used,t.until,t.budget,t.panel,get(members)?.[q.position]?.modelRevision]))};
         if(rollback){rollback.plan=plan;throw rollback}
         check(q.turn&&(!sealed(route)||pluginLead)||auth.plan===hash(JSON.stringify(plan)),'confirmation changed');
         const used=key('approval',project,demo,auth.nonce);
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const j={...privacy,...(route.meter?{funds:funds.reserve(get,put,route.meter,id,text)}:{}),group:t.group,project,task,number,demo,
+      const scopeLabel=q.sourceScope?(q.sourceScope.indexDigest?'本机只读检索':'手选只读材料 / Selected files'):q.nativeGrant?(q.nativeGrant.mode==='read'?'原生只读调查':'原生执行 · 隔离候选'):q.attachment?'只读摘录，未授权目录访问':q.nativeSearch||q.web?'仅网页搜索':pluginLead?'单次原生插件':q.sessionRef?'绑定会话 · 工具未知':'按路线限制';
+      const j={...privacy,capability:{scope:scopeLabel,policy:q.nativeGrant?require('./workspace-native.cjs').tools(route,q.nativeGrant.mode):require('./native-tools.cjs').describe(route,q.position)},...(repair?{repair}:{}),...(q.night?{nightStop:t.until}:{}),...(route.meter?{funds:funds.reserve(get,put,route.meter,id,text)}:{}),group:t.group,project,task,number,demo,
         ...(desk||role==='triage'&&auth?.seatOnly?{deskWatch:true}:{}),
         ...(t.workCap!==undefined?{workCap:t.workCap}:{}),
         ...(userGoal&&wantsMemory(userGoal)?{needsMeasurement:true}:{}),
         ...(q.intake?{intake:job(get,q.intake).number}:desk?{intake:desk.number}:{}),...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
-        memory:memory.version(get,project),started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
+        memory:memory.version(get,project),coordinator:process.pid,started:Date.now(),state:'reserved',material:digestText(text,materials),materials,
         acceptance:request.acceptance,previewDigest:request.acceptance?q.previewDigest:undefined,requestHash:fp,budget:t.budget,bytes:Buffer.byteLength(text),flagship:route.flagship};
+      if(q.teamLease){
+        if(!q.parent&&!t.used){
+          const group=get('pi:group04:'+q.teamLease.group);
+          if(group?.meta.patch)t.budget=group.budget;
+        }
+        check(auth?.seatOnly&&auth.generation===q.teamLease.generation&&!route.meter&&!pluginLead&&!q.web&&!q.nativeSearch&&!q.sessionRef&&!q.attachment,'Group 仅限授权文本');
+        require('./group.cjs').reserve(get,put,j,q);
+      }
+      if(q.watch||q.teamLease)require('./watch-run.cjs').reserve(get,put,j,q,route);
       if(role&&q.turn)j.turnGeneration=q.expectGeneration;
       if(desk&&desk.state!=='returned')t.deskParent=id;
       if(t.panel)t.panel[role==='triage'?'wakes':'workers']++;
@@ -918,13 +1257,59 @@ function controller(config){
     funds.settle(get,put,j);
     j.state='blocked';j.finished=Date.now();j.reason=reason;
     work.end(get,put,j.ref,j.id,'blocked');save(put,j);
+    if(j.watch)require('./watch-run.cjs').settle(get,put,j);
   }
-  function claim(id){
+  // A PID is only a liveness hint. Never signal a job to stop by a stored ID.
+  // Only an OS-confirmed missing worker can change the disposition here.
+  function reconcileWorkers(){
+    if(!require('node:fs').existsSync(require('node:path').join(require('../store.cjs').root,'room.sqlite')))return;
+    const pending=tx((get,put,del,db)=>rows(db).filter(x=>x.project===project&&x.demo===demo&&
+      (x.state==='running'||x.state==='reserved'||x.verification==='checking'||x.staged&&x.state==='returned'&&!x.closed&&!x.accepted)),true);
+    for(const old of pending){
+      const pid=old.state==='reserved'?old.coordinator:old.verification==='checking'?old.verifier:old.workerPid;
+      if(old.staged&&old.state==='returned'&&old.verification!=='checking'){
+        // Check only unaccepted current candidates. Never re-create or repair a file here.
+        const j=tx(get=>job(get,old.id),true);
+        if(j.verification?.reason==='candidate_drift')continue;
+        try{artifact(j)}catch{
+          tx((get,put)=>{
+            const currentJob=job(get,old.id);
+            if(!currentJob.staged||currentJob.closed||currentJob.accepted||currentJob.verification?.state==='checking'||!current(get,currentJob))return;
+            try{artifact(currentJob);return}catch{}
+            currentJob.verification={state:'failed',reason:'candidate_drift',at:Date.now()};
+            save(put,currentJob);
+          });
+        }
+        continue;
+      }
+      if(!Number.isSafeInteger(pid)||pid<=0||pid===process.pid)continue;
+      try{process.kill(pid,0);continue}catch(e){if(e.code!=='ESRCH')continue}
+      tx((get,put)=>{
+        const j=job(get,old.id);
+        if(old.verification==='checking'){
+          if(j.verification?.state==='checking'&&j.verification.pid===pid){
+            Object.assign(j.verification,{state:'failed',reason:'verifier_missing',at:Date.now()});save(put,j);
+          }
+          return;
+        }
+        if(old.state==='reserved'){
+          if(j.state==='reserved'&&j.coordinator===pid&&!j.dispatched&&owns(get,j))block(get,put,j,'not_started');
+          return;
+        }
+        if(j.state!=='running'||j.workerPid!==old.workerPid||!owns(get,j))return;
+        if(!j.dispatched)return block(get,put,j,'not_started');
+        j.state='unknown';j.reason='worker_missing';j.deskWatch=false;save(put,j);
+      });
+    }
+  }
+  function claim(id,workerPid){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(j.state!=='reserved'||!owns(get,j))return false;
+      if(j.team&&!require('./group.cjs').current(get,j)){block(get,put,j,'not_sent');return false}
       if(!roomForWork(rows(db),j.position?.split('.')[0],j.workCap,j.id)){block(get,put,j,'work_capacity_reached');return false}
       if(belowFloor(get,j.target,j)||!demo&&quota.exhausted(get,j.target)||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j)){block(get,put,j,'not_sent');return false}
+      if(workerPid===process.pid&&['local','cli'].includes(j.location)&&!j.manual)j.workerPid=workerPid;
       j.state='running';save(put,j);return true;
     });
   }
@@ -933,13 +1318,27 @@ function controller(config){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
       if(Date.now()>=(get(root(j.task))?.until??Infinity))return false;
+      if(j.watch&&!require('./watch-run.cjs').permits(get,j,get(generation)))return false;
+      if(j.team&&!require('./group.cjs').current(get,j))return false;
       if(!funds.permits(get,j))return false;
       if(j.location==='cli'&&(!config.clientRevision||get(catalogKey)!==config.clientRevision))return false;
       if(belowFloor(get,j.target,j)||j.dispatched||j.state!=='running'||!permittedWork(get,j)||stopped(view(get),j.task)||!current(get,j))return false;
       const slots=rows(db);
       if(!roomForWork(slots,j.position?.split('.')[0],j.workCap,j.id))return false;
       const selected=describe(effective(get),loadUsage(get,slots.filter(s=>s.id!==id),routes)).find(s=>s.id===j.route);
-      if(selected?.state!=='idle'||routeKey(routes.find(r=>r.id===j.route))!==j.routeHash)return false;
+      const base=routes.find(r=>r.id===j.route);
+      if(selected?.state!=='idle'||!base)return false;
+      if(routeKey(base)!==j.routeHash){
+        const name=j.position||(j.acceptance?'triage':undefined);
+        if(!name||routeKey(taskRoute(get,name,get(members)?.[name],j.taskChoice))!==j.routeHash)return false;
+      }
+      if(j.sourceScope){
+        try{
+          const pin=get(members)?.[j.position];
+          if(pin?.route!==j.route||pin.hash!==j.routeHash)return false;
+          require('./workspace-group.cjs').boundFiles(j.sourceScope,j.task,j.position,j.routeHash,config.projectRoot);
+        }catch{return false}
+      }
       if(j.manual){
         const r=routes.find(x=>x.id===j.route);
         j.remoteId=r.remote.conversation;j.state='waiting';j.source='manual';j.reason='manual_handoff';
@@ -947,6 +1346,7 @@ function controller(config){
         meter(get,put,db,j);
       }else{
         j.dispatched=Date.now();meter(get,put,db,j);
+        if(j.watch)require('./watch-run.cjs').settle(get,put,j);
       }
       save(put,j);return true;
     });
@@ -987,6 +1387,17 @@ function controller(config){
       save(put,j);
     });
   }
+  function agyProgress(id,code){
+    if(!Object.hasOwn(require('./agy-tools.cjs').stages,code)||typeof code!=='string')return;
+    tx((get,put)=>{
+      const j=job(get,id);
+      if(j.target!=='agy'||j.location!=='local'||j.state!=='running'||!j.dispatched||j.stopRequested)return;
+      const events=j.agyStages??=[];
+      if(events.length>=32||events.at(-1)?.code===code)return;
+      events.push({at:Date.now(),code});
+      save(put,j);
+    });
+  }
   function receive(id,r){
     return tx((get,put,del,db)=>{
       const j=job(get,id);
@@ -994,6 +1405,15 @@ function controller(config){
       // A text-only worker cannot prove machine telemetry or execute a
       // tool by printing it. Never persist proposed commands, even on replay.
       r=receipts.guard(r,j.needsMeasurement);
+      if(active(j)&&r.state==='returned'&&r.provider&&['local','cli'].includes(j.location)){
+        const selection=require('../selection.cjs');
+        const kind=routes.find(x=>x.id===j.route)?.cli?.kind;
+        if(!selection.matches({...j,target:kind||j.target},r.provider))
+          r={state:'failed',reason:'client_mismatch',tokens:r.tokens,provider:selection.observed(r.provider),source:r.source};
+      }
+      if(j.nativeGrant&&active(j)&&r.state==='returned'&&(j.stopRequested||!permittedWork(get,j)||
+          stopped(view(get),j.task)||j.team&&!require('./group.cjs').current(get,j)))
+        r={state:'failed',reason:'native_scope_changed',tokens:r.tokens,provider:r.provider,source:r.source};
       if(r.diagnostic&&active(j)&&['dsml','tool_markup','tool_json','text_only'].includes(r.diagnostic))j.diagnostic=r.diagnostic;
       // A recipient can echo the full quoted fragment. Withhold bodies even
       // for late receipts, before any job, replay or acceptance persistence.
@@ -1053,6 +1473,14 @@ function controller(config){
       if(r.state==='returned'){
         check(typeof r.output==='string'&&r.output.trim()&&r.output.length<=1024*1024,'invalid output');
         j.output=r.output;j.digest=hash(r.output);
+        if(j.repair)j.repair.unchanged=j.digest===j.repair.previous;
+      }
+      if(j.nativeSearch||j.web){
+        j.searchEvidence=['completed','event','failed','absent'].includes(r.searchEvidence)?r.searchEvidence:'unknown';
+        if(r.state==='returned'&&(j.nativeSearch&&j.searchEvidence!=='completed'||
+          j.web&&['failed','event'].includes(j.searchEvidence))){
+          delete j.output;delete j.digest;r={...r,state:'failed',reason:'search_unconfirmed'};
+        }
       }
       j.state=r.state;
       if(r.reason)j.reason=r.reason;else delete j.reason;
@@ -1060,6 +1488,13 @@ function controller(config){
       if(r.diff)j.diff=r.diff;
       if(r.observed)j.observed=r.observed;
       if(r.provider)j.provider=r.provider;
+      if(j.nativeGrant&&r.nativeEvidence&&j.dispatched){
+        const e=r.nativeEvidence;
+        check(e.mode===j.nativeGrant.mode&&Array.isArray(e.tools)&&e.tools.length<=32&&e.tools.every(t=>
+          /^[a-zA-Z0-9_.-]{1,48}$/.test(t.name)&&Number.isSafeInteger(t.ok)&&t.ok>=0&&Number.isSafeInteger(t.failed)&&t.failed>=0),'invalid native evidence');
+        j.nativeEvidence=e;
+        if(r.nativeEdits&&j.nativeGrant.mode==='execute'&&r.state==='returned')j.nativeEdits=r.nativeEdits;
+      }
       if(j.target==='agy'&&j.location==='local'){
         if(r.localSession)j.localSession=r.localSession;
         if(r.reported)j.reported=r.reported;
@@ -1348,7 +1783,10 @@ function controller(config){
       check(!j.privateContext&&!j.sessionControl,'本地记忆及会话回执不留存正文，只可结单');
       if(result?.failed===true){
         check(j.verification?.state==='checking'&&j.verification.nonce===result.nonce,'check superseded');
-        j.verification.state='failed';save(put,j);return;
+        j.verification.state='failed';j.verification.at=Date.now();
+        const f=result.failure;
+        if(f&&/^[a-f0-9]{64}$/.test(f.log)&&Array.isArray(f.failed)&&f.failed.length<=12&&f.failed.every(Number.isSafeInteger))j.verification.failure=f;
+        save(put,j);return;
       }
       check(!j.closed&&!stopped(view(get),j.task)&&j.discussion===false&&j.phase!=='discuss'&&!j.acceptance&&j.staged&&
         j.state==='returned'&&current(get,j)&&!t.accepted&&(!t.lead||t.outcome?.id===j.id),
@@ -1358,7 +1796,7 @@ function controller(config){
         const nonce=randomUUID();
         const plan={suite:request?.suite,profile:request?.profile,preset:Boolean(config.suite)};
         if(request||config.suite)currentSuite(plan,config.suite);
-        j.verification={state:'checking',nonce,product:item.sha256,...plan};
+        j.verification={state:'checking',pid:process.pid,nonce,product:item.sha256,...plan};
         const finding=wish.finding(j)?.data;
         save(put,j);return {...item,nonce,goal:j.lead?.goal??j.goal??j.material,material:j.material,
           ...(finding?{choice:finding.choice,sources:hash(JSON.stringify(finding.sources))}:{})};
@@ -1403,11 +1841,11 @@ function controller(config){
       }
       t.accepted={id:j.id,version,digest,...(product?{proof}:{}),tests:Object.fromEntries(required.map(k=>[k,'pass'])),at:Date.now()};
       put(root(j.task),t);
-      if(product){j.accepted=true;save(put,j)}
+      if(product){j.accepted=true;j.acceptedAt=t.accepted.at;save(put,j)}
       return {accepted:true,...t.accepted};
     });
   }
-  return {board,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
+  return {nativeLive,memberRoute,recordTeam,declineTeam,pinTag,modelSnapshot,reportModel,changeModels,board,abandonTeam,reviseGroup,stopWatch,stopTeam,archiveGroup,bindBatch,feeLabel,memberHistory,settings,pressure:(target,finish)=>tx(get=>pressure(get,target,finish),true),expireDesk,onceScope,supplement,sessionAck,installClients,createGroup,editGroup,weeklyFloor,preview,positions,closePosition,abandon,open,resetWindow,verification,transfer,checkBinding,stage,candidate,preferences,rework,reserve,claim,permit,reconcileWorkers,agyProgress,receive,bindRoom,reconcile,control,focus,status,pause,review,revise,
     jobDetails,job:id=>jobDetails([id])[0]};
 }
-module.exports={checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};
+module.exports={sessionKey,checkLimits,controller,digestText,routeKey,lookupKey,active,targets,valid};

@@ -62,13 +62,34 @@ async function openLocal(route,j){
   check(ref.manifest.length===j.materials.length&&ref.manifest.every((m,i)=>m.sha256===j.materials[i].sha256),'frozen material mismatch');
   return ref;
 }
-async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientRevision}){
-  const c=controller({project,routes:[route,...policy],demo,clientRevision});
+async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientRevision,projectRoot}){
+  const c=controller({project,routes:[route,...policy],demo,clientRevision,projectRoot});
   const j=c.job(id);
   check(routeKey(route)===j.routeHash&&j.material===digestText(prompt,j.materials),'binding changed');
   if(j.acceptance||j.target==='kimi'&&!j.position)check(j.acceptance&&j.previewDigest===j.material,'unverified final preview');
-  if(!c.claim(id))return;
+  if(!c.claim(id,process.pid))return;
+  let workspace,stage='preflight';
   const permit=()=>c.permit(id);
+  function finish(result){
+    if(!workspace)return c.receive(id,result);
+    stage='evidence';
+    let receipt;
+    try{receipt=workspace.finish(result)}
+    catch(e){
+      if(result.state!=='returned')throw e;
+      // A provider reply arrived but failed the local proof. Discard its
+      // body, edits and raw exception. Keep transport and accounting facts.
+      const reason=e.message==='missing native write event'||e.message==='unverified edit'?'native_write_unverified':
+        e.message==='unexpected native write'?'native_read_violation':
+        e.message==='sensitive native output'?'native_sensitive_output':
+        /Grant or files changed|native_scope_changed/.test(e.message)?'native_scope_changed':
+        /candidate|候选|edit span/i.test(e.message)?'native_candidate_invalid':'native_evidence_invalid';
+      const {tokens,provider,source,completedAt,semantics}=result;
+      receipt={state:'failed',reason,tokens,provider,source,completedAt,semantics};
+    }
+    stage='record';
+    return c.receive(id,receipt);
+  }
   const q={id,prompt,permit,preflight:()=>{c.checkBinding(id);return true},phase:j.phase,acceptance:j.acceptance,triage:j.position==='triage',positioned:!!j.position,web:j.web===true};
   try{
     if(demo){
@@ -80,12 +101,22 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
     if(route.location==='local'&&!route.cli&&(route.pinnedReview||process.env.SUMMON_PI_PIN_FILE)){
       check(require('./windows-pin.cjs').approved(route.target),'client changed');
     }
+    if(j.nativeGrant){
+      const N=require('./workspace-native.cjs');
+      check(!N.capability(route,j.nativeGrant.mode)&&!j.pluginLead&&!j.nativeSearch&&!j.web&&
+        (route.cli||process.env.SUMMON_PI_PIN_FILE),'native_scope_unavailable');
+      if(route.pinnedReview&&!await require('../selection.cjs').nativeVersion(route.target,
+        require('./windows-pin.cjs').executable(route.target),cliEnv(),require('node:os').tmpdir()))
+        return c.receive(id,{state:'blocked',reason:'native_scope_unavailable'});
+      workspace=N.prepare(j.nativeGrant,()=>c.nativeLive(id));
+      q.native=workspace.native;
+    }
     if(route.location==='linux'){
       check(process.platform==='linux'&&route.authorized&&route.noExtraCost&&route.billing==='subscription');
       const ref=await openLocal(route,j);
       c.bindRoom(id,ref);
       if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
-      const sent=await bg.run('send',{...ref,id,authorized:true,target:j.target,model:j.model,effort:j.effort,
+      const sent=await bg.run('send',{...ref,id,authorized:true,target:j.target,model:j.model,effort:j.effort,effortMode:route.effortMode,
         mode:'raw',prompt,include:ref.manifest.map(m=>m.name),credits_off_confirmed:route.creditsOff});
       if(sent.state!=='queued')return c.receive(id,{state:'unknown',reason:'verify_local_room'});
       // Bounded ledger-only observation. A later /summon check can also recover it.
@@ -96,7 +127,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
       return c.receive(id,{state:'unknown',reason:'inspect_local_room'});
     }
     const plugin=route.location==='cli',windows=windowsRoute(route);
-    const lead=j.position==='lead'&&route.pluginLead===true&&project==='summon-local-ai';
+    const lead=j.position==='lead'&&route.pluginLead===true&&project==='summon-desktop-opt-in';
     const textSeat=(route.pinnedReview||windows)&&(j.acceptance||['triage','work','lead','review'].includes(j.position))&&!j.pluginLead;
     const plugins=lead&&j.pluginLead===true&&!j.privateContext;
     if(route.location==='local'&&['codex','claude'].includes(j.target))
@@ -104,58 +135,60 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
     const adapter=windows?require('./windows-text.cjs'):plugin?require('./cli-adapter.cjs'):route.location==='local'?go:cloud;
     // The dispatched worker owns its child. Never kill a PID read from disk.
     let timer,result;
+    stage='transport';
     if(adapter===go||plugin||windows){
       const stop=new AbortController();
       q.signal=stop.signal;
       timer=setInterval(()=>{
-        try{if(c.job(id).stopRequested)stop.abort()}catch{stop.abort()}
+        try{if(j.watchUntil&&Date.now()>=j.watchUntil||c.job(id).stopRequested||workspace&&!q.native.valid())stop.abort()}catch{stop.abort()}
       },300);
     }
     try{
       if(route.location==='local'&&route.pinnedReview){
         check(process.platform==='win32'&&['codex','claude'].includes(j.target)&&j.target===route.target&&
           route.online&&route.authorized&&route.noExtraCost&&route.readOnlyVerified&&route.pinnedOnly&&
-          route.billing==='subscription'&&!route.remote&&(textSeat||lead||j.position===route.pinnedReview)&&project==='summon-local-ai'&&
+          route.billing==='subscription'&&!route.remote&&(textSeat||lead||j.position===route.pinnedReview)&&project==='summon-desktop-opt-in'&&
           (j.target!=='claude'||route.creditsOff),'unverified Windows route');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
-        const a=await require('../summon.cjs').relay({target:j.target,model:j.model,effort:j.effort,
-          authorized:true,credits_off_confirmed:route.creditsOff,disposable:true,mode:'raw',prompt},q.signal,plugins);
-        const actual=a.provider?.model;
-        const matches=!actual||actual===j.model||(j.target==='claude'&&j.model==='opus'&&/^claude-opus-/.test(actual));
-        const ok=a.state==='returned'&&matches&&(!a.provider?.effort||a.provider.effort===j.effort);
-        return c.receive(id,ok?{...a,source:'windows-cli'}:{state:'unknown',source:'windows-cli',reason:'inspect_original_windows_turn'});
+        const a=await require('../summon.cjs').relay({target:j.target,model:j.model,effort:j.effort,effortMode:route.effortMode,...(q.native?{native:q.native}:{}),
+          authorized:true,credits_off_confirmed:route.creditsOff,nativeSearch:j.nativeSearch===true,disposable:true,mode:'raw',prompt},q.signal,plugins);
+        const ok=a.state==='returned'&&require('../selection.cjs').matches(route,a.provider);
+        return finish(ok?{...a,source:'windows-cli'}:{state:'unknown',source:'windows-cli',reason:require('./native-tools.cjs').failure(a),
+          provider:require('../selection.cjs').observed(a.provider),tokens:a.tokens});
       }
       if(route.location==='local'&&j.target==='agy'){
         check(route.localLead&&route.noExtraCost&&(j.position?.split('.')[0]==='lead'||
           route.readOnlyVerified&&(j.acceptance||['triage','work','review'].includes(j.position))||
-          j.grantId&&j.position.startsWith('work.')&&route.effort==='low')&&
-          route.model==='gemini-4-neon-'+route.effort&&!route.remote,'invalid local Lead');
+          j.grantId&&j.position.startsWith('work.'))&&
+          (route.agyCatalog||route.model==='gemini-4-neon-'+route.effort)&&!route.remote,'invalid local Lead');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
-        const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,
-          authorized:true,disposable:true,mode:'raw',prompt},q.signal,plugins);
-        const valid=a.state==='returned'&&(!a.provider?.model||a.provider.model===j.model)&&
-          (!a.provider?.effort||a.provider.effort===j.effort);
-        return c.receive(id,{...a,state:valid?'returned':'unknown',source:'agy-local',
-          ...(!valid?{reason:'inspect_original_lead'}:{})});
+        const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,effortMode:route.effortMode,...(q.native?{native:q.native}:{}),
+          authorized:true,disposable:true,mode:'raw',prompt},q.signal,plugins,code=>c.agyProgress(id,code));
+        const valid=a.state==='returned'&&require('../selection.cjs').matches(route,a.provider);
+        return finish({...a,state:valid?'returned':'unknown',source:'agy-local',
+          ...(!valid?{reason:a.state==='returned'?'agy_mismatch':a.error==='invalid_receipt'?'agy_receipt':
+            Object.hasOwn(require('./agy-tools.cjs').errors,a.error)?a.error:'inspect_original_lead'}:{})});
       }
       result=plugin||windows?await adapter.send(project,route,q,clientRevision):await adapter.send(route,q);
     }finally{clearInterval(timer)}
-    return c.receive(id,{...result,source:windows?'windows-cli':plugin?'local-cli':route.location==='local'?'opencode':'official-cloud'});
+    return finish({...result,source:windows?'windows-cli':plugin?'local-cli':route.location==='local'?'opencode':'official-cloud'});
   }catch{
     const latest=c.job(id);
-    if(active(latest))c.receive(id,{state:latest.dispatched?'unknown':'blocked',reason:'check_original'});
-  }
+    const reason=!j.nativeGrant?'check_original':stage==='preflight'?'native_scope_changed':'native_'+stage+'_unknown';
+    if(active(latest))c.receive(id,{state:latest.dispatched?'unknown':'blocked',reason});
+  }finally{workspace?.close()}
 }
 function runtime(config){
   const {project,routes,demo}=config,c=controller(config);
   const clients=require('./clients.cjs').manager(config,c);
   function bound(j,lookup=false){
-    const r=routes.find(r=>r.online===true&&(routeKey(r)===j.routeHash||
+    const r=(j.position||j.acceptance&&c.positions().some(x=>x.name==='triage')?[c.memberRoute(j.position||'triage',j.taskChoice)]:routes).find(r=>r.online===true&&(routeKey(r)===j.routeHash||
       lookup&&j.lookupHash&&lookupKey(r)===j.lookupHash));
     check(r,'original route unavailable');
     return r;
   }
   async function submit(request,prior){
+    c.reconcileWorkers();
     if(request.acceptance&&clients.bound('triage'))clients.verify('triage');
     if(clients.bound(request.position))clients.verify(request.position);
     if(request.acceptance||request.target==='kimi')check(request.acceptance===true&&typeof request.prompt==='string'&&
@@ -174,7 +207,7 @@ function runtime(config){
       if(!c.permit(id))return c.receive(id,{state:'blocked',reason:'not_permitted'});
       return {id,task:j.task,state:'waiting',argv,prompt,manual:true};
     }
-    const queued=await launch({id,project,prompt,route,poolPolicy:poolPolicy(routes,route),demo,clientRevision:route.cli?config.clientRevision:undefined}).catch(()=>false);
+    const queued=await launch({id,project,prompt,route,...(j.sourceScope?{projectRoot:config.projectRoot}:{}),poolPolicy:poolPolicy(routes,route),demo,clientRevision:route.cli?config.clientRevision:undefined}).catch(()=>false);
     if(!queued&&c.claim(id))c.receive(id,{state:'blocked',reason:'launch_failed'});
     return {id,number:j.number,task:j.task,step:j.step,...(j.position?{position:j.position,route:j.route,effort:j.effort}:{}),target:j.target,state:c.job(id).state,location:j.location};
   }

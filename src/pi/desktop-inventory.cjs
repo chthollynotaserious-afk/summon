@@ -73,12 +73,12 @@ function entry(config,f){
   // An interpreter and bridge script are separate absolute paths. Arguments
   // are literal tokens, never a shell command or a quoting language.
   const supplied=f.args?.trim()?f.args.trim().split(/ +/):[];
-  const fixed=protocol==='text'&&preset(programKind(executable,script),model);
+  const fixed=protocol==='text'&&preset(programKind(executable,script),model,effort);
   check(!fixed||!supplied.length||JSON.stringify(supplied)===JSON.stringify(fixed),'只需填写型号，固定参数请留空。');
   const args=fixed||supplied;
   const tier=Number(f.tier),timeoutMs=Number(f.timeout)*1000;
   check(/^[1-8]$/.test(f.tier)&&/^\d{1,3}$/.test(f.timeout)&&timeoutMs>=1000&&timeoutMs<=600000,
-    '档位序号用 1–8，超时用 1–600 整秒。');
+    '授权层级用 1–8，超时用 1–600 整秒。');
   const roles=(f.roles||'').split(' ').filter(Boolean);
   check(roles.length&&new Set(roles).size===roles.length,'请至少选择一个允许使用的岗位。');
   const native=sessionProtocols.includes(protocol);
@@ -102,7 +102,7 @@ function details(c,item){
     ...(c.sessionRoot?['会话目录  '+c.sessionRoot]:[]),
     '岗位  '+c.roles.join(' / ')+'     ·     超时 '+(c.timeoutMs??90000)/1000+' 秒',
     '稳定 ID  '+c.id];
-  for(const v of c.variants)lines.push(v.model+'  /  '+v.effort+'  ·  第 '+v.tier+' 档',
+  for(const v of c.variants)lines.push(v.model+'  /  '+v.effort+'  ·  授权层级 '+v.tier,
     '固定参数  '+JSON.stringify([...(c.args||[]),...(v.args||[])]));
   if(sessionProtocols.includes(c.protocol))lines.push('原生协议只允许内置的发现和会话操作。每次控制另行授权。');
   lines.push('程序和配置指纹  '+item.route.cli.seal,
@@ -113,7 +113,7 @@ function proposal(config,{op,id,form}){
   const {file,raw,input,inspect}=current(config);
   const add=op==='add';
   check(add||op==='remove');
-  let client,item;
+  let client,item,append;
   if(add){
     check(config.managed||process.env.SUMMON_PI_SUBSCRIPTION==='no-overage',
       '启动环境未确认订阅无额外计费。请先打开本机项目或核对启动配置。');
@@ -129,7 +129,7 @@ function proposal(config,{op,id,form}){
       const v=client.variants[0];
       check(!prior.variants.some(x=>x.model===v.model&&x.effort===v.effort),'此账号已有相同模型和档位。');
       prior.variants.push({...v,id:'v'+uid()});
-      client=prior;
+      client=prior;append=prior.id;
     }else input.clients.push(client);
   }else{
     const i=input.clients.findIndex(x=>x.id===id);
@@ -141,7 +141,28 @@ function proposal(config,{op,id,form}){
   if(add)item=next.entries.find(x=>x.route.cli.id===client.id);
   const data=encode(input);
   check(Buffer.byteLength(data)<=max,'清单过大。请先移除不用的 CLI。');
-  return {file,raw,data,proof:next.proof,add,paid:!!client.meter,id:client.id,body:details(client,item)};
+  return {file,raw,data,proof:next.proof,append,add,paid:!!client.meter,id:client.id,body:details(client,item)};
+}
+// Add a new fixed argument set via the same review and two declarations
+// used by the settings pane. Never accept executable paths from the picker.
+function variant(config,r,choice,name,snapshot){
+  const {input,file,raw,catalog}=current(config);
+  const old=input.clients.find(c=>c.id===r.cli.id);
+  check(old&&!old.args?.length&&!old.meter&&old.enabled&&old.readOnly&&old.subscription==='no-overage'&&
+    catalog.routes.some(x=>x.id===r.id&&x.online&&x.cli.seal===r.cli.seal),changed);
+  const kind=programKind(old.executable,old.script);
+  const args=old.protocol==='text'&&['opencode','codex','claude'].includes(kind)?preset(kind,choice.model,choice.effort):
+    old.protocol==='json-v1'&&!old.variants.some(v=>v.args?.length)?[]:undefined;
+  const upgrade=old.variants.find(x=>x.model===choice.model&&x.effort===choice.effort);
+  check(args&&(!upgrade||r.cli.legacyPreset&&r.id===old.id+'.'+upgrade.id),changed);
+  const v={id:'v'+uid(),model:choice.model,effort:choice.effort,tier:r.cli.tier,args};
+  if(upgrade){upgrade.args=args;v.id=upgrade.id}
+  else old.variants.push(v);
+  const parsed=proposed(file,input),data=encode(input);
+  check(Buffer.byteLength(data)<=max,'清单过大');
+  const item=parsed.entries.find(x=>x.route.id===old.id+'.'+v.id);
+  return {file,raw,data,proof:parsed.proof,add:true,paid:false,id:old.id,append:old.id,upgrade:upgrade?.id,intent:{name,snapshot},
+    body:'@'+name+' · '+r.model+' / '+r.effort+' → '+choice.model+' / '+choice.effort+'\n'+details(old,item)};
 }
 function batch(config,rows,desk,reviewTaken){
   const {file,raw,input}=current(config),pins=[],parts=[];
@@ -202,10 +223,23 @@ function commit({config,c},p,generation){
       return rollback;
     }catch(e){rollback();throw e}
   }
-  c.installClients(catalog.routes,catalog.revision,{generation,publish});
+  let append;
+  if(p.append){
+    const expanded=parseStrictJson(p.data),client=expanded.clients.find(x=>x.id===p.append);
+    const v=p.upgrade?client?.variants.find(v=>v.id===p.upgrade):client?.variants.pop();
+    if(p.upgrade){
+      const prior=old.input.clients.find(x=>x.id===p.append)?.variants.find(x=>x.id===p.upgrade);
+      const previous=old.catalog.routes.find(r=>r.id===p.append+'.'+p.upgrade);
+      check(prior&&previous?.cli.legacyPreset&&p.intent&&v&&JSON.stringify(v.args)===JSON.stringify(preset(previous.cli.kind,v.model,v.effort)),changed);
+      client.variants[client.variants.indexOf(v)]=prior;
+    }
+    check(v&&JSON.stringify(expanded)===JSON.stringify(old.input),changed);
+    append={id:p.append,route:p.append+'.'+v.id,intent:p.intent};
+  }
+  c.installClients(catalog.routes,catalog.revision,{generation,publish,append});
   if(config.managed){
     if(grant.subscription)process.env.SUMMON_PI_SUBSCRIPTION=grant.subscription;
     else delete process.env.SUMMON_PI_SUBSCRIPTION;
   }
 }
-module.exports={batch,current,details,programs,proposal,commit};
+module.exports={variant,batch,current,details,programs,proposal,commit};

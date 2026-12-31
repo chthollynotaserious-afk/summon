@@ -300,7 +300,7 @@ pub fn card(b: &wire::Brief, english: bool) -> Option<Ask> {
         ..Default::default()
     };
     if b.kind == "resume" {
-        ask.title = say("恢复派活？", "Resume new tasks?").into();
+        ask.title = say("恢复任务？", "Resume new tasks?").into();
         ask.note = say(
             "之前停住的任务不会自动重发。",
             "Tasks stopped earlier are not sent again.",
@@ -413,7 +413,12 @@ pub fn card(b: &wire::Brief, english: bool) -> Option<Ask> {
         .seats
         .iter()
         .map(|s| {
-            let mut parts = vec![s.client.as_str(), s.model.as_str(), s.effort.as_str()];
+            let effort = if matches!(s.effort.as_str(), "" | "default") {
+                say("由 CLI 决定", "CLI default")
+            } else {
+                s.effort.clone()
+            };
+            let mut parts = vec![s.client.as_str(), s.model.as_str(), effort.as_str()];
             let cloud = say("云端", "cloud");
             if s.cloud {
                 parts.push(&cloud);
