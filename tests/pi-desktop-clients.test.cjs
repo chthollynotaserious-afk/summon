@@ -199,18 +199,20 @@ test('a manually trusted catalog preserves existing entries, rejects stale confi
   await op('refresh');
   assert.equal(c.positions()[0].state,'idle');
 });
-test('variant expansion needs unbinding, reopening restores the exact profile and updating the selected binary fails closed',async t=>{
+test('confirmed variant expansion preserves the binding, reopening restores the exact profile and updating the selected binary fails closed',async t=>{
   const a=setup(t),{f,op,c}=a;
   const row=(await a.propose(a.a)).items[0];
   c.positions('lead',row.origin);
   const next={...a.a,effort:'high',tier:'2',args:'--variant=high'};
-  assert.equal((await op('prepare',{form:next})).stage,'form');
+  assert.equal((await op('prepare',{form:next})).stage,'review');
+  assert.equal(c.memberRoute('lead').effort,'low');
   await op('unbind',{id:'lead'});
   assert.match(a.last('question').message,/解除/);
   await a.answer(false);
   assert.equal(c.positions().length,1);
-  await op('unbind',{id:'lead'});await a.answer();
   const all=(await a.propose(next)).items;
+  assert.equal(c.memberRoute('lead').effort,'low');
+  assert.equal(c.memberRoute('lead').id,row.origin);
   assert.equal(all.length,2);
   assert.equal(all[0].origin,row.origin);
   assert(!c.board().choices.work.includes(all[1].origin));
@@ -320,8 +322,14 @@ test('onboarding: find npm bridge without executing shim, bind Desk then members
   const row=card.items.find(x=>x.title==='claude');
   assert.equal(row.subtitle,script);
   assert(!card.items.some(x=>x.title==='qwen'));
-  assert((await op('variant',{id:row.key})).items.find(x=>x.key===row.key).body.includes('low'));
-  await op('pick',{id:row.key});
+  assert.equal(row.enabled,false);assert.match(row.body,/手动设置/);
+  // No guessed Claude versions or levels before this bridge is trusted.
+  await a.propose({...form,label:'Test Claude',executable:process.execPath,script,home:f.home('bridge-profile'),
+    protocol:'text',model:'sonnet',args:'--print --no-session-persistence --strict-mcp-config --tools= --model sonnet --effort low'});
+  await op('discover');
+  const trusted=a.last('catalog').items.find(x=>x.title==='Test Claude');
+  assert(trusted.enabled&&trusted.body.includes('low'));
+  await op('pick',{id:trusted.key});
   await op('join');assert.equal(c.positions().length,0);
   const review=a.last('question');
   assert(review.message.includes(script)&&!review.message.includes('.cmd'));
@@ -392,7 +400,7 @@ test('typed model IDs use locked read-only args in the existing settings form',a
       assert.equal((await a.op('prepare',{form:{...form,...override}})).stage,'form');
   }
   const rows=require('../src/pi/discover.cjs').candidates({projectRoot:a.project},{PATH:dir},dir);
-  assert.equal(rows.find(x=>x.name==='qwen').variants[0].model,'qwen3.7-plus');
+  assert.deepEqual(rows.find(x=>x.name==='qwen').variants,[]);
 });
 test('manual registration rejects both Moonshot Kimi Code packages',async t=>{
   const a=setup(t);
@@ -459,4 +467,49 @@ test('folder transfer through verified CLI workers sends only the approved subse
   }
   assert.deepEqual([1,2,3].map(n=>c.job(n).state),['returned','returned','returned']);
   assert.match(c.job(3).output,/归纳完毕/);
+});
+
+test('08 bound custom CLI appends an explicitly approved manual model in place without disturbing its other profile',async t=>{
+  const a=setup(t),{c,f,req,answer,last}=a;
+  const blue=(await a.propose(a.a)).items[0].origin;
+  const green=(await a.propose(a.b)).items.find(x=>x.origin!==blue).origin;
+  c.positions('lead',green);c.positions('review',blue);
+  const prior=c.memberRoute('review'),file=fs.readFileSync(a.scope.file,'utf8');
+  let serial=0;
+  async function model(op,fields={}){
+    const request=String(++serial);
+    await req('models',{id:'lead',request,op,token:last('models')?.token,...fields});
+    await until(()=>last('models')?.request===request&&!last('models')?.busy);
+    return last('models');
+  }
+  for(const allow of [false,true]){
+    const open=await model('open');
+    assert(open.manual,open.info);
+    const m=await model('apply',{model:'new-manual',effort:''});
+    assert(m.done,m.info);
+    const review=last('catalog');
+    assert.equal(review.stage,'review',review.info);
+    assert.match(review.body,/new-manual/);
+    assert.equal(c.memberRoute('lead').model,'stone');
+    assert.equal(fs.readFileSync(a.scope.file,'utf8'),file);
+    await a.op('approve',{id:review.id,readOnly:true,noOverage:true});
+    assert.match(last('question').message,/保存本机授权/);
+    await answer(allow);
+    assert.equal(c.memberRoute('lead').model,allow?'new-manual':'stone',last('catalog').info);
+    assert.deepEqual(c.memberRoute('review'),prior);
+    assert.equal(f.calls(f.b).length,0);
+  }
+  assert.equal(c.memberRoute('lead').effort,'default');
+  const old=await model('open');
+  assert.equal(old.items.find(i=>i.model==='stone').saved,'low');
+  const approval=await a.ask('@Lead check fixture');
+  assert.match(approval.details,/new-manual/);
+  await answer();
+  const j=await settle(c,1);
+  assert.equal(j.state,'returned',j.reason);assert.match(j.output,/green new-manual/);
+  assert.equal(f.calls(f.b).length,1);assert.equal(f.calls(f.a).length,0);
+  a.close();
+  const restarted=a.connect();
+  assert.equal(restarted.c.memberRoute('lead').model,'new-manual');
+  assert.equal(restarted.c.memberRoute('review').model,'leaf');
 });

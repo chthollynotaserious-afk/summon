@@ -50,12 +50,13 @@ function directory(folder){
     return fs.realpathSync.native(p);
   }catch{throw Error('目录不可用。请核对路径，含空格的目录可用双引号包住。不支持链接或目录联接。')}
 }
+const textFile=/^(?:txt|md|csv|tsv|diff|patch|js|cjs|mjs|ts|rs|slint|py|css|html|json)$/i;
 function selection(folder){
   check(!folder.split(/[\\/]/).some(s=>s==='.'||s==='..'),changed);
   const st=fs.lstatSync(folder);
   if(st.isDirectory())return {path:directory(folder),single:false,stamp:identity(folder)};
   const parent=directory(path.dirname(folder)),name=path.basename(folder);
-  check(st.isFile()&&st.nlink===1&&supported.test(name)&&!hidden(name)&&st.size>0&&st.size<=limit,'请选择可读的普通文档。');
+  check(st.isFile()&&st.nlink===1&&(supported.test(name)||textFile.test(path.extname(name).slice(1)))&&!hidden(name)&&st.size>0&&st.size<=limit,'请选择可读的普通文档。');
   const file=path.join(parent,name);
   return {path:file,single:true,stamp:identity(file)};
 }
@@ -109,7 +110,7 @@ function capabilities(){
   return formats.join('、');
 }
 function decode(kind,buf){
-  if(['txt','csv','tsv','md'].includes(kind)){
+  if(textFile.test(kind)){
     const body=new TextDecoder('utf8',{fatal:true}).decode(buf);
     check(body.length<=300000&&!body.includes('\0'),'过长或非文本');
     return {notes:[],rows:body.split(/\r?\n/).map((s,i)=>['行'+(i+1),s]).filter(x=>x[1].trim())};
@@ -147,7 +148,7 @@ async function extract(snapshot,valid){
       if(!lines.length){failures.push('F'+id+' 无可读文字，扫描件需 OCR');continue}
       const body=lines.map(([where,s])=>where+'  '+s).join('\n');
       // Do not partially release a document containing credential markers.
-      if(/[\x00-\x08\x0b-\x1f\x7f-\x9f]|PRIVATE KEY|Bearer\s+\S|(?:api[ _-]?key|authorization|password|passwd|secret|credential|token|cookie|密钥|口令|密码|令牌|凭证)["']?\s*[:=]|github_pat_|gh[pousr]_|sk-[\w-]{10}|AIza[\w-]{20}|AKIA[A-Z0-9]{16}/iu.test((x.name+'\n'+body).normalize('NFKC'))){
+      if(/[\x00-\x08\x0b-\x1f\x7f-\x9f]|PRIVATE KEY|Bearer\s+\S|(?:api[ _-]?key|authorization|password|passwd|secret|credential|token|cookie|session[ _-]?id|密钥|口令|密码|令牌|凭证)["']?\s*[:=]|github_pat_|gh[pousr]_|sk-[\w-]{10}|AIza[\w-]{20}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\./iu.test((x.name+'\n'+body).normalize('NFKC'))){
         failures.push('F'+id+' 疑似含敏感信息，整份排除');continue;
       }
       total+=body.length;

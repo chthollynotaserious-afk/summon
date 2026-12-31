@@ -3,6 +3,7 @@
 // window only renders these rows and sends back the key that was clicked.
 const {check}=require('../store.cjs');
 const {spelled}=require('./workspace-discussion.cjs');
+const {label}=require('./workspace-tier.cjs');
 const path=require('node:path');
 const clock=at=>new Date(at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 const STATE={running:['讨论中','Discussing'],paused:['已暂停','Paused'],ended:['已结束','Ended'],idle:['准备中','Not started']};
@@ -183,7 +184,9 @@ function ui(engine,{open,note=()=>{}}={}){
         (member?.role==='host'?(zh?'主持 · ':'Chair · '):member?.role==='secretary'?(zh?'秘书 · ':'Secretary · '):'')+model,
         // A lookup says whether a search really happened.
         x.research?(x.searched==='completed'?(zh?'已联网搜索，来源未经核实':'Searched the web; sources unverified'):x.web?(zh?'没有搜到结果，数据未经核实':'No search results; data unverified'):(zh?'本次没有联网，数据未经核实':'No web access this turn; data unverified')):'',
-        call?.confirmed?(zh?'服务端确认 ':'Server confirmed ')+call.confirmed:(zh?'服务端未回报':'Server did not report'),
+        call?(zh?'请求档位 ':'Requested level ')+label(call.requested.effort,!zh):'',
+        (zh?'回执模型 ':'Reported model ')+(call?.actualModel||(zh?'未核实':'unverified')),
+        (zh?'回执档位 ':'Reported level ')+(call?.confirmed||(zh?'未核实':'unverified')),
         x.replyTo.length?(zh?'回应 ':'Re ')+x.replyTo.map(id=>title(m.messages.find(y=>y.id===id)?.from,zh)+' '+spelled(id,m.seq??Infinity,!zh)).join(zh?'、':', '):'',
         x.stale?(zh?'迟到或过时':'Late or outdated'):x.topic!==m.topic.v?(zh?'旧议题 v':'Earlier topic v')+x.topic:'',
         spelled(x.id,m.seq??Infinity,!zh)].filter(Boolean).join(' · ');
@@ -226,8 +229,8 @@ function ui(engine,{open,note=()=>{}}={}){
       out.checks=d.checked.members.map(x=>{
         const chosen=d.chosen.includes(x.seat);
         const duty=x.role==='host'?['主持，不参与辩论','chairs, does not argue']:x.role==='secretary'?(x.canSearch?['会议秘书，查资料、整理纪要（附带文件时不联网）','secretary: looks things up and writes the minutes (no web when files are shared)']:['会议秘书，整理纪要（这条路线不能联网）','secretary: writes the minutes (this route cannot search)']):null;
-        const zh=x.ok&&duty?x.title+' · '+x.tier.model+' · '+duty[0]+' · 沿用设置里的档位 '+x.tier.effort+'（不是第 4 档）':x.ok?x.title+' · '+x.tier.model+' · 请求第 4 档 '+x.tier.effort+'（'+x.tier.source.zh+'）':x.title+' · '+(x.model||'未绑定')+' · '+x.problem.zh+'。'+x.fix.zh;
-        const en=x.ok&&duty?x.title+' · '+x.tier.model+' · '+duty[1]+' · keeps its own level '+x.tier.effort+' (not tier 4)':x.ok?x.title+' · '+x.tier.model+' · tier 4 = '+x.tier.effort+' ('+x.tier.source.en+')':x.title+' · '+(x.model||'no model')+' · '+x.problem.en+'. '+x.fix.en;
+        const zh=x.ok&&duty?x.title+' · '+x.tier.model+' · '+duty[0]+' · 沿用设置里的档位 '+label(x.tier.effort):x.ok?x.title+' · '+x.tier.model+' · 请求档位 '+label(x.tier.effort):x.title+' · '+(x.model||'未绑定')+' · '+x.problem.zh+'。'+x.fix.zh;
+        const en=x.ok&&duty?x.title+' · '+x.tier.model+' · '+duty[1]+' · keeps its own level '+label(x.tier.effort,true):x.ok?x.title+' · '+x.tier.model+' · requested level: '+label(x.tier.effort,true):x.title+' · '+(x.model||'no model')+' · '+x.problem.en+'. '+x.fix.en;
         return item(x.seat,x.title,x.title,{detail:zh,detail_en:en,checked:chosen,ok:x.ok,moderator:d.moderator===x.seat,tone:x.role||(chaired?'chaired':'')});
       });
       const bad=out.checks.filter(x=>x.checked&&!x.ok);

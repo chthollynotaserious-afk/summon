@@ -154,6 +154,23 @@ test('a one-permit Go client continuation accounts for each original step, never
     assert.equal(disputed.metrics.total.covered,n-1);
   }
 });
+test('nonzero output counters on a reasoning-only continuation are measured but never accepted',()=>{
+  const x=continued(2);
+  x.events[1].part.tokens.output=x.doc.messages[1].tokens.output=85;
+  const receipt=continuedReceipt(x);
+  assert.equal(receipt?.state,'failed');
+  assert.equal(receipt.reason,'go_continued');
+  assert.equal(receipt.tokens.output,85);assert.equal(receipt.continuations[0].tokens.output,2);
+  assert(!receipt.output);
+  for(const change of [
+    t=>t.doc.messages[1].content.push({type:'text'}),
+    t=>t.doc.messages[1].content=[],
+    t=>t.doc.messages[1].tokens.output++,
+    t=>t.doc.messages[1].content[0].type='tool'
+  ]){
+    const alt=structuredClone(x);change(alt);assert.equal(continuedReceipt(alt),undefined);
+  }
+});
 test('client continuations require a terminal matching original, ordered message IDs and agreement on every counter',()=>{
   assert.equal(continuedReceipt(continued(),'opencode v2.6.8'),undefined);
   for(const n of [1,4])assert.equal(continuedReceipt(continued(n)),undefined);

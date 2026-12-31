@@ -5,7 +5,7 @@ const home=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'to
 process.env.SUMMON_LOCAL_CONFIG=path.resolve(__dirname,'empty.json');
 process.env.CODEX_CLI=path.join(home,'synthetic.exe');
 after(()=>fs.rmSync(home,{recursive:true,force:true}));
-const project='summon-local-ai';
+const project='summon-desktop-opt-in';
 const pins=['claude','codex'].map((target,i)=>({target,name:i?'review.b':'review',route:i?'astra':'opus'}));
 const {request,inspect,failure}=require('../src/pi/native-tools.cjs');
 const {desktopPair}=require('../src/pi/mentions.cjs');

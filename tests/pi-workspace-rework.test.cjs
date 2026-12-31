@@ -191,3 +191,69 @@ test('an approved write interrupted before its commands can be approved again',w
   await h.w.send('/group '+g.id+' undo');assert.equal(h.read('a.js'),'one');
  }
 });
+test('07 applied script gets one mock run and a receipt before independent review',win,async t=>{
+ const H=require('../src/pi/group-help.cjs'),script='print(37)\n',file='tts_calibration.py';
+ const help={action:'fixture',input:file,reason:'measure',expected:'run and artifacts'};
+ const h=start(t,'patch07',{},(seat,data,n)=>{
+   if(seat!=='work')return;
+   if(n===2)assert.equal(data.receipt.run,'run07');
+   return {edits:[{path:file,old:null,new:script}],...(n===1?{help}:{})};
+ });
+ let calls=0;
+ t.mock.method(H,'adapter',name=>name==='fixture'?{label:'isolated fixture',run(input){
+   calls++;
+   assert.equal(h.read(file),script);assert.equal(input,script);
+   fs.writeFileSync(path.join(h.root,'metrics.json'),JSON.stringify({bytes:Buffer.byteLength(input)}));
+   const wav=Buffer.alloc(46);wav.write('RIFF');wav.writeUInt32LE(38,4);wav.write('WAVEfmt ',8);
+   wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+   wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);
+   wav.write('data',36);wav.writeUInt32LE(2,40);wav.writeUInt16LE(input.length,44);
+   fs.writeFileSync(path.join(h.root,'sample.wav'),wav);
+   return {run:'run07',metrics:'metrics.json',audio:'sample.wav'};
+ }}:undefined);
+ await h.w.send('/group patch '+file+' | . | - | Work: create calibration, Review: blind review');
+ let g=await h.ready();
+ assert.equal(fs.existsSync(path.join(h.root,file)),false);
+ await h.w.send('/group '+g.id+' apply');
+ await h.until(g=>g.reason?.includes('requested'));
+ const a=await h.w.send('/group '+g.id+' tool work');
+ assert.equal(a.approvals.length,1,JSON.stringify(a.notes));
+ await h.until(g=>g.version===2&&g.reason?.includes('核对后应用'));
+ await h.w.send('/group '+g.id+' apply');
+ g=await h.until(g=>g.phase==='published');
+ assert.equal(calls,1);assert.equal(JSON.parse(h.read('metrics.json')).bytes,script.length);
+ assert.equal(fs.readFileSync(path.join(h.root,'sample.wav')).readUInt16LE(44),script.length);
+ assert.equal(g.actionHistory[0].receipt.run,'run07');
+ assert.deepEqual(h.seen.map(x=>x.seat),['triage','work','work','review','triage']);
+});
+test('07 partial edits cannot write and fallback inherits draft',win,async t=>{
+ const h=start(t,'patch07b',{'a.py':'x=1'},(seat,data)=>seat==='work'?
+  {status:'partial',text:'x=',edits:[{path:'a.py',old:'1',new:'9'}]}:
+  seat==='lead'?{edits:[{path:'a.py',old:'1',new:'2'}]}:null);
+ await h.w.send('/group patch a.py | . | - | Work 修改 [fallback=lead]，Review 盲审');
+ const g=await h.ready();assert.equal(h.read('a.py'),'x=1');
+ assert.equal(h.seen.at(-1).data.partial,'x=');assert.equal(g.items[0].by,'lead');
+ await h.w.send('/group '+g.id+' apply');await h.until(g=>g.phase==='published');assert.equal(h.read('a.py'),'x=2');
+});
+
+for(const mode of ['drift','revoke'])test('07 invalidate saved-file approval on '+mode,win,async t=>{
+ const h=start(t,'changed07'+mode,{'t.py':'x=1'},seat=>seat==='work'?{edits:[{path:'t.py',old:'1',new:'2'}],
+   help:{action:'sha256',input:'t.py',reason:'checksum',expected:'digest'}}:null);
+ await h.w.send('/group patch t.py | . | - | Work 修改，Lead 盲审');
+ const g=await h.ready();
+ await h.w.send('/group '+g.id+' apply');
+ await h.until(g=>g.reason?.includes('requested'));
+ const a=await h.w.send('/group '+g.id+' tool work',()=>{
+   if(mode==='drift')fs.writeFileSync(path.join(h.root,'t.py'),'x=3');
+   else G.update(g.id,o=>{o.meta.patch.revoked=true});
+   return true;
+ });
+ assert.equal(a.approvals.length,1);assert.equal(h.all()[0].events.some(e=>e.type==='tool-started'),false);
+});
+test('07 missing edits cannot write before replacement approval',win,async t=>{
+ const h=start(t,'missing07',{'t.py':'x=1'},seat=>seat==='work'?{status:'done',text:'invalid'}:
+   seat==='lead'?{edits:[{path:'t.py',old:'1',new:'2'}]}:null);
+ await h.w.send('/group patch t.py | . | - | Work 修改 [fallback=lead]，Review 盲审');
+ const g=await h.ready();
+ assert.match(g.items[0].handoff.reason,/Missing edits/);assert.equal(h.read('t.py'),'x=1');
+});

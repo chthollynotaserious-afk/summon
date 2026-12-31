@@ -1,22 +1,22 @@
 'use strict';
 // Free discussion: several existing members talk a topic through. A local
-// scheduler decides who speaks next; no model ever decides that. Every model
-// call is checked for tier 4 again right before it leaves, counts against a
+// scheduler decides who speaks next; no model ever decides that. Every call
+// checks the seat binding just before dispatch, counts against a
 // finite budget reserved in one transaction, and is never sent twice.
 // Discussion only: nothing here writes project files or grants execution.
 const fs=require('node:fs'),path=require('node:path');
 const {randomUUID}=require('node:crypto');
 const {check,tx,hash,root:home}=require('../store.cjs');
 const T=require('./workspace-tier.cjs');
+const selection=require('../selection.cjs');
 const safe=(s,max)=>require('./group.cjs').safe(s,max);
 
 const key=id=>'pi:meet01:'+id;
 const DEFAULT_LIMIT=24,CEILING=60,PARALLEL=2,TEXT=4000,MINUTES=24000,CONTEXT=18000;
 const CALL_MS=6*60000;
-const NAMES={ds:'DS',kimi:'Kimi',agy:'Gemini',codex:'Codex',claude:'Claude'};
+const NAMES={ds:'DS',kimi:'Kimi',agy:'AGY',codex:'Codex',claude:'Claude'};
 // Two members serve the meeting instead of arguing in it. Kimi chairs; DS is the
-// secretary, who looks things up and writes the minutes. Neither has a 4th level,
-// so each keeps the level its seat is already set to, and is never shown as tier 4.
+// secretary, who looks things up and writes the minutes. Each uses its own settings.
 const ROLES={kimi:'host',ds:'secretary'};
 const ROLE_NAME={host:['主持','Chair'],secretary:['秘书','Secretary']};
 const EXTRA=3; // Further turns a chair or secretary may be asked into, per topic.
@@ -208,8 +208,8 @@ function fit(list,file,already=[]){
   need(!list.some(x=>x.name===file.name&&x.text===file.text),'这份文件已经在会场里了','That file is already in the meeting');
   let name=file.name;for(let n=2;list.some(x=>x.name===name)||already.some(x=>x[0]===name);n++)name=file.name+' ('+n+')';
   const next={name,text:file.text};
-  need(already.length+list.length<SHARE_FILES&&Buffer.byteLength(JSON.stringify([...already,...[...list,next].map(x=>[x.name,x.text])]))<SHARE_BYTES,
-    '会场里的文件太多或太大了（合计最多 12 个、约 40 KB）','Too many or too large: at most 12 files and about 40 KB in the meeting');
+  need(already.length+list.length<SHARE_FILES&&[...already.map(x=>x[1]),...[...list,next].map(x=>x.text)].reduce((n,v)=>n+Buffer.byteLength(v),0)<SHARE_BYTES,
+    '会场里的文件太多或太大了（合计最多 12 个、小于 42000 UTF-8 字节）','Too many or too large: up to 12 files and under 42000 UTF-8 bytes in the meeting');
   return next;
 }
 const tried=(m,seat,v,purpose)=>m.calls.some(c=>c.seat===seat&&c.topic===v&&(!purpose||c.purpose===purpose)&&c.state!=='not_sent'&&!c.superseded);
@@ -253,6 +253,8 @@ function prompt(m,member,purpose,material,{web=false,final=false}={}){
     '参会成员：'+who,
     '当前议题（第 '+v+' 版）：'+m.topic.text,
     m.history.length?'此前议题：'+m.history.map(t=>'第 '+t.v+' 版 '+t.text).join('；'):''].filter(Boolean);
+  if(!material&&require('./gather.cjs').needsSource(m.topic.text))head.push(require('./gather.cjs').unseen(
+    m.materialExpired?'共享材料已过期或变化':'本轮没有共享材料'));
   if(material)head.push('用户授权共享的材料（JSON，[路径,内容]）：\n'+JSON.stringify(material));
   head.push('公开记录：\n'+(rows.length?record(m,rows):'（还没有发言）'));
   if(purpose==='research')head.push('你是会议秘书，现在负责查资料。'+(web?'用 websearch 查与议题和最新提问直接相关的公开数据和事实，逐条列出并附来源网址；查不到就写明没查到。搜索词里不要带个人信息、项目内部信息或聊天原文。':'你这次不能联网：只整理记录里已有的事实，并写明哪些数据还缺、需要谁去核实。不要编造数据和网址。')+'只给资料，不下结论。\n'+format);
@@ -295,7 +297,7 @@ async function transport({runtime,route,tier,text,id,signal,permit,web}){
   if(route.location!=='local')return {state:'blocked',reason:'route_not_supported'};
   if(['ds','kimi'].includes(route.target))return require('./go.cjs').send(effective,{id,prompt:text,permit,signal,positioned:true,phase:'discuss',...(web?{web:true}:{})});
   if(!permit())return {state:'blocked',reason:'not_permitted'};
-  return require('../summon.cjs').relay({target:route.target,model:tier.model,effort:tier.effort,authorized:true,
+  return require('../summon.cjs').relay({target:route.target,model:tier.model,effort:tier.effort,effortMode:route.effortMode,authorized:true,
     credits_off_confirmed:route.creditsOff,disposable:true,mode:'raw',prompt:text},signal);
 }
 
@@ -331,12 +333,13 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
   // --- eligibility and tier ---------------------------------------------------
   const seats=()=>c.positions().filter(p=>!p.grant);
   const titleFor=(p,all)=>{
-    const base=NAMES[p.target]||p.target||p.name;
+    const base=p.target==='agy'?(/^gemini-/i.test(p.model)?'Gemini · AGY':('AGY · '+p.model)):NAMES[p.target]||p.target||p.name;
     return all.filter(x=>x.target===p.target).length>1?base+' · '+p.name:base;
   };
   function permission(p){
     const no=(zh,en,fixZh,fixEn)=>({ok:false,problem:{zh,en},fix:{zh:fixZh,en:fixEn}});
-    const route=p&&config.routes.find(r=>r.id===p.route);
+    const route=p&&p.state!=='unavailable'&&(c.memberRoute?.(p.name)||config.routes.find(r=>r.id===p.route));
+    if(p?.problem)return no(p.problem,p.problem,'请在成员行重新选择或重置','Reselect or reset the member setting');
     if(!p||!route||p.state==='unavailable')return no('这个岗位没有可用的模型绑定','This seat has no usable model','在设置里重新绑定','Set it again in settings');
     if(config.demo)return {ok:true,route};
     if(!(route.online===true&&route.authorized&&route.noExtraCost&&route.readOnlyVerified&&route.billing==='subscription'&&!route.meter&&!route.manual&&!route.remote))
@@ -353,7 +356,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
     }
     return {ok:true,route};
   }
-  const binding=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.cli?.seal||'']));
+  const binding=r=>hash(JSON.stringify([r.id,r.target,r.location,r.model,r.effort,r.cli?.seal||'',...(r.effortMode?[r.effortMode]:[])]));
   async function examine(seat){
     const all=seats(),p=all.find(x=>x.name===seat);
     const base={seat,title:p?titleFor(p,all):seat,target:p?.target||'',model:p?.model||'',effort:p?.effort||'',role:ROLES[p?.target]||''};
@@ -424,8 +427,8 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
         members:members.map(x=>({seat:x.seat,title:x.title,target:x.target,role:x.role,route:x.route,binding:x.binding,tier:x.tier,
           active:true,history:'all',joinedSeq:0,seen:0,turns:0,lastTurn:0,failed:0,note:''}))};
       const roles=m.members.filter(x=>x.role);
-      add(m,{kind:'system',from:'system',text:'开始讨论。'+(roles.length?'发言成员第 4 档；'+roles.map(x=>x.title+' 当'+ROLE_NAME[x.role][0]+'（'+x.tier.effort+' 档）').join('，')+'。':'全员第 4 档，')+'最多调用 '+cap+' 次模型。',
-        en:'Discussion started. '+(roles.length?'Members who discuss are on tier 4; '+roles.map(x=>x.title+' is the '+ROLE_NAME[x.role][1].toLowerCase()+' ('+x.tier.effort+')').join(', ')+'. ':'Everyone is on tier 4, ')+'At most '+cap+' model calls.'});
+      add(m,{kind:'system',from:'system',text:'开始讨论。'+(roles.length?'发言成员沿用各自设置；'+roles.map(x=>x.title+' 当'+ROLE_NAME[x.role][0]+'（'+T.label(x.tier.effort)+'）').join('，')+'。':'全员沿用各自设置，')+'最多调用 '+cap+' 次模型。',
+        en:'Discussion started. '+(roles.length?'Members keep their settings; '+roles.map(x=>x.title+' is the '+ROLE_NAME[x.role][1].toLowerCase()+' ('+T.label(x.tier.effort,true)+')').join(', ')+'. ':'Everyone keeps their settings, ')+'At most '+cap+' model calls.'});
       if(packed)system(m,...announce(packed));
       if(extra.length)system(m,'开场带入文件：'+extra.map(x=>x.name).join('、')+'。','Files brought in at the start: '+extra.map(x=>x.name).join(', ')+'.');
       put(key(id),m);put(index,[...ids,id]);return id;
@@ -438,7 +441,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
       const low=name.toLowerCase().replace(/\.+$/,'');
       // The same names the editor offers: seat, brand, and Desk.
       const found=m.members.filter(x=>x.active&&(x.seat===low||x.target===low||x.title.toLowerCase()===low||
-        low==='desk'&&x.seat==='triage'||(NAMES[x.target]||'').toLowerCase()===low));
+        low==='desk'&&x.seat==='triage'||low==='gemini'&&x.target==='agy'&&/^gemini-/i.test(x.model)||(NAMES[x.target]||'').toLowerCase()===low));
       const seatsFound=found.map(x=>'@'+x.seat).join(' ');
       need(found.length===1,found.length?'@'+name+' 对应多位成员，请用岗位名：'+seatsFound:'@'+name+' 不在本次讨论中',
         found.length?'@'+name+' matches several members; use a seat name: '+seatsFound:'@'+name+' is not in this discussion');
@@ -522,7 +525,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
     no_members:['没有在场成员，已暂停。','No members are present. Paused.'],
     project:['项目已暂停派发。','Project dispatch is paused.'],
     control:['项目的成员或控制状态已变化，请核对后点“继续”。','Seats or project controls changed. Check, then resume.'],
-    changed:['成员的模型、授权或第 4 档对应关系变了，已暂停。','A member’s model, permission or tier-4 mapping changed. Paused.'],
+    changed:['成员的模型、授权或思考等级变了，已暂停。','A member’s model, permission or effort setting changed. Paused.'],
     quota:['有成员额度到了停止线，已暂停。','A member reached a quota stop line. Paused.']
   };
   const stopWith=(m,state,reason,extra='')=>halt(m,state,reason,REASONS[reason][0]+extra,REASONS[reason][1]+extra);
@@ -561,7 +564,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
       }
       for(const [x,next] of checks){
         const member=o.members.find(y=>y.seat===x.seat);
-        if(member.binding!==next.binding||member.tier.effort!==next.tier.effort)system(o,member.title+' 的模型已换为 '+next.tier.model+'，'+(next.role?'档位 ':'第 4 档 ')+next.tier.effort+'。',member.title+' now uses '+next.tier.model+', '+(next.role?'level ':'tier 4 ')+next.tier.effort+'.');
+        if(member.binding!==next.binding||member.tier.effort!==next.tier.effort)system(o,member.title+' 的模型已换为 '+next.tier.model+'，'+'档位 '+T.label(next.tier.effort)+'。',member.title+' now uses '+next.tier.model+', '+'level '+T.label(next.tier.effort,true)+'.');
         Object.assign(member,{role:next.role,route:next.route,binding:next.binding,tier:next.tier,target:next.target,failed:0,note:''});
       }
       system(o,'继续讨论。','Discussion resumed.');
@@ -635,7 +638,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
       require('./usage.cjs').record({project:config.project,task:m.task,root:m.task,localId:call.id,attempt:1,at:call.finished,
         timeBasis:'receipt',phase:'discuss',target:member.target,source:'summon',location:'local',
         state:call.state==='not_sent'?'not_sent':call.state==='returned'?'returned':call.state==='failed'?'failed':'unknown',
-        bytes:call.bytes,model:result?.provider?.model||undefined,tokens:result?.tokens,semantics:result?.semantics});
+        bytes:call.bytes,model:call.actualModel||undefined,tokens:result?.tokens,semantics:result?.semantics});
     }catch{}
   }
   function finish(meetingId,callId,result){
@@ -646,7 +649,9 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
       if(!call||!open(call))return; // A receipt that was already closed.
       const member=m.members.find(x=>x.seat===call.seat);
       call.finished=now();
-      call.confirmed=result?.provider?.effort??null;
+      const observed=selection.observed(result?.provider);
+      call.actualModel=observed.model;
+      call.confirmed=observed.effort;
       call.tokens=result?.tokens;
       if(result?.searchEvidence)call.searched=result.searchEvidence;
       const late=m.state==='ended'||!member.active||call.topic!==m.topic.v;
@@ -665,7 +670,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
         // Never left the machine, so it costs nothing and nothing was read.
         call.state='not_sent';m.spent--;member.seen=call.seenBefore;member.turns--;
         // Held back by a pause or a change is not the member failing.
-        if(m.state==='running'&&member.active&&!late&&result?.reason!=='not_permitted')
+        if(m.state==='running'&&member.active&&!late)
           fail('没有发出（'+(result?.reason||result?.error||'未获准')+'）','Not sent ('+(result?.reason||result?.error||'not permitted')+')');
         entry={call,member};return;
       }
@@ -677,8 +682,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
       }
       call.state='returned';entry={call,member};
       // A model that reports another level or model did not do what was asked.
-      const actual=result.provider?.model;
-      if(call.confirmed&&call.confirmed!==call.requested.effort||actual&&actual!==call.requested.model&&!actual.startsWith('claude-'+call.requested.model))
+      if(!selection.matches(call.requested,result.provider))
         return fail('回执显示的模型或档位与请求不符，未公开','The receipt names another model or level; not published');
       const d=parse(result.output);
       if(!d)return fail('回复是空的','Empty reply');
@@ -733,28 +737,38 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
       const member=m.members.find(x=>x.seat===seat&&x.active),busy=m.calls.filter(open);
       if(!member||busy.length>=PARALLEL||busy.some(x=>x.seat===seat))return;
       const call={id:randomUUID(),seat,purpose,...(final?{final:true}:{}),web,topic:m.topic.v,state:'reserved',pid:process.pid,at:now(),expires:now()+CALL_MS,
-        requested:{target:member.target,model:member.tier.model,effort:member.tier.effort,tier:member.role?null:T.TIER},confirmed:null,
+        requested:{target:member.target,model:member.tier.model,effort:member.tier.effort,tier:null},confirmed:null,
         bytes:Buffer.byteLength(text),upTo:m.seq,seenBefore:member.seen};
       m.spent++;m.calls.push(call);
       member.seen=m.seq;member.turns++;member.lastTurn=call.at;
       return call;
     });
   }
-  function permit(meetingId,callId){
+  function permit(meetingId,callId,sharedInput){
     try{
       const paused=c.preferences().paused,generation=c.board().generation;
       return update(meetingId,m=>{
         const call=m.calls.find(x=>x.id===callId),member=call&&m.members.find(x=>x.seat===call.seat);
         if(closed||paused||generation!==m.generation||m.state!=='running'||call?.state!=='reserved'||!member.active||call.topic!==m.topic.v)return false;
+        if(sharedInput){
+          try{
+            if(!m.material||m.materialExpired||member.history!=='all'||m.scope!==scope())throw Error('grant changed');
+            require('./workspace-group.cjs').material({meta:{material:m.material}});
+          }catch{
+            m.materialExpired=true;m.state='paused';m.reason='changed';
+            system(m,'未看到源码 · 发送前资料已变化或授权到期，已暂停。','Source unseen. The file or grant changed before sending. Paused.');
+            return false;
+          }
+        }
         call.state='sent';return true;
       })===true;
     }catch{return false}
   }
   function shared(m){
-    if(!m.material)return undefined;
+    if(!m.material||m.materialExpired)return undefined;
     try{return require('./workspace-group.cjs').material({meta:{material:m.material}})}
     catch{
-      if(!m.materialExpired)update(m.id,o=>{o.materialExpired=true;system(o,'资料授权已到期或文件已变化，之后的调用不再发送资料。','The shared material expired or changed and is no longer sent.')});
+      if(!m.materialExpired)update(m.id,o=>{o.materialExpired=true;system(o,'未看到源码 · 资料授权已到期或文件已变化，之后的调用不再发送资料。','Source unseen. Shared material expired or changed and is no longer sent.')});
       return undefined;
     }
   }
@@ -763,7 +777,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
     const pin=seats().find(p=>p.name===seat);
     if(!pin||pin.state!=='idle'||skip(seat))return 'busy';
     if(c.board().blockedTargets.includes(pin.target)){stopWith(m,'paused','quota',' '+member.title);return 'stopped'}
-    // Asked again for every call: seat, permission and the tier-4 mapping.
+    // Asked again for every call: seat, permission and the effort setting.
     const now=await examine(seat);
     if(!now.ok||now.binding!==member.binding||now.tier.effort!==member.tier.effort||now.tier.model!==member.tier.model){
       const fresh=read(m.id);
@@ -773,11 +787,12 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
     const latest=read(m.id);
     if(closed||latest.state!=='running')return 'stopped';
     const speaking=latest.members.find(x=>x.seat===seat);
-    const route=config.routes.find(r=>r.id===member.tier.routeId);
+    const route=c.memberRoute?.(seat)||config.routes.find(r=>r.id===member.tier.routeId);
     // With shared files, the public record may quote them, so nothing in this meeting searches:
     // a query is sent to an outside search service.
     const web=searches(config,route,purpose)&&!latest.material&&!latest.added?.length&&!latest.bundle;
-    const files=[...(speaking.history==='all'&&shared(latest)||[]),...added(latest,speaking).map(f=>[f.name,f.text])];
+    const picked=purpose!=='digest'&&speaking.history==='all'&&shared(latest)||[];
+    const files=[...picked,...added(latest,speaking).map(f=>[f.name,f.text])];
     if(purpose==='digest'&&!unpacking(latest))return 'skipped';
     const text=prompt(latest,speaking,purpose,purpose!=='digest'&&files.length?files:undefined,{web,final});
     const call=reserve(m.id,seat,purpose,latest.topic.v,text,web,final);
@@ -787,7 +802,7 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
     const done=(async()=>{
       let result;
       try{
-        result=await send({runtime,route,tier:member.tier,text,id:call.id,signal:stop.signal,permit:()=>permit(m.id,call.id),seat,purpose,web});
+        result=await send({runtime,route,tier:member.tier,text,id:call.id,signal:stop.signal,permit:()=>permit(m.id,call.id,picked.length>0),seat,purpose,web});
       }catch{
         const state=read(m.id).calls.find(x=>x.id===call.id).state;
         result={state:state==='reserved'?'blocked':'unknown',reason:'check_original'};
@@ -805,7 +820,11 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
         if(c.preferences().paused){stopWith(m,'paused','project');break}
         if(c.board().generation!==m.generation){stopWith(m,'paused','control');break}
         if(scope()!==m.scope||!c.board().groups.some(g=>g.id===m.room&&!g.deleted&&!g.archived)){stopWith(m,'paused','control');break}
-        const unavailable=new Set(seats().filter(p=>p.state!=='idle'||skip(p.name)).map(p=>p.name));
+        const bound=seats();
+        if(m.members.some(x=>x.active&&!bound.some(p=>p.name===x.seat&&p.state!=='unavailable'))){
+          stopWith(m,'paused','changed');break;
+        }
+        const unavailable=new Set(bound.filter(p=>p.state!=='idle'||skip(p.name)).map(p=>p.name));
         const next=plan(m,unavailable);
         if(next.kind==='wait')break;
         if(next.kind==='pause'){stopWith(m,'paused',next.reason);break}
@@ -870,11 +889,11 @@ function launch(runtime,{schedule=()=>{},send=transport,catalogOf,skip=()=>false
     const say=text=>spelled(text,m.seq);
     const out=['# 自由讨论记录','','议题：'+m.topic.text,'状态：'+m.state+(m.reason?'（'+(REASONS[m.reason]?.[0]||m.reason)+'）':''),
       '模型调用：'+m.spent+' / '+m.limit,'','## 成员与档位','',
-      '| 成员 | 模型 | 请求档位 | 服务端确认 | 调用次数 |','|---|---|---|---|---|'];
+      '| 成员 | 请求模型 | 请求档位 | 回执档位 | 回执模型 | 调用次数 |','|---|---|---|---|---|---|'];
     for(const x of m.members){
       const calls=m.calls.filter(y=>y.seat===x.seat&&y.state!=='not_sent');
-      const confirmed=[...new Set(calls.map(y=>y.confirmed||'未回报'))].join('、')||'未调用';
-      out.push('| '+x.title+(x.role?'（'+ROLE_NAME[x.role][0]+'）':'')+(x.active?'':'（已退出）')+' | '+x.tier.model+' | '+(x.role?'沿用设置 ':'第 4 档 ')+x.tier.effort+' | '+confirmed+' | '+calls.length+' |');
+      const receipt=key=>[...new Set(calls.map(y=>y[key]||'未回报'))].join('、')||'未调用';
+      out.push('| '+x.title+(x.role?'（'+ROLE_NAME[x.role][0]+'）':'')+(x.active?'':'（已退出）')+' | '+x.tier.model+' | '+'沿用设置 '+T.label(x.tier.effort)+' | '+receipt('confirmed')+' | '+receipt('actualModel')+' | '+calls.length+' |');
     }
     const tokens=m.calls.reduce((n,x)=>n+(x.tokens?.total??0),0);
     out.push('','用量：'+(tokens?'客户端回报合计 '+tokens+' token（不完整）':'UNKNOWN'),'','## '+(m.summary?'归纳（'+titleOf(m,m.summary.by)+'，'+say(m.summary.id)+'）':'本地汇总（未调用模型）'),'',say(m.summary?m.summary.text:digest(m)),'','## 公开发言','');

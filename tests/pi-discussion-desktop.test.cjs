@@ -30,7 +30,7 @@ test('mode, preparation, start, interjection, end: nothing is called before star
   let d=w.view().discussion;
   assert.ok(d.on&&d.setup,JSON.stringify(w.log.findLast(x=>x.kind==='note')));
   assert.ok(d.checks.length>=2);
-  assert.ok(d.checks.filter(x=>x.ok).every(x=>/请求第 4 档 tier-4/.test(x.detail)&&/tier 4 = tier-4/.test(x.detail_en)));
+  assert.ok(d.checks.filter(x=>x.ok).every(x=>/请求档位 none/.test(x.detail)&&/requested level: none/.test(x.detail_en)));
   assert.equal(w.r.c.board().jobs.length,0,'checking calls nobody');
   await w.op('start',{topic:'角色为何会提出目标、决定等待或放弃？',files:''});
   await until(()=>w.view().discussion.state!=='idle'&&!w.view().discussion.setup);

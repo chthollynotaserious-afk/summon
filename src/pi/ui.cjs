@@ -35,14 +35,14 @@ async function execute(runtime,group,line,question,live,options={}){
   };
   const allow=kind=>{
     valid();
-    if(runtime.config.demo||line.trimStart().startsWith('/summon '))return false;
+    if((r.planning&&kind!=='kimi'||r.cards&&kind==='handoff')||runtime.config.demo||line.trimStart().startsWith('/summon '))return false;
     return options.access==='full'||options.access==='smart'&&['kimi','single'].includes(kind)||options.access==='kimi'&&kind==='kimi';
   };
   const own=id=>{
     const j=c.job(id);
     check((j.group||'default')===group,'请切回原群');return j;
   };
-  const r={...runtime,original:options.original,probe:options.probe,ui:true,group,dialog:options.dialog,...options.intent,
+  const r={...runtime,cards:!!options.teamDraft,original:options.original,probe:options.probe,ui:true,group,dialog:options.dialog,...options.intent,
     localReply(value){options.present?.('local');return value},
     timeline(value){options.present?.('timeline');return value},
     c:{...c,job:own,positions(name,route,scope){
@@ -52,9 +52,9 @@ async function execute(runtime,group,line,question,live,options={}){
   // In a chat window a ticket holds its own seat, not the whole project.
   const scope=()=>({...approval.scope(group,generation),seatOnly:true});
   let ticket;
-  function prepare(q,prior){
+  function prepare(q,prior,queued=false){
     checkedPrompt(q.prompt);
-    return approval.prepare(runtime,q,prior,scope());
+    return approval.prepare(runtime,q,prior,scope(),queued);
   }
   async function submit(q,prior){
     valid();
@@ -66,7 +66,7 @@ async function execute(runtime,group,line,question,live,options={}){
     const redo=!!prior&&q.phase==='rework';
     const brief={kind:redo?'redo':'send',seats:[p.brief],text:prior?.failure?'检查未通过，附失败证据回派原执行者，需重新复核。\n'+q.prompt:redo?q.prompt:line,...(redo&&ticket?{number:ticket.number}:{}),
       rounds:q.position==='triage'?r.dialog?.recent().length||0:0,earlier:!!r.continuation};
-    check((!q.turn&&!p.paid&&!r.continuation&&allow(kind))||await confirm((prior&&q.phase==='rework'?'按原话重做一次，使用原预算，旧版本将失效':p.plugins?'Lead 可用原生插件 · 禁止额外计费':kind==='kimi'?'发给 Desk · '+(p.brief.target==='kimi'?'Kimi':p.brief.model)+' · 仅本次只读文本':'仅本次只读文本')+'\n'+p.description,p.details,brief),'未授权，未派发');
+    check((!q.turn&&!p.paid&&!p.plugins&&!r.continuation&&allow(kind))||await confirm((prior&&q.phase==='rework'?'按原话重做一次，使用原预算，旧版本将失效':p.plugins?'Lead 可用原生插件 · 禁止额外计费':kind==='kimi'?'发给 Desk · '+(p.brief.target==='kimi'?'Kimi':p.brief.model)+' · 仅本次只读文本':'仅本次只读文本')+'\n'+p.description,p.details,brief),'未授权，未派发');
     if(r.continuation){
       const last=Math.max(0,...c.board().jobs.map(j=>j.number));
       check(r.continuation.active()&&Date.now()<r.continuation.expires&&
@@ -74,11 +74,83 @@ async function execute(runtime,group,line,question,live,options={}){
     }
     return runtime.submit(p.q,prior);
   }
+  // The project picker supplies names only. Access to bodies is a separate
+  // decision, scoped to this task and the listed routes, even in full mode.
+  async function sourceFor(root,chosen,goal,forced){
+    const policy=require('./desk-policy.cjs');
+    if(policy.denied.test(goal)&&options.repair)return {textOnly:true,userGoal:goal};
+    if(!options.repair&&!panel.needsSource([goal,...chosen.map(p=>p.ask)].join('。')))return;
+    const mode=!options.repair?'read':forced||(policy.scope(goal)==='execute'?'execute':
+      panel.needsSource(goal)||chosen.some(p=>panel.needsSource(p.ask))?'read':policy.scope(goal));
+    if(mode==='text')return options.repair?{textOnly:true,userGoal:goal}:undefined;
+    if(mode==='web'){
+      const seats=chosen.filter(x=>!x.blind&&r.seats().some(y=>y.name===x.seat&&y.web));
+      if(!seats.length)return {note:'任务需要你决策 · 当前成员不能联网，请提供公开资料',userGoal:goal};
+      check(await confirm('仅本次允许搜索公开资料 · '+seats.map(x=>x.seat).join('、'),goal),'未授权搜索');
+      return {web:true,userGoal:goal};
+    }
+    const directory=runtime.config.projectRoot;
+    const absent=why=>({note:'任务需要你决策 · '+panel.unseen(why),userGoal:goal});
+    if(!directory||runtime.config.demo||runtime.config.libraryOnly)return absent('未打开已授权的项目 / No workspace');
+    const selected=options.selected?.()||[],names=chosen.map(x=>x.seat);
+    const pins=c.modelSnapshot().pins;
+    const source={task:root.task,bindings:bindings(runtime,names),userGoal:goal,generation,
+      pins:Object.fromEntries(names.map(name=>[name,c.pinTag(pins[name])]))};
+    const rows=names.map(name=>({name,route:c.memberRoute(name),mode}));
+    const X=require('./workspace-group.cjs'),N=require('./workspace-native.cjs');
+    const unchanged=()=>{
+      valid();
+      const current=c.modelSnapshot().pins;
+      check(JSON.stringify(options.selected?.()||[])===JSON.stringify(selected)&&
+        names.every(name=>c.pinTag(current[name])===source.pins[name])&&
+        JSON.stringify(bindings(runtime,names))===JSON.stringify(source.bindings),'材料选择或成员授权已变化，未发送。');
+    };
+    let files=selected;
+    // Ask once for a host-side read. A member lacking a native workspace
+    // adapter receives the same bounded evidence as any other reader.
+    if(options.repair&&mode==='read'&&!files.length&&options.nativeTools){
+      let scan;
+      try{scan=N.discover(directory,goal)}catch{return absent('请打开包含源码的项目，或从项目文件页选择材料')}
+      const {plan}=scan,drive=require('./desk-drive.cjs'),settings=drive.settings(runtime.config,goal);
+      const archive=settings&&policy.workProduct(goal);
+      const title=(forced?'补充授权 · ':'')+'授权本单只读检索 · '+plan.paths.length+' 个文件 · '+plan.bytes+' bytes\n'+
+        directory+'\n'+plan.paths.join('、')+'\n仅本次在本机检索。仅分享匹配的带行号片段，跳过敏感行。有效期 1 小时，无目录写权限。'+(forced?'':'如受阻或本轮片段不足，同一成员可在原清单内扩展检索一次并重派，计入原预算。按缺口补读时仅向原成员返还其上次判断与缺口，附新增行，每次材料小于 42000 字节。Desk 可在本机对照引用行号，不获得额外文件。')+'\n'+
+        rows.map(x=>x.name+' · '+x.route.model).join('、')+(archive?'\n完成后仅归档最终报告到 '+settings.title+'，不归档源码或原始回件。':'');
+      check(await confirm(title,goal),'未授权只读检索，未发送。');
+      unchanged();
+      source.auto=true;
+      source.material=X.indexSources(scan,source,!!forced);
+      source.retryWithinScope=!forced;
+      source.retryPartial=!forced;
+      if(!forced)source.material.deltaConsent=1;
+      if(archive)source.archive=drive.destination(settings);
+      return source;
+    }
+    if(mode==='execute'&&!files.length)return absent('修改前请在项目文件页选择需要修改的文件，只生成隔离候选');
+    if(mode==='execute'&&names.length!==1)return absent('本次只允许一个成员生成隔离候选，请让 Desk 仅选择一名作者');
+    if(files.length&&mode==='read'){
+      const outline=X.outline(directory,files);
+      check(await confirm('授权本单只读材料 / Share selected files · '+outline.bytes+' UTF-8 bytes\n'+
+        files.join('、')+'\n仅下列成员，1 小时内有效。Desk 只收到回件。 / One task, one hour. Replies to Desk.\n'+
+        rows.map(x=>x.name+' · '+x.route.id+' · '+x.route.model).join('\n'),goal),'未授权材料，未发送。');
+      unchanged();
+      source.material=X.attach(directory,files,outline,source);
+    }else if(options.nativeTools&&rows.every(x=>!N.capability(x.route,mode))){
+      let draft;
+      try{draft=N.preview(directory,mode,files.length?files.join(','):'*')}catch{return absent('没有可授权的源码文件。请从项目文件页选择材料 / Select project files')}
+      if(!files.length&&/源码|代码|现状盘点|实现/.test(goal)&&!draft.paths.some(f=>/\.(?:c?js|ts|rs|py|go|java|cs|cpp|h|tsx|vue|jsx|kt|rb|php|c|mjs)$/i.test(f)))return absent('当前目录缺少可检查的项目源码，请打开源码项目或选择相关文件');
+      const [title,details]=N.card(draft,rows,'#'+root.number,chosen.length);
+      check(await confirm(title,details+'\n'+goal),'未授权原生只读调查，未发送。');
+      unchanged();
+      source.native=N.authorize(draft);
+    }else return absent('未选材料或原生读取不可用。请从项目 → 文件选择 / Select files in Project');
+    return source;
+  }
   // Follows the user's send setting, like any other hand-off. Facts about
   // this computer are outside that setting and are always shown first.
-  async function gather({parts,machine,more,goal,root,last,spent,workCap,fixed,context}){
-    const list=r.seats(),open=new Set(list.filter(x=>x.free).map(x=>x.name)),legacy=runtime.config.budget??8;
-    const pref=c.settings(),split=runtime.config.project==='summon-local-ai'||!!c.preferences().deskSettings;
+  async function gather({parts,machine,more,goal,root,last,spent,workCap,fixed,context,say}){
+    const list=r.seats(),open=new Set(list.filter(x=>x.free||x.waitable).map(x=>x.name)),legacy=runtime.config.budget??8;
+    const pref=c.settings(),split=runtime.config.project==='summon-desktop-opt-in'||!!c.preferences().deskSettings;
     const limits=split?{members:pref.day,kimi:Math.min(pref.kimi,pref.day+4),finish:0}:undefined;
     const budget=split?limits.members+limits.kimi:legacy;
     // Kimi's own calls share the task's budget. Keep one for the conclusion.
@@ -86,37 +158,129 @@ async function execute(runtime,group,line,question,live,options={}){
     if(fixed)check(chosen.length===parts.length&&budget-spent>parts.length&&(!limits||limits.kimi>spent),'指定分工超出剩余预算或成员不可用，未改派。');
     if(!chosen.length)return r.localReply('现在没有合适的空闲成员，没有召集。');
     check(!split||limits.kimi>=spent,'Desk 已达上限');
-    const alone=chosen.length===1&&(!more||budget-spent<2||limits?.kimi===spent);
+    const alone=!options.repair&&chosen.length===1&&(!more||budget-spent<2||limits?.kimi===spent);
     const facts=machine&&runtime.machine?text(await runtime.machine()).slice(0,1200):'';
     valid();
     // Children of Kimi's ticket: one task, one budget, one version.
-    const requests=panel.requests(chosen,{root,goal,facts,alone,list,workCap,fixed,context});
-    const prepared=requests.map((q,i)=>({...chosen[i],...prepare(q)}));
-    check(new Set(prepared.map(x=>x.sessionKey)).size===prepared.length,clarify);
+    const source=await sourceFor(root,chosen,goal);
+    if(source?.note&&options.repair){
+      try{c.closePosition(root.id)}catch{}
+      return r.localReply(source.note+'。未派发，请选择材料后重新提交。');
+    }
+    if(options.repair)more=true;
+    if(options.teamDraft&&!r.continuation){
+      check(chosen.length===parts.length,'分工中有不可用的成员或超出预算，请调整 / Check the team and budget');
+      const spec={managed:!!options.repair,group,goal,blindGoal:line,parts:chosen,source,context,facts,more,fixed,say,workCap,spent,at:last,
+        root:{id:root.id,task:root.task,version:root.version,number:root.number},desk:c.memberRoute('triage').id};
+      valid();
+      options.teamDraft(approval.proposal(runtime,spec,name=>options.sessions?.handles(name)));
+      return r.timeline('待确认 / Awaiting approval');
+    }
+    const requests=panel.requests(chosen,{root,goal,facts,alone,list,workCap,fixed,context,source},runtime);
+    const waiting=chosen.flatMap(p=>list.filter(x=>x.name===p.seat&&x.waitable));
+    const prepared=requests.map((q,i)=>({...chosen[i],...prepare(q,undefined,true)}));
+    check(!prepared.some(x=>x.blind&&x.sessionKey===root.sessionKey)&&
+      new Set(prepared.map(x=>x.sessionKey)).size===prepared.length,'共用客户端会话，不能独立处理或盲审。请调整本次分工。 / Shared client session. Please change the team.');
     const deskMeter=runtime.config.routes.find(x=>x.id===c.positions().find(y=>y.name==='triage')?.route)?.meter;
     const fee=deskMeter?require('./metered.cjs').label(deskMeter)+' · 含后续 Desk 调用\n':'';
-    const direct=!context&&!fixed&&!fee&&!prepared.some(x=>x.paid)&&!facts&&!r.continuation&&allow(alone?'handoff':'multiple');
-    check(direct||await confirm(fee+(limits?'成员最多 '+limits.members+' 次 · Desk 最多 '+limits.kimi+' 次\n':'')+'召集 '+chosen.map(p=>p.seat).join('、')+' 只读调研'+(alone?'一次':'，Desk 看过后可以追问他们，最多再用 '+(budget-spent)+' 次额度')+'\n'+prepared.map(x=>x.description).join('\n'),
+    const direct=!source&&!waiting.length&&!context&&!fixed&&!fee&&!prepared.some(x=>x.paid||x.plugins)&&!facts&&!r.continuation&&allow(alone?'handoff':'multiple');
+    check(direct||await confirm(fee+waiting.map(x=>x.name+' 排队等待 / Waiting · '+x.why+'\n').join('')+(limits?'成员最多 '+limits.members+' 次 · Desk 最多 '+limits.kimi+' 次\n':'')+'召集 '+chosen.map(p=>p.seat).join('、')+' 只读调研'+(alone?'一次':'，Desk 看过后可以追问他们，最多再用 '+(budget-spent)+' 次额度')+'\n'+prepared.map(x=>x.description).join('\n'),
       prepared.map(x=>x.details).join('\n\n'),{kind:'gather',seats:prepared.map((x,i)=>({...x.brief,ask:(x.blind?'独立盲审 · ':'')+(x.after?.length?'等待 '+x.after.join('、')+' · ':'')+x.ask,web:!!requests[i].web})),text:line,machine:facts,calls:alone?1:budget-spent}),'未授权，未派发');
-    check(Math.max(0,...c.board().jobs.map(j=>j.number))===last,'确认已失效，请重新提交');
-    if(!alone){
+    // Compatibility with renderers which still use a modal question.
+    // A counter increase on another task cannot invalidate this proposal.
+    check(requests.every((q,i)=>prepare(q,undefined,true).q.uiApproval.plan===prepared[i].q.uiApproval.plan),
+      '本次任务、成员或授权已变化，请重新确认');
+    function enqueue(){
       const cast=direct?list.filter(x=>!x.why||x.why==='额度不足').map(x=>x.name):chosen.map(p=>p.seat);
-      options.gathered({group,goal,limits,...(fixed?{fixed}:{}),context,root:{id:root.id,task:root.task},facts,parts:[],queue:chosen,at:last,
+      options.gathered({managed:!!options.repair,group,goal,limits,alone,source,...(fixed?{fixed}:{}),context,root:{id:root.id,task:root.task},facts,parts:[],queue:chosen,at:last,
         failed:parts.filter(p=>!chosen.includes(p)).map(p=>p.seat),cast,bindings:bindings(runtime,['triage',...cast]),
         budget,spent,round:1,got:[],missing:[],asked:0,workCap,desk:c.positions().find(p=>p.name==='triage')?.route});
-    }else{
+    }
+    if(!alone||waiting.length)enqueue();
+    else{
       check(!chosen[0].after?.length,'依赖不完整，未发送');
-      const now=prepare(requests[0]);
-      check(now.details===prepared[0].details,'preview changed');
-      await runtime.submit(now.q);
+      try{
+        const now=prepare(requests[0]);
+        check(now.details===prepared[0].details,'preview changed');
+        await runtime.submit(now.q);
+      }catch(e){
+        // If reservation won the race, its receipt is authoritative. Never
+        // create a second request when the first may have reached the CLI.
+        if(c.board().jobs.some(j=>j.task===root.task&&j.position===chosen[0].seat)||
+           !r.seats().find(x=>x.name===chosen[0].seat)?.waitable)throw e;
+        valid();enqueue();
+      }
     }
     r.dialog?.stage?.([]);
     return r.timeline('已安排');
   }
   check(line===text(line)&&line.isWellFormed()&&!/[\u200b-\u200f\u2060\ufeff]/u.test(line),'请移除隐藏字符');
   const input=line.trim();
+  const fix=/^(补充授权|拒绝补权)\s*#?(\d+)$/.exec(input);
+  if(fix&&options.repair&&!options.material&&!options.interject&&!options.probe)
+    return r.localReply(await options.repair(group,Number(fix[2]),fix[1]==='补充授权'?sourceFor:null));
   if(options.authorize)return options.authorize(confirm);
+  if(options.team&&!options.probe&&require('./drive-inbox.cjs').match(input)){
+    check(!options.material&&!options.interject&&!options.intent?.quote,'Drive 领单请单独发到普通会话，不附加文件或引用。');
+    return r.localReply(await require('./drive-inbox.cjs').command(runtime,group,input,confirm,options,valid));
+  }
+  if(options.team&&!options.probe){
+    const language=require('./watch-language.cjs'),kind=language.match(input);
+    if(kind){
+      check(!options.material&&!options.interject,'值守请单独发到普通会话，不附带引用或插话');
+      if(kind==='help')return r.localReply(language.help);
+      const watch=require('./watch-run.cjs');
+      if(kind==='status')return r.localReply(await watch.command(runtime,group,'/watch status',confirm,options));
+      if(kind==='stop'){
+        const run=watch.visible(runtime,group);
+        check(run?.room===group&&!run.end,'本会话没有正在进行的值守');
+        check(await confirm('仅停止本次值守 · '+run.source+'\n'+run.runId,'其他批次和手动任务不受影响。'),'未停止');
+        return r.localReply(await watch.command(runtime,group,'/watch stop '+run.runId,confirm,options));
+      }
+      const draft=language.parse(input);
+      if(!draft)return r.localReply(language.help);
+      return r.localReply(await watch.command(runtime,group,input,confirm,options,draft));
+    }
+  }
+  if(options.team&&!options.material&&!options.interject&&!options.probe&&input.startsWith('/watch '))
+    return r.localReply(await require('./watch-run.cjs').command(runtime,group,input,confirm,options));
+  if(options.team&&!options.material&&!options.interject&&!options.probe&&input.startsWith('/night run '))
+    return r.localReply(await require('./watch-run.cjs').command(runtime,group,'/watch '+input.slice(11),confirm,options));
+  const intent=!input.startsWith('/')&&!conversation.waiting.test(input)&&require('./assignments.cjs').intent(input);
+  if(intent==='hold'||intent==='talk'&&(!options.gathered||!r.config.triage))
+    return /[@＠]/.test(input)?clarify:'未派发，按讨论或待授权条件处理。若要执行，请另行澄清成员和任务。 / No task sent. To proceed, specify a member and task separately.';
+  if(options.nativeTools&&!options.material&&!options.interject&&!options.probe&&/^\/native(?:\s|$)/.test(input)){
+    const N=require('./workspace-native.cjs');
+    check(!runtime.config.demo&&runtime.config.projectRoot&&!runtime.config.libraryOnly,'请先打开已授权项目 / Open a workspace first');
+    const action=/^\/native\s+(apply|undo)\s+#?([1-9]\d*)$/.exec(input);
+    if(action)return r.localReply(await N.apply(runtime,own(Number(action[2])),action[1],confirm,valid));
+    const [,mode,to,files,goal]=/^\/native\s+(read|execute)\s+@?([\w.-]+)\s*\|\s*([^|]+)\|\s*([\s\S]+)$/.exec(input)||[];
+    check(goal?.trim(),'/native read work | src/index.js | 核对入口 / Inspect entry');
+    const target=to.toLowerCase(),pins=c.positions(),seat=target==='desk'?'triage':
+      pins.find(x=>x.name===target)?.name||require('./mentions.cjs').resolve({name:target},pins)||
+      (pins.find(x=>x.name==='triage')?.target===target?'triage':'');
+    check(seat&&pins.some(x=>x.name===seat&&x.state==='idle')&&!options.sessions?.handles(seat),'请选择唯一空闲成员 / Choose an idle seat');
+    const route=c.memberRoute(seat),reason=N.capability(route,mode);
+    check(!reason,reason);
+    const draft=N.preview(runtime.config.projectRoot,mode,files.trim());
+    const [title,details]=N.card(draft,[{name:seat,route,mode}],seat);
+    const prompt=N.prompt(draft)+'正文放在 text 字段中。目标 / Goal: '+goal;
+    checkedPrompt(prompt);
+    check(await confirm(title,details+'\n'+prompt),'未授权，未发送 / Not authorized');
+    valid();
+    const s=N.authorize(draft),nativeGrant=N.issue(s,seat,route);
+    const p=prepare({task:randomUUID(),position:seat,nativeGrant,phase:seat==='triage'?'plan':'discuss',prompt});
+    const j=await runtime.submit(p.q);
+    options.present?.('timeline');
+    return '#'+j.number+' · '+seat+' · '+j.state;
+  }
   if(options.team&&!options.material&&!options.interject&&!options.probe&&r.config.triage){
+    const native=/^\/group\s+(read|execute)\s+([^|]+)\|\s*([\s\S]+)$/.exec(input);
+    if(native){
+      const [,mode,files,goal]=native;
+      check(!require('./assignments.cjs').discussionOnly(goal),'包含待授权条件或讨论示例，未派发。');
+      return r.localReply(await options.team.start(goal.trim(),group,confirm,valid,{line:goal.trim(),native:mode,files:files.trim()}));
+    }
     if(/^\/group patch(?:\s|$)/.test(input)){
       const [,files,sub,tasks,goal]=/^\/group patch\s+([^|]+)\|([^|]+)\|([^|]+)\|([\s\S]+)$/.exec(input)||[];
       check(goal,'/group patch 文件 | 目录 | 命令 | 分工');
@@ -124,6 +288,8 @@ async function execute(runtime,group,line,question,live,options={}){
     }
     if(/^\/thread\s/.test(input)){const done=await options.team.threads.command(input,group,confirm,valid);options.thread?.(done.id);return r.localReply('已更新讨论串')}
     const localGroups=options.team.all().filter(g=>g.room===group);
+    const tool=/^\/group ([\da-f]{8}) tool ([\w.-]+)$/.exec(input);
+    if(tool)return r.localReply(await options.team.tool(tool[1],tool[2],group,confirm,valid));
     const act06=/^\/group ([\da-f]{8}) (apply|undo|redo|retry)(?: (.+))?$/.exec(input);
     if(act06){
       const [,id,op,rel]=act06,g=localGroups.find(o=>o.id===id&&o.meta.patch);
@@ -154,6 +320,10 @@ async function execute(runtime,group,line,question,live,options={}){
       check(d.length<5&&require('./group.cjs').safe(input),'待办过长或含敏感数据');
       options.dialog.stage([...d,input]);return r.localReply('已暂存项目需求，尚未派发。说“组队开工”并点名分工，确认后启动。');
     }
+    const sourceTask=panel.needsSource(input)&&
+      !/(?:不|无需|不用|禁止|不要)(?:读取|访问|查阅|使用工具|盘点|调查)|(?:只|仅)(?:讨论|文本)|[？?]$/.test(input);
+    if(sourceTask&&/^(?:请)?(?:让\s*)?(?:Kimi|Desk)\s*(?:自主|自行)?分工[，,：:\s]/i.test(input))
+      return r.localReply(await options.team.start(input,group,confirm,valid,{line:input,preferred:true,native:'read',files:'*',selected:options.selected?.()}));
     const start=/^(?:\/group\s+start\s+|(?:请)?(?:组队开工|组队完成|组队协作|开启协作组|多人协作开工)[\s:：，,]*)([\s\S]+)$/.exec(input);
     if(start&&/暂不|暂时不|先不|别执行|不要开工|不要派单|只讨论|仅讨论|[?？]$/.test(input))
       return r.localReply('仅讨论，未组队或派发。');
@@ -163,7 +333,7 @@ async function execute(runtime,group,line,question,live,options={}){
       const current=start[1].trim();
       const follow=draft.length||conversation.supplement.test(current)||/^(?:按|沿用|照|根据|依照)(?:刚才|上面|前面|之前|已有|原|已确认)/.test(current)||hist.at(-1)?.[2]==='clarify';
       const goal=follow&&conversation.context(hist,'确认开工，'+current,draft.length?{goal:draft[0]}:undefined,false,true)||current;
-      const reply=await options.team.start(goal,group,confirm,valid);
+      const reply=await options.team.start(goal,group,confirm,valid,sourceTask?{line:current,preferred:true,native:'read',files:'*',selected:options.selected?.()}:undefined);
       options.clearDraft?.();return r.localReply(reply);
     }
     if(/^\/group(?:\s|$)/.test(input)){
@@ -198,6 +368,32 @@ async function execute(runtime,group,line,question,live,options={}){
     if(input==='目录读取能力'&&!options.material&&!options.interject){
       options.present?.('folder');
       return require('./folder-turn.cjs').describe(runtime,options);
+    }
+    if(options.material?.document){
+      const explicit=/^[@＠]desk(?=[\s:：])/i.test(input);
+      const task=explicit?input.slice(5).replace(/^[\s:：]+/,''):input;
+      // A selected document already has a two-step DS -> Desk approval
+      // flow. Recognise only its literal name, never a generic delegation.
+      const relay=/^(?:(?:请|麻烦)\s*)?(?:(?:让|由|用)\s*)?(?:DS|DeepSeek)\s*(?:来|帮忙)?代读(?:一下)?/i.exec(task);
+      let goal=task;
+      if(relay){
+        const rest=task.slice(relay[0].length)
+          .replace(/[，,。\s]*(?:然后|再|并|并且|读完后|后)?\s*(?:把|将)?\s*(?:结果|摘要|内容)?\s*(?:告诉|发给|交给|转给|给)\s*Desk[。！!\s]*$/i,'').trim();
+        check(!/[@＠]|\b(?:ds|deepseek|claude|codex|agy|gemini|kimi|desk|lead|work|review)\b|等我|确认后|同意|批准|别|不要|不许|禁止|假如|假设|如果|除非|转发|告诉|派单|发给|交给|转给|等到|待命/i.test(rest),
+          '代读仅限所选文件交给 DS，再由 Desk 根据摘要回答。请单独说明其他要求。');
+        const ask=rest.replace(/^[，,：:\s]+/,'');
+        goal=ask&&require('./relay-review.cjs').policy(ask).review?ask:'请概述所选文件'+(ask?'，'+ask:'');
+      }
+      if(!mentions(goal,c.positions(),true).length){
+        check(goal&&!require('./folder-reader.cjs').request(goal),'请只提交所选文件和问题，不附加其他路径。');
+        options.markFolder?.(true);
+        const selected=options.material.document();
+        const auto=!relay&&!explicit&&require('./desk-policy.cjs').deliver.test(goal)&&
+          (/审计|交叉核验|工单|验收报告|综合评估|多角度|复杂任务/.test(goal)||require('node:fs').statSync(selected.folder).size>=4000);
+        const request={...selected,goal,delegate:!auto};
+        return require('./folder-turn.cjs').run({request,r,runtime,options:{...options,material:undefined},confirm,prepare,valid});
+      }
+      check(!explicit,'请单独点名 Desk 或一位成员。');
     }
     const request=require('./folder-reader.cjs').request(input);
     if(request){
@@ -243,7 +439,7 @@ async function execute(runtime,group,line,question,live,options={}){
       '当前群没有执行中的任务，请用普通发送');
     const position=names[0];
     const p=prepare({position,prompt:input,background:true,phase:position.startsWith('review')?'review':'execute'});
-    check(!p.paid&&allow('single')||await confirm('插话 · 另发独立只读单，不修改原任务，不附带历史\n'+p.description,p.details,{kind:'aside',seats:[p.brief],text:line}),'取消插话');
+    check(!p.paid&&!p.plugins&&allow('single')||await confirm('插话 · 另发独立只读单，不修改原任务，不附带历史\n'+p.description,p.details,{kind:'aside',seats:[p.brief],text:line}),'取消插话');
     return JSON.stringify(await runtime.submit(p.q));
   }
   if(/^\/summon\s/.test(input)){
@@ -293,6 +489,12 @@ async function execute(runtime,group,line,question,live,options={}){
     r.dialog.stage(lines);
     return r.localReply('已在本窗口暂存需求，未派单。十分钟内说“确认，开始吧”可继续，同一群重新打开后仍可继续。');
   }
+  if(draft.length&&intent==='roles'){
+    const update=[...draft,input];
+    check(update.join('\n').length<=7000&&require('./group.cjs').safe(input),'分工修改过长或含敏感信息，未保存。');
+    r.dialog.stage(update);
+    return r.localReply('已更新草案中的分工，未派发。 / Draft assignments updated. No work started.');
+  }
   if(draft.length){
     if(conversation.supplement.test(input)||conversation.followup(input)==='start')r.draft=draft;
     else if(!conversation.progressQuery(input))r.dialog.stage([]);
@@ -302,6 +504,10 @@ async function execute(runtime,group,line,question,live,options={}){
   if(/^恢复$/.test(input))check(await confirm('确认恢复项目派发，不重发原单',undefined,{kind:'resume'}),'已取消');
   if(options.gathered&&r.config.triage&&!input.startsWith('/')){
     const list=r.seats(),assign=require('./assignments.cjs');
+    if(['talk','roles','propose'].includes(intent)){
+      r.planning=intent==='propose'?'propose':'talk';
+      return require('./commands.cjs').intake(r,input,confirm);
+    }
     let fixed=assign.parse(input,list);
     if(r.draft){
       const original=r.draft.map(v=>v.replace(new RegExp(conversation.waiting.source,'g'),'')).join('\n');
@@ -322,6 +528,10 @@ async function execute(runtime,group,line,question,live,options={}){
       }
     }
     if(fixed)return require('./commands.cjs').intake({...r,assignment:fixed},input,confirm);
+    if(r.draft?.some(v=>assign.intent(v)==='roles')||!/[@＠]/.test(require('./mentions.cjs').visible(input).text)&&!compatible(input,{pins:c.positions()})){
+      r.planning='propose';
+      return require('./commands.cjs').intake(r,input,confirm);
+    }
   }
   const kimi=/^[@＠](?:desk|kimi)[ \t:：]+([\s\S]+)$/i.exec(input);
   if(kimi&&(!/^[@＠]kimi/i.test(input)||c.positions().some(p=>p.name==='triage'&&p.target==='kimi'))&&r.config.triage&&!/[@＠]/.test(kimi[1]))return require('./commands.cjs').intake(r,kimi[1],confirm,{direct:true});
@@ -342,7 +552,10 @@ async function execute(runtime,group,line,question,live,options={}){
         return r.localReply(conversation.progressText.work_capacity_reached);
       const serial=pair?.serial;
       const search=/^(?:本次)?(?:使用)?原生搜索[：:\s]+(\S[\s\S]*)$/.exec(pair?.body||input.replace(/^[@＠][\w.-]+[\s，,:：]*/,''));
-      const prepared=names.map(position=>prepare({position,prompt:search?search[1]:serial?pair.body:input,background:names.length>1,
+      const plugins=/^(?:本次)?(?:使用)?原生插件[：:\s]+(\S[\s\S]*)$/.exec(input.replace(/^[@＠][\w.-]+[\s，,:：]*/,''));
+      if(plugins)check(names.length===1&&names[0]==='lead'&&c.memberRoute('lead').pluginLead,'当前客户端未授权原生插件 / Plugin grant unavailable');
+      const prepared=names.map(position=>prepare({position,prompt:plugins?plugins[1]:search?search[1]:serial?pair.body:input,background:names.length>1,
+        ...(plugins?{leadPlugins:true}:{}),
         ...(search?{nativeSearch:true}:{}),
         phase:position.startsWith('review')?'review':'execute'}));
       check(new Set(prepared.map(x=>x.sessionKey)).size===names.length,clarify);

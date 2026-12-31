@@ -6,7 +6,8 @@ const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),os
 const {spawn}=require('node:child_process');
 const base=path.resolve(__dirname,'..'),win=process.platform==='win32';
 const args=process.argv.slice(2),demo=args.includes('--demo');
-const start=args[0]==='--serve'?args.slice(1):args;
+const recovering=args[0]==='--recover';
+const start=args[0]==='--serve'||recovering?args.slice(1):args;
 const preview=fs.existsSync(path.join(base,'PREVIEW-VERSION'));
 if(preview){
   for(const k of Object.keys(process.env))if(/^SUMMON_/i.test(k))delete process.env[k];
@@ -80,11 +81,11 @@ function projectWindow(folder){
     child.once('close',code=>code===0?resolve():failed());
   });
 }
-function service(config,reply){
+function service(config,reply,recovery){
   const {attach,instance}=require('../src/pi/desktop.cjs');
   const {runtime}=require('../src/pi/runtime.cjs');
   const file=program(),{address:addr,release}=instance(config);
-  if(!release)return activate(addr,reply);
+  if(!release)return recovery?reply('owned'):activate(addr,reply);
   let r,gui,updates,session,shutting=false,attached=false,opening=false;
   const seat=require('../src/pi/window-slot.cjs').slot(require('../src/pi/workspace.cjs').recentsHome());
   // Another project takes the window. This core keeps its tasks running and
@@ -107,6 +108,7 @@ function service(config,reply){
     if(shutting)return;
     shutting=true;
     done('closed');
+    r?.nightGuard?.close();
     session?.close();
     // The place is free only once this window is really gone.
     if(gui&&gui.child.exitCode===null){
@@ -197,21 +199,50 @@ function service(config,reply){
   server.listen(addr,()=>{
     try{
       updates=require('../src/pi/desktop-update.cjs').manager({
-        root:base,args:args.slice(1),offline:process.env.SUMMON_DESKTOP_OFFLINE==='1'
+        root:base,args:args.slice(1),offline:recovering||process.env.SUMMON_DESKTOP_OFFLINE==='1'
       });
       if(managed)require('../src/pi/desktop-project.cjs').initialize(config,managed);
       r=runtime(config);
-      if(!demo&&!preview)r.refreshQuota=pool=>require('../src/pi/autofresh.cjs').refresh(config.project,[pool]);
-      if(!preview)require('../src/pi/autofresh.cjs').start(config);
+      if(!config.demo&&!preview)r.refreshQuota=pool=>require('../src/pi/autofresh.cjs').refresh(config.project,[pool]);
+      if(!config.demo&&!preview)require('../src/pi/autofresh.cjs').start(config);
+      if(!config.libraryOnly)r.nightGuard=require('../src/pi/night-guard.cjs').supervisor(config,start,()=>{
+        if(!shutting&&session)try{session.refresh()}catch{}
+      },body=>{if(gui)gui.write({kind:'note',fields:[],title:'值守守护',body,panel:false})},recovery?.depth||0);
       if(demo&&!r.c.positions().length){
         r.c.positions('lead','demo-codex');
         r.c.positions('review','demo-claude');
       }
-      open(reply);
-    }catch{reply('核心初始化失败，请检查项目和账本');server.close()}
+      if(recovery){
+        require('../src/pi/night-guard.cjs').validate(recovery,config);
+        session=attach(r,()=>{},shutdown,updates,projectWindow);
+        session.refresh(true);
+        attached=true;
+        reply('recovered');
+        const idleCheck=setInterval(()=>{
+          if(gui||opening||shutting)return clearInterval(idleCheck);
+          try{if(session.idle()){clearInterval(idleCheck);shutdown()}}catch{}
+        },3000);
+        idleCheck.unref();
+      }else open(reply);
+    }catch{reply('核心初始化失败，请检查项目和账本');shutdown()}
   });
 }
 async function main(){
+  if(recovering&&start[0]==='--batch'){
+    check(process.send&&start.length===2&&/^[a-f0-9-]{36}$/.test(start[1]),'无效群聊批次');
+    const recovery=await new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('值守恢复交接过期')),10000);
+      process.once('message',message=>{clearTimeout(timeout);resolve(message)});
+    });
+    const config=readConfig();
+    if(process.env.SUMMON_PROJECT_ROOT)config.projectRoot=process.env.SUMMON_PROJECT_ROOT;
+    require('../src/pi/night-guard.cjs').validate(recovery,config,start[1]);
+    const r=require('../src/pi/runtime.cjs').runtime(config);
+    require('../src/pi/watch-host.cjs').serve(r,start[1],msg=>{
+      if(process.connected)process.send(msg,()=>process.disconnect());
+    },recovery.depth);
+    return;
+  }
   if(args[0]==='--health'&&args.length===2){
     const {installedAt}=require('../src/pi/desktop-update.cjs');
     check((preview?fs.readFileSync(path.join(base,'PREVIEW-VERSION'),'utf8').trim():installedAt(base).version)===args[1]);
@@ -223,9 +254,9 @@ async function main(){
     return;
   }
   check(local||managed||start.length===0||start.length===1&&demo,'node scripts/desktop.cjs [--demo | --project <absolute directory> | --workspace <absolute directory>]');
-  check(!args.includes('--serve')||process.send,'请通过启动器打开桌面');
+  check(!args.includes('--serve')&&!recovering||process.send,'请通过启动器打开桌面');
   // A plain double-click returns to the window that is already open.
-  if(process.env.SUMMON_WINDOW_ANY==='1'&&!args.includes('--serve')){
+  if(process.env.SUMMON_WINDOW_ANY==='1'&&!args.includes('--serve')&&!recovering){
     delete process.env.SUMMON_WINDOW_ANY;
     if((await require('../src/pi/window-slot.cjs').slot(require('../src/pi/workspace.cjs').recentsHome()).ask('show'))?.ok)return console.log('已唤起原窗口。');
   }
@@ -240,8 +271,13 @@ async function main(){
     require('../src/pi/native-memory.cjs').directory(config.projectRoot);
   }
   program();
-  if(args.includes('--serve')){
-    service(config,msg=>{if(process.connected)process.send(msg,()=>process.disconnect())});
+  if(args.includes('--serve')||recovering){
+    const recovery=recovering?await new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('值守恢复交接过期')),10000);
+      process.once('message',message=>{clearTimeout(timeout);resolve(message)});
+    }):undefined;
+    if(recovering)require('../src/pi/night-guard.cjs').validate(recovery,config);
+    service(config,msg=>{if(process.connected)process.send(msg,()=>process.disconnect())},recovery);
     return;
   }
   const child=spawn(process.execPath,[__filename,'--serve',...args],{

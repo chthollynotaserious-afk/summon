@@ -8,7 +8,26 @@ use std::thread;
 
 #[derive(Default, Clone, Deserialize)]
 #[serde(default)]
+pub struct TeamSeat {
+    pub seat: String, pub client: String, pub model: String, pub effort: String,
+    pub route: String, pub billing: String, pub ask: String, pub why: String,
+    pub adjustable: bool, pub after: Vec<String>, pub blind: bool, pub web: bool, pub waiting: String,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct TeamDraft {
+    pub id: String, pub text: String, pub desk: String, pub available: Vec<String>, pub seats: Vec<TeamSeat>,
+    pub calls: u32, pub material: String, pub facts: String, pub locked: bool, pub blocked: bool, pub notice: String,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
 pub struct Item {
+    pub draft: Option<TeamDraft>,
+    pub cli: String,
+    pub model: String,
+    pub effort: String,
     pub handoff: bool,
     pub group_en: String,
     pub impression: String,
@@ -75,6 +94,15 @@ pub struct Quota {
     pub five: Option<f32>,
     pub fresh: bool,
     pub held: bool,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct PoolReport {
+    pub name: String,
+    pub stamp: String,
+    pub state: String,
+    pub meters: Vec<Quota>,
 }
 
 // Facts resolved by the host for a short approval card. Never parsed out of
@@ -189,6 +217,7 @@ pub struct View {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Frame {
     State(Box<View>),
+    Models(super::models::Catalog),
     Workspace { page:String, heading:String, context:String, preview:String, items:Vec<Item>, #[serde(default)] filters:Vec<Item>, #[serde(default)] buttons:Vec<Item>, #[serde(default)] hint:String, #[serde(default)] send:String, #[serde(default)] draft:Option<String>, #[serde(default)] live:bool },
     Question {
         id: String,
@@ -207,6 +236,12 @@ pub enum Frame {
         summary: String,
         #[serde(default)]
         fields: Vec<Item>,
+        #[serde(default)]
+        technical: Vec<Item>,
+        #[serde(default)]
+        trail: Vec<Item>,
+        #[serde(default)]
+        pools: Vec<PoolReport>,
     },
     Catalog {
         stage: String,

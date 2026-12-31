@@ -2,9 +2,11 @@
 
 mod composer;
 mod guide;
+mod models;
 mod labels;
 mod language;
 mod launcher;
+mod portrait;
 mod presentation;
 mod preview;
 mod reports;
@@ -25,7 +27,7 @@ use wire::{Frame, Item, Meet, MeetItem, Pipe, View};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { App, Ask, Row, Meter, Fragment, ClientDraft, Choice, ComposeMode, TextPart, MeetButton, MeetView } from "ui/app.slint";
+    export { App, Portrait, Ask, Row, TeamEntry, Meter, PoolGroup, Fragment, ClientDraft, Choice, ComposeMode, TextPart, MeetButton, MeetView, ModelChoice } from "ui/app.slint";
 }
 
 fn meter(q: &wire::Quota) -> Meter {
@@ -53,11 +55,21 @@ fn ticket_state(tag: &str) -> &'static str {
     }
 }
 
+fn report_row(item: &Item) -> Row {
+    let mut r = row(item);
+    if matches!(item.key.as_str(), "markdown" | "section") {
+        r.parts = typography::markdown(item.body.as_str());
+    }
+    r
+}
 fn row(item: &Item) -> Row {
     Row {
         // Interpret the host's existing status before any display translation.
         state: ticket_state(&item.tag).into(),
         key: item.key.as_str().into(),
+        cli: item.cli.as_str().into(),
+        model: item.model.as_str().into(),
+        effort: item.effort.as_str().into(),
         impression: item.impression.as_str().into(),
         legacy_note: item.legacy_note,
         note_key: item.note_key.as_str().into(),
@@ -94,6 +106,7 @@ fn row(item: &Item) -> Row {
         actual: item.actual.as_str().into(),
         doing: item.doing.as_str().into(),
         waited: waited(item.since),
+        ..Default::default()
     }
 }
 fn waited(since: f64) -> i32 {
@@ -465,6 +478,7 @@ fn member(app: &App, s: &View, seat: &str) {
 
 #[derive(Default)]
 struct Display {
+    models: models::Editor,
     view: Option<Box<View>>,
     catalog: presentation::Catalog,
     update_label: String,
@@ -478,6 +492,7 @@ impl Display {
     fn receive(&mut self, app: &App, frame: Frame) {
         let english = app.get_english();
         match frame {
+            Frame::Models(catalog) => self.models.receive(app, catalog),
             Frame::State(s) => {
                 if s.group != app.get_group().as_str() || app.get_notice().is_empty() {
                     self.note = None;
@@ -727,8 +742,17 @@ impl Display {
                 if let Some(text) = draft { app.set_project_goal(text.into()); }
                 app.set_modal("project".into());
             }
-            Frame::Note { title, body, panel, summary, fields } => {
-                app.set_receipt_fields(ModelRc::new(VecModel::from(fields.iter().map(row).collect::<Vec<_>>())));
+            Frame::Note { title, body, panel, summary, fields, technical, pools, trail } => {
+                app.set_quota_refreshing(false);
+                app.set_receipt_trail(ModelRc::new(VecModel::from(trail.iter().map(row).collect::<Vec<_>>())));
+                app.set_receipt_fields(ModelRc::new(VecModel::from(fields.iter().map(report_row).collect::<Vec<_>>())));
+                app.set_technical_fields(ModelRc::new(VecModel::from(technical.iter().map(report_row).collect::<Vec<_>>())));
+                app.set_report_pools(ModelRc::new(VecModel::from(pools.iter().map(|pool| PoolGroup {
+                    name: pool.name.as_str().into(),
+                    stamp: pool.stamp.as_str().into(),
+                    state: pool.state.as_str().into(),
+                    meters: ModelRc::new(VecModel::from(pool.meters.iter().map(meter).collect::<Vec<_>>())),
+                }).collect::<Vec<_>>())));
                 app.set_summary(summary.into());
                 app.set_expanded_report(false);
                 if !matches!(title.as_str(),"任务详情" | "任务进度") {
@@ -891,6 +915,29 @@ impl Display {
                     );
                 }
             }
+            "team-model" => {
+                if let Some((id, seat)) = arg.split_once('|')
+                    && let Some(person) = self.view.as_ref().and_then(|v| v.jobs.iter()
+                        .filter_map(|j| j.draft.as_ref()).find(|d| d.id == id))
+                        .and_then(|d| d.seats.iter().find(|s| s.seat == seat && s.adjustable))
+                {
+                    app.set_model_seat(Row {
+                        key: seat.into(), title: seat.into(), cli: person.client.as_str().into(),
+                        model: person.model.as_str().into(), effort: person.effort.as_str().into(),
+                        proposal: id.into(), ..Default::default()
+                    });
+                    app.set_modal("models".into());
+                    self.models.act(app, pipe, "open", "model");
+                }
+            }
+            op if op.starts_with("team-") => {
+                if let Some((id, seat)) = arg.split_once('|') {
+                    pipe.send(json!({"action":"team","group":group,"op":&op[5..],"id":id,"seat":seat}));
+                }
+            }
+            op if op.starts_with("models-") => {
+                self.models.act(app, pipe, &op[7..], arg);
+            }
             "handoff" => pipe.send(json!({"action":"handoff","group":group,"id":arg})),
             // The Windows file dialog; what it returns arrives like a dropped file.
             "meet" if arg == "addfile" => {
@@ -975,7 +1022,7 @@ impl Display {
                 if !arg.starts_with("/summon show ") && !arg.starts_with("/summon check ") {
                     app.set_ticket("".into());
                 }
-                let mut request = json!({"action":"send","line":arg,"group":group,"interject":!stop && action=="interject"});
+                let mut request = json!({"action":"send","line":arg,"group":group,"teamCards":true,"interject":!stop && action=="interject"});
                 let quote = app.get_quote();
                 if !stop && action != "send" && !quote.key.is_empty() {
                     let number = quote.key.parse::<u64>().ok().filter(|_| {
@@ -1252,7 +1299,10 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_language(mode.into());
     app.set_reduced_motion(reduced_motion());
     composer::bind(&app);
-    app.set_version(env!("CARGO_PKG_VERSION").into());
+    app.global::<Portrait>().on_render(portrait::render);
+    app.global::<Portrait>()
+        .on_round(|who, image, size| portrait::round(&who, image, size));
+    app.set_version(concat!(env!("CARGO_PKG_VERSION"), " · Snapshot 3.0").into());
     if guide::first() {
         app.set_guide_step(1);
     }

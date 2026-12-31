@@ -15,7 +15,7 @@ function sample(){
     fs.writeFileSync(path.join(dir,n),s);
   return dir;
 }
-function fixture(t,answers){
+function fixture(t,answers,ds=false){
   const dir=sample(),frames=[],sent=[],project='folder-'+(++seq);
   function route(id){
     return {id,target:id,location:'cli',model:'model-'+id,effort:'default',
@@ -23,13 +23,17 @@ function fixture(t,answers){
       online:true,authorized:true,readOnlyVerified:true,noExtraCost:true,billing:'subscription',tools:['text'],pinnedOnly:true};
   }
   const routes=[route('pine'),route('elm')],config={routes,project,triage:true,clientsEnabled:true,clientRevision:hash(project)};
+  if(ds)routes.push({id:'reader',target:'ds',model:'opencode-go/deepseek-v4.1-flash',effort:'low',
+    location:'local',authorized:true,online:true,readOnlyVerified:true,billing:'subscription',
+    tools:['text'],pinnedOnly:true,pool:'go',expiresAt:Date.now()+3600000});
   const c=controller(config);
-  c.installClients(routes,config.clientRevision);
-  c.positions('triage','pine');c.positions('work','elm');
+  c.installClients(routes.filter(x=>x.cli),config.clientRevision);
+  c.positions('triage','pine');c.positions('work',ds?'reader':'elm');
   const w=attach({c,config,async submit(q,prior){
     const j=c.reserve({...q,viaPi:true},prior);assert(c.claim(j.id)&&c.permit(j.id));
     sent.push(q);
-    return c.receive(j.id,{state:'returned',output:JSON.stringify(answers.shift())});
+    const sentAnswer=answers.shift();
+    return c.receive(j.id,{state:'returned',output:sentAnswer?.rawText??JSON.stringify(sentAnswer)});
   }},x=>frames.push(x),()=>{});
   w.refresh(true);t.after(w.close);
   let i=0;
@@ -94,6 +98,27 @@ test('folder Desk delegates approved subset to a text member then summarizes; no
   assert.equal(d.c.job(3).task,d.c.job(1).task);
   assert(d.sent.every(x=>!x.web&&!x.prompt.includes(d.dir)&&!x.prompt.includes('synthetic')));
   assert(!JSON.stringify(d.c.job(1)).includes('sample-A'));
+});
+test('a complex document prompts Desk for its own plan and archives only the final approved answer',win,async t=>{
+  const d=fixture(t,[plan,{rawText:'计算结果'},reply]);
+  const drive=require('../src/pi/desk-drive.cjs'),captured=[];
+  t.mock.method(drive,'settings',()=>({title:'private'}));
+  t.mock.method(drive,'archive',async(_,goal,j,text)=>{captured.push([j.number,text]);return 'Drive 已归档并核对'});
+  await d.start('请交叉核验并交付报告，分析风险，复算成本，查找根因和修补方案。读取“'+d.dir+'”');
+  assert.match(d.last('question').message,/private/);
+  await d.answer(true);
+  assert.match(d.last('question').details,/第一步使用 gather/);
+  assert.doesNotMatch(d.last('question').details,/不需要协作就直接给结论/);
+  await d.answer(true);await d.answer(true);
+  assert.deepEqual(captured,[]);
+  await d.answer(true);
+  assert.deepEqual(captured,[[3,reply.reply]]);
+  assert.deepEqual(d.sent.map(x=>x.position),['triage','work','triage']);
+});
+test('complexity never overrides the refusal of a member handoff',win,async t=>{
+  const d=fixture(t,[plan]);await d.start('请交叉核验，分析风险，复算成本，查找根因，提交报告。阅读“'+d.dir+'”');
+  await d.answer(true);await d.answer(true);await d.answer(false);
+  assert.equal(d.sent.length,1);
 });
 test('folder local preview is never dispatched, even with a Desk',win,async t=>{
   const d=fixture(t,[]);await d.start('仅本地预览 "'+d.dir+'"');await d.answer(true);
@@ -217,4 +242,127 @@ test('desktop test failure prompts before repair, then demands fresh tests and a
   assert.equal(d.c.job(2).verification?.state,'passed');
   await send('/summon review 2');await d.answer(true);
   assert(d.c.job(2).accepted);assert.equal(d.sent.length,2);
+});
+async function dropQuestion(d,body,line='请总结要点'){
+  const file=path.join(d.dir,'a.txt');
+  fs.writeFileSync(file,body);
+  await d.act('drop',{path:file});
+  const p=d.last('local');
+  assert.equal(p?.stage,'preview',d.last('note')?.body);
+  await d.act('use',{id:p.id});
+  await d.act('send',{line,citation:p.id});
+  return file;
+}
+test('relay cross-check shares approved DS evidence, never fills missing text from the source',win,async t=>{
+  const rawText=['主张｜1. 三个生产缺陷','依据｜备选单 #84、#93 由同一人提交。',
+    '依据｜不存在的来源已核实。','缺口｜缺第二页'].join('\n');
+  const d=fixture(t,[{rawText},{action:'chat',reply:'1. 部分待核。F1 行2 只显示两张单，无法确定缺陷数。'}],true);
+  const line='请让 DS 代读，逐条核对一句草稿。90 字内写证据。';
+  await dropQuestion(d,'1. 三个生产缺陷\n备选单 #84、#93 由同一人提交。\nUNSELECTED-SENTENCE',line);
+  assert.match(d.last('question').message,/可能含原句/);
+  await d.answer(true);assert.match(d.last('question').details,/取证员/);
+  await d.answer(true);assert.equal(d.sent.length,1);
+  const preview=d.last('question');
+  assert.match(preview.message,/独立核对/);
+  assert.doesNotMatch(preview.details,/UNSELECTED-SENTENCE|请概述所选文件/);
+  await d.answer(true);
+  assert.equal(d.sent.length,2);
+  assert.deepEqual(d.sent.map(x=>x.position),['work','triage']);
+  assert(preview.details.includes(d.sent[1].prompt));
+  const handoff=JSON.parse(d.sent[1].prompt.split('\n').at(-1));
+  const proof=handoff.回件[0];
+  assert.deepEqual(proof.本机定位.map(r=>r.出处),['F1·行1','F1·行2']);
+  assert.equal(proof.本机定位[1].行内不同井号数,2);
+  assert.deepEqual(proof.未定位或缺口,['依据｜不存在的来源已核实。','缺口｜缺第二页']);
+  assert(!handoff.资料&&!proof.摘要);
+  assert.match(d.sent[1].prompt,/上限 90 字/);
+  assert.match(JSON.stringify(d.frames),/摘录定位 2 条.*条号 1\/1.*1 条未定位/);
+});
+test('relay cross-check rejects stale or refused extracts without a second call',win,async t=>{
+  for(const changed of [true,false]){
+    const d=fixture(t,[{rawText:'依据｜数量为七'}],true);
+    const file=await dropQuestion(d,'数量为七','请核对事实');
+    await d.answer(true);await d.answer(true);
+    assert.match(d.last('question').message,/独立核对/);
+    if(changed)fs.writeFileSync(file,'数量为九');
+    await d.answer(changed);
+    assert.equal(d.sent.length,1);
+  }
+});
+test('an unsupported review stays distinguishable from a verified quotation; no repair charge',win,async t=>{
+  const d=fixture(t,[{rawText:'未经定位的推断'},reply],true);
+  await dropQuestion(d,'仅此一行，其余未提供。','独立核对两项，最多 6 字');
+  await d.answer(true);await d.answer(true);await d.answer(true);
+  assert.equal(d.sent.length,2);
+  assert.match(d.sent[1].prompt,/未定位或缺口/);
+  assert.doesNotMatch(d.sent[1].prompt,/其余未提供/);
+  assert.match(d.last('state').jobs.find(x=>x.local&&x.title==='Summon').body,/无可定位摘录.*请核对 2 条是否齐全.*正文超限/);
+  assert.equal(d.c.job(2).output,JSON.stringify(reply));
+});
+test('drop DS batches use separate approvals and only notes reach Desk',win,async t=>{
+  const d=fixture(t,['note-A','note-B',reply],true);
+  await dropQuestion(d,'RAW-MARKER https://example.org '+'a'.repeat(9000));
+  assert.match(d.last('question')?.message||'',/DS/,d.last('note')?.body);
+  await d.answer(true);
+  assert.match(d.last('question').details||'',/RAW-MARKER/,d.last('note')?.body);
+  await d.answer(true);await d.answer(true);
+  assert.deepEqual(d.sent.map(x=>x.position),['work','work'],d.last('note')?.body);
+  const q=d.last('question');
+  assert.match(q.details,/note-A/);assert.match(q.details,/note-B/);
+  assert.doesNotMatch(q.details,/RAW-MARKER|example.org/);
+  await d.answer(true);
+  assert.equal(d.sent[2]?.position,'triage',d.last('note')?.body);
+  assert(d.sent.every(x=>!x.web&&!x.prompt.includes(d.dir)));
+  assert(d.last('state').jobs.some(j=>j.title==='Desk'&&j.body.includes('已整理')));
+  assert.match(JSON.stringify(d.frames),/DS 代读 #1、#2/);
+});
+test('drop DS refuses forwarding and respects changed and sensitive files',win,async t=>{
+  const d=fixture(t,['evidence'],true);
+  await dropQuestion(d,'small','@Desk 请读一下');
+  await d.answer(true);await d.answer(true);await d.answer(false);
+  assert.equal(d.sent.length,1,d.last('note')?.body);
+  const file=await dropQuestion(d,'another');
+  await d.answer(true);fs.writeFileSync(file,'replacement');await d.answer(true);
+  assert.equal(d.sent.length,1);
+  await dropQuestion(d,'token=synthetic');await d.answer(true);
+  assert.match(d.last('note').body,/敏感/);assert.equal(d.sent.length,1);
+});
+test('drop DS never substitutes another member',win,async t=>{
+  const d=fixture(t,[]);
+  await dropQuestion(d,'sample');
+  assert.match(d.last('note').body,/DeepSeek/);assert.equal(d.sent.length,0);
+});
+for(const line of ['请让 DS 代读夜班合单','让ds代读，然后把结果告诉desk','@Desk 请由 DeepSeek 代读，列出附件的要求']){
+  test('selected document recognizes explicit relay wording / '+line,win,async t=>{
+    const d=fixture(t,['relay-note',reply],true);
+    await dropQuestion(d,'relay-marker',line);
+    assert.match(d.last('question')?.message||'',/DS/,d.last('note')?.body);
+    await d.answer(true);await d.answer(true);await d.answer(true);
+    assert.deepEqual(d.sent.map(x=>x.position),['work','triage']);
+    assert.match(d.sent[0].prompt,/relay-marker/);
+    assert.doesNotMatch(d.sent[1].prompt,/relay-marker/);
+    assert.match(d.sent[1].prompt,/relay-note/);
+  });
+}
+for(const line of ['不要让 DS 代读','请让 DS 代读后转给 @Claude','请让 DS 代读，等我同意再转给 Desk','假设让 DS 代读','请让 DS 代读，别告诉 Desk']){
+  test('document relay never erases a veto, condition or another addressee / '+line,win,async t=>{
+    const d=fixture(t,['relay-note',reply],true);
+    await dropQuestion(d,'relay-marker',line);
+    assert.equal(d.sent.length,0);
+    assert.equal(d.last('question'),undefined);
+  });
+}
+test('drop DS local preview, substitution and budget checks precede any call',win,async t=>{
+  const d=fixture(t,[],true);
+  await dropQuestion(d,'https://example.org','仅本地预览');
+  await d.answer(true);
+  assert.match(d.last('note').body,/example.org/);
+  const file=await dropQuestion(d,'z'.repeat(9000));
+  fs.writeFileSync(file,'replacement');
+  await d.answer(true);
+  assert.match(d.last('note').body,/变化/);
+  d.config.budget=2;
+  await dropQuestion(d,'x'.repeat(9000));await d.answer(true);
+  assert.match(d.last('note').body,/上限/);
+  assert.equal(d.sent.length,0);
 });

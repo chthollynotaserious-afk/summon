@@ -439,7 +439,7 @@ export component Clients inherits VerticalLayout {
                         changed-value(t) => { root.draft.model = t; } }
                     Field { label: L.t("档位", "Effort"); hint: L.t("例如 low", "e.g. low"); value: root.draft.effort;
                         changed-value(t) => { root.draft.effort = t; } }
-                    Field { label: L.t("档位序号", "Tier"); hint: "1–8"; value: root.draft.tier;
+                    Field { label: L.t("授权层级", "Access tier"); hint: "1–8"; value: root.draft.tier;
                         changed-value(t) => { root.draft.tier = t; } }
                 }
                 CheckBox {
@@ -470,7 +470,7 @@ export component Clients inherits VerticalLayout {
                     CheckBox { text: "Lead"; checked: root.draft.lead; toggled => { root.draft.lead = self.checked; } }
                     CheckBox { text: "Work"; checked: root.draft.work; toggled => { root.draft.work = self.checked; } }
                     CheckBox { text: "Review"; checked: root.draft.review; toggled => { root.draft.review = self.checked; } }
-                    Small { text: L.t("Work 限第 1 档", "Work requires tier 1"); }
+                    Small { text: L.t("按授权范围使用", "Within granted access"); }
                     Rectangle { horizontal-stretch: 1; }
                 }
                 Text { color: Ink.mute; font-size: 12px; wrap: word-wrap;

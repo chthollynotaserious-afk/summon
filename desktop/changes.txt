@@ -1,2 +1,2 @@
-可以跟随系统语言，也可随时切换简体中文和 English。进度直接查本群记录，回复和检查结果分开显示。Windows 使用单个顶栏。旧版的本机复核工具需要重新核对账号和程序。
-Follow your system language or switch between English and Simplified Chinese. Check progress in the current group and see which replies have been checked. Windows uses one title bar. Review older local CLI profiles before using them.
+快照 3.0 支持 Desk 分工与补充授权、分开归档成果和报告、查看自由讨论历史，并改进了 Markdown 排版。
+Snapshot 3.0 adds Desk delegation, permission follow-ups, separate result and report archives, discussion history and improved Markdown rendering.

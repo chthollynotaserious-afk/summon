@@ -388,3 +388,118 @@ test('G08 changes cannot erase a published result after project pause, workspace
  assert.match(w.last('note').body,/function sum/);
 });
 
+
+test('07 desktop takes over a draft once, keeps the independent reviewer',async t=>{
+ const {r,all,seen}=fixture('take07',(d,p,data)=>p==='work'&&!data.handoff?{status:'partial',text:'function sum(a,b){',remaining:'return a+b'}:d);
+ r.c.positions('review','B');
+ const w=desktop(r);t.after(w.win.close);
+ await w.send('/group start Work: implement sum [fallback=lead], Review: blind review');
+ await until(w,()=>all()[0]?.phase==='published',all);
+ assert.deepEqual(seen.map(x=>x.seat),['triage','work','lead','review','triage']);
+ assert.equal(seen[2].data.partial,'function sum(a,b){');
+ assert.equal(seen[2].data.handoff.remaining,'return a+b');
+ assert.equal(all()[0].items[0].by,'lead');
+});
+test('07 one native syntax check returns to the author',async t=>{
+ const {r,all,seen}=fixture('native07',(d,p,data)=>p==='work'&&!data.receipt?{status:'blocked',text:'export const n=1',help:{action:'node-check',input:'draft',reason:'syntax',expected:'exit'}}:d);
+ const w=desktop(r);t.after(w.win.close);
+ await w.send('/group start Work 做模块，Lead 盲审');
+ const g=await (async()=>{await until(w,()=>all()[0]?.reason?.includes('requested'),all);return all()[0]})();
+ await w.send('/group '+g.id+' tool work');assert.ok(!w.last('note'),JSON.stringify(w.last('note')));
+ await until(w,()=>all()[0]?.phase==='published',all);
+ assert.deepEqual(seen.map(x=>x.seat),['triage','work','work','lead','triage']);
+ assert.equal(seen[2].data.receipt.exit,0);
+});
+
+test('07 no extra wake on success, no takeover by blind reviewer',async t=>{
+ const {r,all,seen}=fixture('normal07');
+ r.c.positions('review','B');
+ const w=desktop(r);t.after(w.win.close);
+ await w.send('/group start Work 做接口 [fallback=review]，Review 盲审');
+ assert.equal(all().length,0);
+ await w.send('/group start Work 做接口 [fallback=lead]，Review 盲审');
+ await until(w,()=>all()[0]?.phase==='published',all);
+ assert.deepEqual(seen.map(i=>i.seat),['triage','work','review','triage']);
+ assert.equal(all()[0].events.some(e=>e.type.startsWith('tool-')),false);
+});
+for(const mode of ['denied','unsupported','budget','route','unknown','stop','changed'])test('07 tool fence '+mode,async t=>{
+ const {r,all,seen}=fixture('fence07'+mode,(d,p)=>p==='work'?{status:'blocked',text:'let a=4',
+   help:{action:mode==='unsupported'?'inventory-only':'node-check',input:'draft',reason:'check',expected:'exit'}}:d);
+ const H=require('../src/pi/group-help.cjs'),real=H.adapter;
+ let calls=0;
+ t.mock.method(H,'adapter',name=>name==='node-check'?{label:'fixture',run(){
+   calls++;throw Error('lost receipt');
+ }}:real(name));
+ let w=desktop(r);t.after(()=>w.win.close());
+ await w.send('/group start Work 做模块，Lead 盲审');
+ await until(w,()=>all()[0]?.reason?.includes(mode==='unsupported'?'unsupported':'requested'),all);
+ const id=all()[0].id,cmd='/group '+id+' tool work';
+ if(mode==='stop')await w.send('STOP');
+ if(mode==='budget')G.update(id,o=>o.budget=o.spent);
+ await w.send(cmd,()=>{
+   if(mode==='route')G.update(id,o=>o.meta.bindings.work='drift');
+   if(mode==='changed')G.update(id,o=>o.items[0].partial='changed');
+   return mode!=='denied';
+ });
+ if(mode==='unknown'){
+   assert.equal(all()[0].items[0].action.state,'unknown');
+   G.update(id,o=>o.items[0].action.state='started');
+   w.win.close();w=desktop(r);
+   assert.equal(all()[0].items[0].action.state,'unknown');
+ }
+ if(mode==='denied')assert.equal(all()[0].items[0].action.state,'denied');
+ if(!['changed','route'].includes(mode))await w.send(cmd);
+ assert.equal(calls,mode==='unknown'?1:0);assert.equal(seen.length,2);
+});
+test('07 confirmed process failure switches once, late finish cannot replace the new author',async t=>{
+ const {r,all,seen}=fixture('fail07');r.c.positions('review','B');
+ const normal=r.submit;
+ let old;
+ r.submit=async q=>{
+   if(q.position!=='work')return normal(q);
+   const j=r.c.reserve({...q,viaPi:true});assert.ok(r.c.claim(j.id)&&r.c.permit(j.id));
+   old=all()[0].items[0].lease;
+   return r.c.receive(j.id,{state:'failed',reason:'process_exit',source:'offline'});
+ };
+ const w=desktop(r);t.after(w.win.close);
+ await w.send('/group start Work 做接口 [fallback=lead]，Review 盲审');
+ await until(w,()=>all()[0]?.phase==='published',all);
+ assert.equal(G.finish(all()[0].id,old,'late'),false);
+ assert.equal(all()[0].items[0].by,'lead');
+ assert.match(seen[1].data.handoff.draft,/No draft/);
+});
+
+test('07 a Review seat may finish when a different session is blind',async t=>{
+ const {r,all,seen}=fixture('review07',(d,p,data)=>p==='work'&&!data.handoff?{status:'blocked',text:'draft'}:d);
+ r.c.positions('review','B');r.c.positions('review.b','C');
+ const w=desktop(r);t.after(w.win.close);
+ await w.send('/group start DS 做接口 [fallback=review]，Review.b 盲审');
+ await until(w,()=>all()[0]?.phase==='published',all);
+ assert.deepEqual(seen.map(s=>s.seat),['triage','work','review','review.b','triage']);
+});
+test('07 a second unsuccessful draft hands off within the existing return limit',async t=>{
+ let rejects=0;
+ const {r,all,seen}=fixture('redo07',(d,p)=>p==='review'&&rejects++<2?{...d,pass:false,note:'fix output'}:d);
+ r.c.positions('review','B');
+ const w=desktop(r);t.after(w.win.close);
+ await w.send('/group start Work 做接口 [fallback=lead]，Review 盲审');
+ await until(w,()=>all()[0]?.phase==='published',all);
+ assert.deepEqual(seen.filter(i=>i.phase==='work').map(i=>i.seat),['work','work','lead']);
+ assert.equal(all()[0].returns,2);
+});
+test('07 unknown worker retained until original confirmed failed',async t=>{
+ const {r,all}=fixture('lost07');r.c.positions('review','B');
+ const normal=r.submit;
+ r.submit=async q=>{
+   if(q.position!=='work')return normal(q);
+   const j=r.c.reserve({...q,viaPi:true});assert.ok(r.c.claim(j.id)&&r.c.permit(j.id));
+   return r.c.receive(j.id,{state:'unknown',reason:'inspect_original'});
+ };
+ const w=desktop(r);t.after(w.win.close);
+ await w.send('/group start Work 做接口 [fallback=lead]，Review 盲审');
+ await until(w,()=>all()[0]?.reason?.includes('未知'),all);
+ assert.equal(all()[0].spent,2);
+ r.c.reconcile(all()[0].items[0].lease.job,{state:'failed',evidence:'process_exit',confirmed:true});
+ await until(w,()=>all()[0]?.phase==='published',all);
+ assert.equal(all()[0].items[0].by,'lead');
+});

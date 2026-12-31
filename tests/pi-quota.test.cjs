@@ -41,3 +41,18 @@ test('Codex app-server reports used percent, reset in seconds, never infers a co
   await assert.rejects(q.updateCodex('test',async()=>({primary:{usedPercent:-2}}),now+1));
   assert.equal(result.fresh,true);
 });
+
+test('a changed pin blocks even a read-only refresh before launching AGY or Codex',async t=>{
+  const old=process.env.SUMMON_PI_PIN_FILE;
+  process.env.SUMMON_PI_PIN_FILE=path.join(process.env.SUMMON_ROOM_HOME,'fixture.json');
+  const seen=[];
+  t.mock.method(require('../src/pi/windows-pin.cjs'),'approved',target=>{seen.push(target);return false});
+  try{
+    await assert.rejects(q.update('blocked'),/AGY client changed/);
+    await assert.rejects(q.updateCodex('blocked'),/Codex client changed/);
+    assert.deepEqual(seen,['agy','codex']);
+  }finally{
+    if(old==null)delete process.env.SUMMON_PI_PIN_FILE;
+    else process.env.SUMMON_PI_PIN_FILE=old;
+  }
+});

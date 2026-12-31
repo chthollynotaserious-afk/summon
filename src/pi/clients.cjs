@@ -69,15 +69,23 @@ function digest(file,kind,cache){
 }
 function programKind(executable,script){
   const file=(script||executable).replace(/\\/g,'/').toLowerCase();
+  if(/\/claude(?:\.exe)?$/.test(file))return 'claude';
+  if(/\/opencode(?:\.exe)?$/.test(file))return 'opencode';
   if(/\/(?:kimi(?:[-_](?:cli|code))?(?:\.exe)?|@moonshot-ai\/kimi-(?:cli|code)\/.+)$/.test(file))return 'kimi';
   if(/\/(?:qwen(?:\.exe)?|@qwen-code\/qwen-code\/cli(?:-entry)?\.js)$/.test(file))return 'qwen';
   if(/\/(?:codex(?:\.exe)?|@openai\/codex\/bin\/codex\.js)$/.test(file))return 'codex';
 }
-function preset(kind,model){
-  if(!['codex','qwen'].includes(kind))return;
+function preset(kind,model,effort='default'){
+  if(!['codex','claude','qwen','opencode'].includes(kind))return;
+  check(slug(effort),'invalid effort');
+  if(kind==='opencode'){
+    check(token(model)&&publicName(model)&&/^[a-z0-9][a-z0-9_-]*\/[a-z0-9]/i.test(model)&&!/^opencode-go\//i.test(model),'Go must use an authorized Go seat');
+    return ['run','--standalone','--model',model+(effort==='default'?'':'#'+effort),'--format','json','--agent','summon-text'];
+  }
   check(token(model)&&publicName(model)&&/^[a-z0-9]/i.test(model),'请填写有效型号。');
-  if(kind==='codex')
-    return ['exec','--ephemeral','--ignore-user-config','--sandbox','read-only','--skip-git-repo-check','--color','never','--model',model,'-'];
+  if(kind==='codex')return require('../codex.cjs').readOnlyArgs({model,effort});
+  if(kind==='claude')return ['--print','--model',model,...require('../selection.cjs').flags({target:'claude',model,effort}),
+    '--output-format','json','--restricted','--strict-mcp-config','--tools=','--disable-slash-commands','--no-session-persistence'];
   if(kind==='qwen')
     return ['--model',model,'--approval-mode','plan','--output-format','text','--telemetry=false','--core-tools','none'];
 }
@@ -150,14 +158,20 @@ function proposed(file,input){
       shape(v,['id','model','effort','tier','args']);
       check([v.id,v.model,v.effort].every(publicName)&&slug(v.id)&&!names.has(v.id)&&token(v.model)&&slug(v.effort)&&Number.isInteger(v.tier)&&v.tier>=1&&v.tier<=8,'invalid client variant');
       names.add(v.id);
-      const fixed=!native&&preset(kind,v.model);
+      if(kind==='opencode')check(protocol==='text'&&v.model.split('/')[0]===c.variants[0].model.split('/')[0],'another provider requires separate billing approval');
+      const fixed=!native&&preset(kind,v.model,v.effort);
       const exact=fixed&&!c.args?.length&&JSON.stringify(v.args)===JSON.stringify(fixed);
-      check(!fixed||exact,'Codex 和 Qwen Code 仅支持固定只读参数。');
-      const args=[...(script?(python?['-I',script]:[script]):[]),...argv(c.args??[]),...(exact?fixed:argv(v.args??[]))];
+      // Historic Codex manifests are still readable for a deliberate upgrade.
+      // Their sandbox allowed shell reads and is never run in discussion mode.
+      const legacy=!exact&&kind==='codex'&&!native&&!c.args?.length&&JSON.stringify(v.args)===
+        JSON.stringify(['exec','--ephemeral','--ignore-user-config','--sandbox','read-only','--skip-git-repo-check','--color','never','--model',v.model,'-']);
+      const legacyClaude=kind==='claude'&&!native&&!exact;
+      check(!fixed||exact||legacy||legacyClaude,'Codex、Claude、OpenCode 和 Qwen Code 仅支持固定只读参数。');
+      const args=[...(script?(python?['-I',script]:[script]):[]),...argv(c.args??[]),...(exact?fixed:legacy?v.args:argv(v.args??[]))];
       // Session commands have a fixed protocol vocabulary, reviewed with
       // the executable. Only a verified native id or project can vary.
       if(native)check(!c.args?.length&&!v.args?.length,'session flags are fixed');
-      const cli={id,label,profile,protocol,roles,tier:v.tier,identity,seal,...(kind?{overnightConsent:true}:{})};
+      const cli={id,label,profile,protocol,roles,tier:v.tier,identity,seal,...(kind?{kind,overnightConsent:true,...(script?{wrapper:true}:{})}:{}),...(legacy||legacyClaude?{legacyPreset:true}:{})};
       const route={id:id+'.'+v.id,target:id,location:'cli',model:v.model,effort:v.effort,cli,tools:['text'],
         pool:'cli-'+identity.slice(0,24),pinnedOnly:true,authorized:c.enabled===true,readOnlyVerified:c.readOnly===true,
         ...(meter?{meter}:{}),billing:meter?'metered':c.subscription==='no-overage'?'subscription':'unknown'};

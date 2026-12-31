@@ -45,6 +45,9 @@ fn member_body(raw: &str) -> String {
 // What this member is doing, in one line. The state comes from the host.
 fn activity(item: &Item, english: bool) -> String {
     let say = |zh: &str, en: &str| if english { en } else { zh }.to_owned();
+    if let Some((zh, en)) = item.doing.strip_prefix("hold:").and_then(|x| x.split_once('|')) {
+        return say(zh, en);
+    }
     // In a meeting the member list shows what each one is doing there.
     if let Some((zh, en)) = item.doing.strip_prefix("meet:").and_then(|x| x.split_once('|')) {
         return say(zh, en);
@@ -57,6 +60,7 @@ fn activity(item: &Item, english: bool) -> String {
         "done" => say("做完了，等你看", "Done. Ready for you"),
         "bad" => say("没收到结果", "No result received"),
         "held" => say("额度不够，先停下来了", "Paused. Low quota"),
+        "off" if !item.route.is_empty() => say("原绑定失效，点击核对", "Check invalid binding"),
         "off" => say("还没设置，点这里选一个", "Not set up. Select to choose"),
         _ => say("空闲", "Free"),
     }
@@ -64,6 +68,48 @@ fn activity(item: &Item, english: bool) -> String {
 
 fn localized(item: &Item, kind: List, english: bool) -> Row {
     let mut r = translated(item, kind, english);
+    if let Some(d) = item.draft.as_ref().filter(|_| matches!(kind, List::Chat)) {
+        r.proposal = d.id.as_str().into();
+        r.plan_notice = d.notice.as_str().into();
+        r.plan_blocked = d.blocked;
+        r.plan_available = ModelRc::new(VecModel::from(d.available.iter().map(|x| x.as_str().into()).collect::<Vec<_>>()));
+        r.plan_goal = d.text.as_str().into();
+        let limit = if english { format!("Up to {} more calls", d.calls) } else { format!("最多再用 {} 次调用", d.calls) };
+        let material = match d.material.as_str() {
+            "仅本单文字 / Task text only" => if english { "Task text only" } else { "仅本单文字" },
+            scope => scope,
+        };
+        let mut meta = vec![format!("Desk · {}", d.desk), format!("{limit} · {material}")];
+        if d.locked {
+            meta.push(if english { "File access is tied to these routes. Start a new request to change models." }
+                      else { "材料授权限定了本次路线。更换模型请重新发起并授权。" }.to_owned());
+        }
+        if !d.facts.is_empty() { meta.push(d.facts.clone()); }
+        r.plan_meta = meta.join("\n").into();
+        r.plan_seats = ModelRc::new(VecModel::from(d.seats.iter().map(|s| {
+            let mut notes = vec![];
+            if !s.why.is_empty() { notes.push(s.why.clone()); }
+            if s.blind { notes.push(if english { "Blind review" } else { "独立盲审" }.to_owned()); }
+            if !s.after.is_empty() {
+                notes.push(format!("{} {}", if english { "After" } else { "等待" },s.after.join(", ")));
+            }
+            if s.web { notes.push(if english { "Web search" } else { "可联网搜索" }.to_owned()); }
+            if !s.waiting.is_empty() { notes.push(s.waiting.clone()); }
+            let effort = match s.effort.as_str() {
+                "" | "default" => if english { "CLI default" } else { "由 CLI 决定" },
+                level => level,
+            };
+            let billing = if !english && s.billing == "subscription" { "订阅" } else { &s.billing };
+            super::TeamEntry {
+                adjustable: s.adjustable,
+                seat: s.seat.as_str().into(),
+                heading: format!("{} · {} · {}",s.seat,s.client,s.route).into(),
+                choice: format!("{} · {} · {}",s.model,effort,billing).into(),
+                assignment: s.ask.as_str().into(),
+                notes: notes.join(" · ").into(),
+            }
+        }).collect::<Vec<_>>()));
+    }
     if english && matches!(kind, List::Chat) && item.local && item.key.starts_with("group-") && !item.group_en.is_empty() {
         r.display_body = item.group_en.as_str().into();
         r.parts = super::typography::code_parts(&r.display_body);
@@ -109,11 +155,7 @@ fn localized(item: &Item, kind: List, english: bool) -> Row {
                 }
                 _ => item.full.as_str().into(),
             };
-            r.parts = if item.tag == "meet" {
-                super::typography::meet_parts(&r.display_body)
-            } else {
-                super::typography::code_parts(&r.display_body)
-            };
+            r.parts = super::typography::markdown(&r.display_body);
         }
         _ => {}
     }
@@ -130,11 +172,7 @@ fn translated(item: &Item, kind: List, english: bool) -> Row {    if matches!(ki
             } else {
                 &result.display_body
             };
-            result.parts = if item.tag == "meet" {
-                super::typography::meet_parts(shown)
-            } else {
-                super::typography::code_parts(shown)
-            };
+            result.parts = super::typography::markdown(shown);
         }
         return result;
     }
@@ -387,6 +425,37 @@ pub fn inventory(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn team_card_preserves_assignment_and_scope_in_chat_only() {
+        use slint::Model;
+        let item: Item = serde_json::from_value(serde_json::json!({
+            "draft":{"id":"confirmed-version", "available":["review"], "text":"goal",
+            "seats":[{"seat":"work","client":"OpenCode Go","ask":"current role",
+            "model":"moon/long-version","effort":"default","after":["lead"],"adjustable":true}]}
+        })).unwrap();
+        for english in [true,false] {
+            let chat = localized(&item, List::Chat, english);
+            assert_eq!(chat.proposal, "confirmed-version");
+            let person = chat.plan_seats.row_data(0).unwrap();
+            assert!(person.adjustable && person.notes.contains("lead"));
+            assert!(person.choice.contains(if english { "CLI default" } else { "由 CLI 决定" }));
+            assert_eq!(person.assignment, "current role");
+            assert_eq!(chat.plan_available.row_data(0).unwrap(), "review");
+            assert!(localized(&item, List::Ticket, english).proposal.is_empty());
+        }
+    }
+
+    #[test]
+    fn shared_client_shows_the_ticket_until_it_is_closed() {
+        let row = Item {
+            mood: "done".into(),
+            doing: "hold:#8 已交回，待结单 · lead|#8 Awaiting closure · lead".into(),
+            ..Default::default()
+        };
+        assert_eq!(activity(&row, false), "#8 已交回，待结单 · lead");
+        assert_eq!(activity(&row, true), "#8 Awaiting closure · lead");
+    }
 
     #[test]
     fn statuses_use_stable_identifiers_and_never_translate_originals() {

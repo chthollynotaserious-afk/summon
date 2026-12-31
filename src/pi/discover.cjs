@@ -2,7 +2,7 @@
 // Inspect names and npm shims only. Never run a candidate to identify it.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {randomUUID}=require('node:crypto');
-const {external,programKind,preset}=require('./clients.cjs');
+const {external}=require('./clients.cjs');
 const {within}=require('./desktop-project.cjs');
 const names=['claude','ollama','codex','gemini','qwen','kimi','opencode','aider','llm','deepseek','agy'];
 const allowed=/^[a-z0-9][\w.-]{0,60}$/i;
@@ -51,13 +51,8 @@ function candidates(config,env=process.env,home=os.homedir()){
         external(executable,'executable');
         if(seen.has(script||executable))continue;
         seen.add(script||executable);
-        const kind=programKind(executable,script);
-        const models=kind==='codex'&&script?[]:kind==='qwen'?['qwen3.7-plus','qwen3.6-plus']:kind==='codex'?['gpt-6.3-astra','gpt-5.4']:[];
-        const variants=models.length?models.map(model=>({model,effort:'default',args:preset(kind,model).join(' ')})):
-          name==='claude'&&(!script||script.replace(/\\/g,'/').endsWith('/@anthropic-ai/claude-code/cli.js'))?
-          ['sonnet','opus','haiku'].flatMap(model=>['medium','low','high'].map(effort=>({model,effort,
-            args:'--print --no-session-persistence --strict-mcp-config --tools= --model '+model+' --effort '+effort}))):
-          name==='ollama'&&!script?localModels(home):[];
+        // A filename is not authority to execute the program or claim any models.
+        const variants=name==='ollama'&&!script?localModels(home):[];
         result.push({name,executable,script,variants});
         if(result.length===32)return result;
       }catch{}

@@ -21,12 +21,18 @@ function request(input,pins){
   return {names:[...new Set(names)]};
 }
 function describe(route,seat){
+  const N=require('./workspace-native.cjs');
+  const modes=['read','execute'].filter(mode=>!N.capability(route,mode));
+  const scope=modes.length?' · 可申请 / Request '+modes.join('/')+'（未授权、未实测 / unverified）':'';
+  return defaults(route,seat)+scope;
+}
+function defaults(route,seat){
   if(!route)return '未绑定或路线不可用';
   if(route.location!=='local')return '外部客户端 · 沙箱与工具未知，未启动';
   if(route.localLead)return seat==='lead'&&route.pluginLead?'普通任务受限，原生插件需单独确认':'AGY 计划模式 · 严格权限，禁止工作区外访问';
   if(route.pinnedReview||route.windowsText){
     const base=route.target==='codex'?'Codex 只读沙箱，关闭命令、插件和搜索':'Claude 受限模式，关闭内置工具和 MCP';
-    return base+(seat==='lead'&&route.pluginLead?' · 直接点名可另行确认插件':'')+(route.pinnedReview?' · 可申请单次原生搜索':'');
+    return base+(seat==='lead'&&route.pluginLead?' · @Lead 原生插件：任务，需单独确认':'')+(route.pinnedReview?' · 可申请单次原生搜索':'');
   }
   if(route.pool==='go')return 'OpenCode · 默认拒绝工具'+(route.target==='ds'?'，召集时可单独开放搜索':'');
   return '工具与沙箱未知，未执行探测';
@@ -65,6 +71,7 @@ async function inspect(runtime,req,confirm,valid){
     }else out.push('未授权读取客户端清单。');
   }
   if(rows.some(x=>x.r?.pinnedReview))out.push('单次搜索用法　@成员 原生搜索：关键词。每次单独确认。');
+  out.push('/native read 岗位 | 相对路径 | 调查目标\n/native execute 岗位 | 相对路径 | 修改目标\n/group read 相对路径 | 分工和独立复核');
   out.push('已配置不代表本单已授权。未核实连接、文件访问或操作系统隔离。');
   return out.join('\n\n');
 }
@@ -85,4 +92,3 @@ function failure(a){
   return ['no_valid_provider_reply','invalid_receipt'].includes(a.error)?'client_invalid':'inspect_original_windows_turn';
 }
 module.exports={reasons,failure,request,inspect,describe};
-

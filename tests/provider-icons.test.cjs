@@ -2,19 +2,19 @@
 // Only synthetic files, no CLI launched and no account access.
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-test('Desktop members use the public SVG logos',()=>{
+test('Provider icons are individually mapped and keep their original color',()=>{
   const ui=fs.readFileSync(path.resolve(__dirname,'../desktop/ui/kit.slint'),'utf8').split('export component Avatar')[1].split('export component Member')[0];
   for(const [provider,art] of Object.entries({codex:'codex',agy:'gemini',claude:'claude',kimi:'kimi',ds:'deepseek'})){
     assert(ui.includes('provider == "'+provider+'" ? @image-url("../../ui/logos/'+art+'.svg")'));
     const file=fs.readFileSync(path.resolve(__dirname,'../ui/logos/'+art+'.svg'));
     assert.match(file.toString(), /<svg/);
   }
-  assert(!ui.includes('avatars/'));
+  assert(!ui.includes('colorize:'));
 });
 test('legacy Windows review pins are seat-specific and cannot replace an rc.8 manifest',{skip:process.platform!=='win32'},t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'summon-local-pin-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  const project='summon-local-ai';
+  const project='summon-desktop-opt-in';
   const route={id:'astra',target:'codex',model:'test',effort:'medium',location:'local',pinnedOnly:true,
     readOnlyVerified:true,tools:['text'],billing:'subscription',authorized:true,online:true};
   const env={SUMMON_PI_ENABLE:'astra',SUMMON_PI_SUBSCRIPTION:'no-overage',SUMMON_PI_WINDOWS:project,
@@ -33,7 +33,7 @@ test('legacy Windows review pins are seat-specific and cannot replace an rc.8 ma
 });
 
 test('local Lead plugins are opt-in by deployment and never inherited from route data',{skip:process.platform!=='win32'},()=>{
-  const project='summon-local-ai',env={SUMMON_PI_ENABLE:'neon',SUMMON_PI_SUBSCRIPTION:'no-overage',
+  const project='summon-desktop-opt-in',env={SUMMON_PI_ENABLE:'neon',SUMMON_PI_SUBSCRIPTION:'no-overage',
     SUMMON_PI_LOCAL_AGY:project,SUMMON_PI_PIN_FILE:path.resolve('pins.json')};
   const route={id:'neon',target:'agy',model:'gemini-4-neon-medium',effort:'medium',location:'local',
     pluginLead:true,readOnlyVerified:true,tools:['text'],billing:'subscription',authorized:true,online:true};

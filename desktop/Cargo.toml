@@ -1,11 +1,12 @@
 [package]
 name = "summon-desktop"
-version = "2.0.0-snapshot.1"
+version = "1.1.0-preview.3"
 edition = "2024"
 publish = false
 license = "MIT"
 
 [dependencies]
+pulldown-cmark = { version = "=0.13.6", default-features = false }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit-x11", "renderer-software", "compat-1-2", "system-tray", "unstable-winit-030"] }
 serde = {version="1",features=["derive"]}
 serde_json = "1"

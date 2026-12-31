@@ -17,7 +17,7 @@ function classify({holds},until,now=Date.now()){
 // An alarm can only request fresh metadata. Wall time alone never grants quota.
 async function gate(runtime,p,target,failed=false,desk=false){
   const pool=bucket(target);
-  const read=()=>runtime.c.pressure(target,desk||pool!==bucket(p.deskTarget)?0:p.limits?.finish);
+  const read=()=>runtime.c.pressure(target,desk||!p.continuous&&pool!==bucket(p.deskTarget)?0:p.limits?.finish);
   const waits=p.waits??={},old=waits[pool],now=Date.now();
   let data=read();
   const due=old&&old.reset<=now;

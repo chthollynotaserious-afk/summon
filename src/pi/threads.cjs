@@ -28,8 +28,9 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
  const save=(room,fn)=>tx((get,put)=>{const v={read:{},drafts:{},plans:[],...get(slot(room))};const out=fn(v);put(slot(room),v);return out});
  const one=(id,room)=>{const g=all().find(g=>g.id===id&&g.room===room);check(g,'这个讨论串不在当前会话，或已归档');return g};
  const update=(id,room,fn)=>{one(id,room);const v=G.update(id,fn);schedule();return v};
- const who=seat=>({ds:'DS',kimi:'Kimi',agy:'Gemini',codex:'Codex',claude:'Claude'})[c.positions().find(x=>x.name===seat)?.target]||seat;
+ const who=seat=>({ds:'DS',kimi:'Kimi',agy:'AGY',codex:'Codex',claude:'Claude'})[c.positions().find(x=>x.name===seat)?.target]||seat;
  function usable(g){
+  check(!g.meta.watch||require('./watch-run.cjs').allowed(g),'批次已停止或截止');
   check(!g.uncertain,'有一次调用结果未知，请先核对原单');
   check(!g.meta.patch||X.allowed(g),'项目授权已到期或被撤销，请先重新授权');
  }
@@ -130,14 +131,15 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
  // the person's own edits. What they changed becomes the new starting point.
  async function renew(id,room,confirm,valid){
   const g=one(id,room),q=g.meta.patch,m=g.meta.material;
+  check(!g.meta.watch,'批次权限固定，请重新确认批次');
   check(q||m,'这个讨论串不需要文件授权');
   check(!g.uncertain&&!X.R.live.has(id)&&!G.running(g)&&!g.retired.length,'还有在途动作，请稍候');
   check(scope()===g.meta.workspace&&bound(g),'成员或工作区已变化，请新开讨论串');
-  const plan=q&&X.renewal(g);
+  const plan=q&&X.renewal(g),material=m&&X.outline(config.projectRoot,m.paths);
   check(!plan?.redo||g.items.length===1,'文件已被改动，且有多位作者。请新开讨论串');
   check(!plan?.redo||G.capacity(g,2),'剩余调用次数不足，请新开讨论串');
   const seats=[...g.members.map(who)];
-  check(await confirm('重新授权这个讨论串\n'+(q?X.card(q,seats,who(g.reviewer||g.meta.reviewer),g.budget-g.spent):'会发送　'+m.paths.join('、')+'\n成员　'+seats.join('、')+'\n1 小时内有效')+
+  check(await confirm('重新授权这个讨论串\n'+(q?X.card(q,seats,who(g.reviewer||g.meta.reviewer),g.budget-g.spent):'会发送　'+m.paths.join('、')+'\n成员　'+[...seats,who(g.reviewer||g.meta.reviewer),'Desk'].join('、')+'\n1 小时内有效')+
    (plan?.redo?'\n文件在上次之后被改过，会以现在的内容为准，请作者重做。你的改动会保留。':''),'目标　'+g.goal),'未授权');
   // The card may have been open for a while. Agree only to what it described.
   valid();check(scope()===g.meta.workspace&&bound(g)&&(!q||JSON.stringify(X.renewal(one(id,room)))===JSON.stringify(plan)),'确认期间文件或成员又变了，请重新授权');
@@ -145,7 +147,7 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
   update(id,room,o=>{
    check(o.version===g.version&&!G.running(o),'讨论串已变化，请重试');
    o.meta.generation=board.generation;
-   if(o.meta.material)o.meta.material={...X.attach(config.projectRoot,o.meta.material.paths)};
+   if(o.meta.material)o.meta.material=X.attach(config.projectRoot,o.meta.material.paths,material,o.meta);
    if(q)X.renew(o,plan);
    for(const k of ['held','stopped','refused','retryOnce','reason'])delete o[k];
    o.paused=false;if(o.phase==='blocked')o.phase=o.before&&!plan?.fresh&&!plan?.again?o.before:'work';
@@ -154,10 +156,10 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
   });
  }
  async function attach(id,room,list,confirm,valid){
-  const g=one(id,room);usable(g);check(!g.result&&!G.running(g)||g.result,'成员正在处理，请稍候再加资料');
-  const paths=[...new Set([...(g.meta.material?.paths||[]),...list])],m=X.attach(config.projectRoot,paths);
+  const g=one(id,room);usable(g);check(!g.meta.watch,'批次未授权追加文件');check(!g.result&&!G.running(g)||g.result,'成员正在处理，请稍候再加资料');
+  const paths=[...new Set([...(g.meta.material?.paths||[]),...list])],m=X.outline(config.projectRoot,paths);
   check(await confirm('把资料加入这个讨论串\n会发送　'+paths.join('、')+'\n只发给　'+[...g.members,g.reviewer||g.meta.reviewer].map(who).join('、')+'、Desk\n只读，不会修改这些文件。1 小时内有效。','目标　'+g.goal),'未授权');
-  valid();update(id,room,o=>{check(o.version===g.version,'讨论串已变化，请重试');o.meta.material=m;G.event(o,'attached')});
+  valid();update(id,room,o=>{check(o.version===g.version,'讨论串已变化，请重试');o.meta.material=X.attach(config.projectRoot,paths,m,o.meta);delete o.meta.sourceNote;G.event(o,'attached')});
  }
  // The person gives up on a call whose outcome never arrived, then may resume.
  async function settle(id,room,confirm,valid){
@@ -206,7 +208,8 @@ function launch({runtime,project,all,schedule,start,scope,bound,roster}){
  // A step waits for the steps it depends on, and starts once.
  function blockers(room,s){
   const groups=G.list(project,true),steps=load(room).plans.flatMap(p=>p.steps);
-  return s.after.map(id=>steps.find(x=>x.id===id)).filter(x=>x&&!groups.some(g=>g.id===x.thread&&g.result));
+  return s.after.map(id=>steps.find(x=>x.id===id)||{id,title:'缺少依赖 '+id})
+   .filter(x=>!groups.some(g=>g.id===x.thread&&require('./watch-run.cjs').pass(g)));
  }
  function request(data){const key=randomUUID();requests.clear();requests.set(key,data);return '/thread start '+key}
  async function open(key,room,confirm,valid){

@@ -546,7 +546,7 @@ test('malformed plans go nowhere, and the roster tells Kimi why a seat is not fr
   f.occupy('work');
   const list=roster(f);
   assert.deepEqual(list.map(x=>[x.name,x.free]).sort(),[['lead',true],['work',false]]);
-  assert.match(blocked(['work','review'],list),/work 正在做别的任务；review 不在/);
+  assert.match(blocked(['work','review'],list),/work 正在做别的任务 #1；review 不在/);
   assert.match(blocked(['lead'],list,0),/只剩 0 人次/);
   assert.equal(blocked(['lead'],list),'');
 });

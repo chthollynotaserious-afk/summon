@@ -9,6 +9,7 @@ function toolFrame(output){
   if(typeof output!=='string'||!output.length)return;
   if(/<\s*\/?\s*[｜|]\s*DSML\s*[｜|]\s*(?:(?:function_|tool_)?calls?|invoke|parameter)\b/i.test(output))return 'dsml';
   if(/<(?:tool_calls?|function_calls?|tool_use)\b|<\|(?:tool_call|tool_calls_section_begin|python_tag)\|>/i.test(output))return 'tool_markup';
+  if(/<invoke\s+name\s*=\s*["'][^"'<>\r\n]{1,120}["']\s*>\s*<parameter\s+name\s*=/i.test(output))return 'tool_markup';
   if(!/^\s*[\[{]/.test(output)||!/"(?:tool_calls?|function_call|tool_use|arguments|function)"\s*[:}]/.test(output))return;
   try{
     const body=JSON.parse(output);

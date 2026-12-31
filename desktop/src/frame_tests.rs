@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Avatar } from "ui/kit.slint";
+    import { Avatar, Portrait } from "ui/kit.slint"; export { Portrait }
     export component SampleAvatar inherits Window {
         in property <image> art;
         background: #273848;
@@ -46,6 +46,7 @@ fn render(window: &MinimalSoftwareWindow, width: u32, height: u32) -> Vec<Rgb8Pi
 fn avatar_alpha_composites_over_the_current_surface() {
     let window = prepare();
     let sample = SampleAvatar::new().unwrap();
+    sample.global::<Portrait>().on_render(super::portrait::render);
     let mut mark = SharedPixelBuffer::<Rgba8Pixel>::new(26, 26);
     for pixel in mark.make_mut_slice().iter_mut().skip(26 * 9).take(26 * 8) {
         *pixel = Rgba8Pixel::new(64, 200, 255, 255);
@@ -86,19 +87,38 @@ fn windows_title_strip_keeps_stop_clear_of_the_caption_controls() {
                     red(width - 174),
                     "Stop missing on {width} x {scale}, {english}"
                 );
-                // The close dot's dark red rim also matches red() at y=21.
-                // Check for the actual STOP fill there and scan below the dots
-                // for any red crossing the gap into the caption buttons.
-                let stop = pixels[stride * px(21) + px(width - 174)];
-                for x in width - 126..width {
-                    assert_ne!(pixels[stride * px(21) + px(x)], stop);
-                    let p = pixels[stride * px(30) + px(x)];
-                    assert!(!(p.r > 140 && p.g < 100 && p.b < 100));
-                }
+                // The close dot is red by design. STOP must stay clear of the rest.
+                assert!(!(width - 126..width - 42).any(red));
             }
         }
     }
 }
+
+#[test]
+fn portrait_preserves_color_and_removes_only_the_outer_matte() {
+    let _window = prepare();
+    let sample = SampleAvatar::new().unwrap();
+    sample.global::<Portrait>().on_render(super::portrait::render);
+    let mut art = SharedPixelBuffer::<Rgba8Pixel>::new(256, 256);
+    for (i, pixel) in art.make_mut_slice().iter_mut().enumerate() {
+        let x = i % 256;
+        let y = i / 256;
+        let inside = (40..216).contains(&x) && (40..216).contains(&y);
+        let highlight = (104..152).contains(&x) && (104..152).contains(&y);
+        *pixel = if inside && !highlight {
+            Rgba8Pixel::new(64, 200, 255, 255)
+        } else {
+            Rgba8Pixel::new(252, 252, 252, 255)
+        };
+    }
+    sample.set_art(Image::from_rgba8(art));
+    sample.show().unwrap();
+    let pixels = render(&_window, 33, 33);
+    assert_eq!(pixels[2 * 33 + 16], Rgb8Pixel::new(39, 56, 72));
+    assert_eq!(pixels[9 * 33 + 16], Rgb8Pixel::new(64, 200, 255));
+    assert_eq!(pixels[16 * 33 + 16], Rgb8Pixel::new(252, 252, 252));
+}
+
 #[test]
 fn right_click_on_selectable_message_text_opens_context_menu() {
     let window = prepare();

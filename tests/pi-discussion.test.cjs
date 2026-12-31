@@ -5,9 +5,6 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {test,beforeEach}=require('node:test'),assert=require('node:assert/strict');
 const base=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'meet-'));
-// The fixture uses pinned Windows seats even on Linux CI. Simulate only the client kind in this test process.
-if(process.platform!=='win32')require('node:test').mock.method(require('../src/pi/clients.cjs'),'windowsReview',
-  r=>r?.location==='local'&&['codex','claude'].includes(r.target));
 const summon=require('../src/summon.cjs');
 const pin=require('../src/pi/windows-pin.cjs');
 const D=require('../src/pi/workspace-discussion.cjs'),T=require('../src/pi/workspace-tier.cjs');
@@ -18,7 +15,7 @@ const {configure}=require('../src/pi/config.cjs');
 const LADDERS={claude:['low','medium','high','xhigh','max'],codex:['minimal','light','standard','deep'],agy:['low','medium','high','xhigh']};
 const catalogOf=async route=>LADDERS[route.target]&&{levels:LADDERS[route.target],source:{zh:'测试清单',en:'test list'},
   ...(route.target==='agy'?{model:level=>'gemini-4-neon-'+level}:{})};
-const FOURTH={claude:'xhigh',codex:'deep',agy:'xhigh'};
+const CHOSEN={claude:'low',codex:'high',agy:'medium'};
 const SEAT={claude:'review',codex:'review.b',agy:'lead'};
 const ALL=['review','review.b','lead'];
 
@@ -44,11 +41,11 @@ const hold=(value)=>(call,signal)=>new Promise(resolve=>{
 const until=async cond=>{for(let i=0;i<500&&!cond();i++)await new Promise(r=>setImmediate(r));assert.ok(cond(),'condition not reached')};
 
 function setup({budget=24,levels,agyModel='gemini-4-neon-medium',demo=false,go=false}={}){
-  const name='summon-local-ai',workspace=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'meet-work'+(++serial)+'-')));
+  const name='summon-desktop-opt-in',workspace=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'meet-work'+(++serial)+'-')));
   const common={readOnlyVerified:true,authorized:true,online:true,billing:'subscription',tools:['text'],location:'local',pinnedOnly:true};
   const routes=[
-    {...common,id:'opus',target:'claude',model:'opus',effort:'medium'},
-    {...common,id:'astra',target:'codex',model:'gpt-6.3-astra',effort:'medium'},
+    {...common,id:'opus',target:'claude',model:'opus',effort:'low'},
+    {...common,id:'astra',target:'codex',model:'gpt-6.3-astra',effort:'high'},
     {...common,id:'neon',target:'agy',model:agyModel,effort:'medium'},
   ];
   if(go)routes.push({...common,id:'desk-kimi',target:'kimi',model:'opencode-go/kimi-k3.2-flash',effort:'high',pool:'go',expiresAt:Date.now()+864e5},
@@ -66,10 +63,10 @@ function setup({budget=24,levels,agyModel='gemini-4-neon-medium',demo=false,go=f
   return {r,config,engine,room,workspace,m:()=>engine.current(room)};
 }
 const go=async(f,extra={})=>{const id=await f.engine.start(f.room,{seats:ALL,topic:'角色为何会提出目标',...extra});return id};
-const everyTier=()=>{for(const c of calls)assert.equal(c.effort,FOURTH[c.target],c.target+' left tier 4')};
+const everyTier=()=>{for(const c of calls)assert.equal(c.effort,CHOSEN[c.target],c.target+' changed effort')};
 const spoken=m=>m.messages.filter(x=>x.kind==='say'&&x.from!=='user');
 
-test('every request lands on the 4th level of its own ladder; the 5th is never used',async()=>{
+test('every discussion call keeps its own member selection',async()=>{
   const f=setup();
   script=call=>call.prompt.includes('讨论收束')?say('共识与分歧归纳'):call.n===1?say(call.target+' 的首轮看法：'+call.target.repeat(6)):pass;
   const before=JSON.stringify(f.config.routes);
@@ -78,43 +75,35 @@ test('every request lands on the 4th level of its own ladder; the 5th is never u
   everyTier();
   assert.equal(calls.filter(c=>c.effort==='max').length,0);
   assert.deepEqual([...new Set(calls.map(c=>c.target+':'+c.model+':'+c.effort))].sort(),
-    ['agy:gemini-4-neon-xhigh:xhigh','claude:opus:xhigh','codex:gpt-6.3-astra:deep']);
+    ['agy:gemini-4-neon-medium:medium','claude:opus:low','codex:gpt-6.3-astra:high']);
   assert.equal(JSON.stringify(f.config.routes),before,'ordinary routes keep their own effort');
-  assert.deepEqual(f.r.c.positions().map(p=>p.effort),['medium','medium','medium']);
+  assert.deepEqual(f.r.c.positions().map(p=>p.effort),['low','high','medium']);
   const m=f.m();
   assert.equal(m.state,'ended');assert.equal(m.reason,'settled');
-  assert.ok(m.summary,'a tier-4 member wrote the summary');
+  assert.ok(m.summary,'a member wrote the summary');
   assert.equal(calls.at(-1).target,'claude','the moderator summarises');
   assert.equal(m.spent,calls.length);
-  assert.ok(m.calls.every(c=>c.requested.tier===4&&c.confirmed===null));
-  assert.match(f.engine.markdown(m),/第 4 档 xhigh \| 未回报/);
+  assert.ok(m.calls.every(c=>c.requested.tier===null&&c.confirmed===null));
+  assert.match(f.engine.markdown(m),/沿用设置 low \| 未回报/);
 });
 
-test('missing, single, ambiguous or conflicting tier blocks before any request',async()=>{
-  for(const [levels,message] of [
-    [{opus:['low','medium','high']},/两套配置冲突/],
-    [{'gpt-6.3-astra':['minimal','light','standard','other']},/两套配置冲突/],
-  ]){
-    const f=setup({levels});script=()=>pass;
-    await assert.rejects(go(f),message);
-    assert.equal(calls.length,0);assert.equal(f.m(),undefined);
+test('meeting transcript keeps an alias separate from a confirmed version and unreported levels',async()=>{
+  const f=setup();
+  script=call=>({state:'returned',output:JSON.stringify(pass),provider:call.target==='claude'?{model:'claude-opus-5-5',effort:'low'}:{}});
+  await go(f);await f.engine.idle();
+  const m=f.m(),claude=m.calls.find(c=>c.seat==='review');
+  assert.equal(claude.requested.model,'opus');
+  assert.equal(claude.actualModel,'claude-opus-5-5');
+  assert.match(f.engine.markdown(m),/opus \| 沿用设置 low \| low \| claude-opus-5-5/);
+  assert.ok(m.calls.some(c=>c.seat!=='review'&&c.actualModel===null&&c.confirmed===null));
+});
+
+test('two levels, fixed and CLI defaults need no fourth level',async()=>{
+  for(const effort of ['default','fixed','high']){
+    const result=await T.resolve({model:'x',effort},{levels:{x:['low','high']}});
+    assert.equal(result.effort,effort);
   }
-  // Fewer than four levels, and a single fixed one.
-  for(const list of [['low','high','max'],['fixed']]){
-    const route={target:'ds',model:'m',effort:list[0]};
-    const out=await T.resolve(route,{routes:[route],levels:{m:list}},{catalogOf:async()=>undefined});
-    assert.equal(out.ok,false);assert.equal(out.code,'missing');assert.match(out.problem.zh,/没有第 4 档/);
-  }
-  assert.equal((await T.resolve({target:'ds',model:'m',effort:'high'},{routes:[]},{catalogOf:async()=>undefined})).code,'unknown');
-  // "off" does not count as tier 1, and names are never read as ranks.
-  assert.equal((await T.resolve({target:'claude',model:'opus',effort:'x'},{routes:[],levels:{opus:['none','a','b','c','d','e']}},{catalogOf:async()=>undefined})).effort,'d');
-  // Two different client variants both marked tier 4.
-  const cli=effort=>({id:'x.'+effort,target:'x',model:'mm',effort,online:true,cli:{tier:4}});
-  const twice=[cli('deep'),cli('deeper')];
-  assert.equal((await T.resolve(twice[0],{routes:twice})).code,'ambiguous');
-  assert.equal((await T.resolve(cli('deep'),{routes:[cli('deep')]})).effort,'deep');
-  // After the configuration is fixed, the same setup checks again and starts.
-  const f=setup({levels:{opus:LADDERS.claude}});script=()=>pass;
+  const f=setup({levels:{opus:['low','high']}});script=()=>pass;
   const checked=await f.engine.preflight(f.room,ALL);
   assert.ok(checked.members.every(x=>x.ok),JSON.stringify(checked.members));
   await go(f);await f.engine.idle();
@@ -267,11 +256,11 @@ test('a swapped or unsupported model pauses instead of falling back',async()=>{
   for(const h of held.splice(0))h.release();
   await f.engine.idle();
   const sent=calls.length;
-  LADDERS.codex=['minimal','light','standard'];
+  f.config.routes[1].model='replaced';
   try{
-    await assert.rejects(f.engine.resume(f.room),/没有第 4 档/);
+    await assert.rejects(f.engine.resume(f.room),/没有可用|绑定|成员/);
     assert.equal(calls.length,sent);assert.equal(f.m().state,'paused');
-  }finally{LADDERS.codex=['minimal','light','standard','deep']}
+  }finally{f.config.routes[1].model='gpt-6.3-astra'}
   script=call=>pass;
   await f.engine.resume(f.room);await f.engine.idle();
   everyTier();
@@ -281,13 +270,13 @@ test('a mapping that changes between calls stops the meeting before the request'
   const f=setup();
   script=(call,signal)=>hold(say(call.target+' 首轮内容 '+call.target.repeat(4)))(call,signal);
   await go(f);await f.engine.tick();await until(()=>held.length===2);
-  LADDERS.agy=['low','medium','high'];
+  f.config.routes[2].online=false;
   try{
     for(const h of held.splice(0))h.release();
     await f.engine.idle();
-    assert.ok(!calls.some(c=>c.target==='agy'),'the member without a tier 4 was never called');
+    assert.ok(!calls.some(c=>c.target==='agy'),'the unavailable member was never called');
     assert.equal(f.m().state,'paused');assert.equal(f.m().reason,'changed');
-  }finally{LADDERS.agy=['low','medium','high','xhigh']}
+  }finally{f.config.routes[2].online=true}
 });
 
 test('after a restart the meeting waits, and lost calls are not repeated',async()=>{
@@ -770,4 +759,21 @@ test('ending a meeting automatically saves both minutes and full transcript once
   assert.equal(hm.messages.filter(x=>x.kind==='system'&&x.text.includes(hm.transcript)).length,1);
   await h.engine.idle();
   assert.equal(h.m().messages.filter(x=>x.kind==='system'&&x.text.includes(hm.transcript)).length,1,'idempotent after idle');
+});
+
+test('a meeting rechecks the selected snapshot between reservation and CLI launch',async()=>{
+  const f=setup(),src=path.join(f.workspace,'source.js'),seen=[];
+  fs.writeFileSync(src,'source-fixture-first');
+  const engine=D.launch(f.r,{catalogOf,send:async q=>{
+    if(q.text.includes('source-fixture-first')){
+      fs.writeFileSync(src,'source-fixture-later');
+      seen.push(q.permit());
+      engine.close();
+    }
+    return {state:'blocked',reason:'not_permitted'};
+  }});
+  await engine.start(f.room,{seats:['review','review.b'],topic:'检查源码',files:['source.js']});
+  await engine.tick();await until(()=>seen.length>0);
+  assert.ok(seen.every(x=>!x),'stale material reached the send boundary');
+  engine.close();
 });

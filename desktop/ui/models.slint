@@ -1,0 +1,188 @@
+import { ListView, LineEdit, ScrollView } from "std-widgets.slint";
+import { Ink, L, Row, Label, Small, Hit, Action, Rule } from "kit.slint";
+
+export struct ModelChoice {
+    model: string, levels: [string], provider: string, billing: string,
+    source: string, reason: string, recommend: string,
+    current: bool, known: bool, required: bool, alias: bool, variant: bool,
+}
+
+component Level inherits Hit {
+    in property <string> name;
+    in property <bool> selected;
+    hint: root.name;
+    height: 34px;
+    background: root.selected ? Ink.mine : root.hover ? Ink.hover : transparent;
+    HorizontalLayout {
+        padding-left: 10px; padding-right: 10px;
+        Label { text: root.name; horizontal-stretch: 1; color: root.selected ? Ink.accent : Ink.text; }
+        if root.selected: Label { text: L.t("已选", "Selected"); color: Ink.accent; }
+    }
+}
+
+export component Models inherits VerticalLayout {
+    in property <Row> seat;
+    private property <bool> once: root.seat.proposal != "";
+    in property <[Row]> members;
+    in property <[ModelChoice]> choices;
+    in property <ModelChoice> selected;
+    in property <ModelChoice> current;
+    in property <string> info;
+    in property <string> effort;
+    in property <string> focus-part;
+    in property <bool> manual;
+    in property <bool> loading;
+    in property <bool> saving;
+    in property <bool> valid;
+    private property <bool> reset;
+    private property <bool> all;
+    private property <string> query;
+    callback request(string, string);
+    spacing: 10px;
+    HorizontalLayout {
+        height: 30px;
+        spacing: 8px;
+        Small {
+            text: L.t("当前  ", "Current  ") + root.seat.model + "   ·   " +
+                (root.seat.effort == "" || root.seat.effort == "default" ? L.t("由 CLI 决定", "CLI default") : root.seat.effort);
+            horizontal-stretch: 1;
+        }
+        Action {
+            label: root.loading ? L.t("刷新中…", "Refreshing…") : L.t("刷新列表", "Refresh list");
+            small: true; line: true; active: !root.saving && !root.loading;
+            clicked => { root.request("refresh",""); }
+        }
+    }
+    if root.seat.busy: Small { text: L.t("当前任务完成验收或结束后才能切换。", "Finish or close the current task before switching."); color: Ink.alert; }
+    if root.info != "": Small { wrap: word-wrap; text: root.info; color: Ink.wait; }
+    if !root.reset: HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            spacing: 8px;
+            Label { text: L.t("模型", "Model"); font-weight: 650; color: root.focus-part == "model" ? Ink.accent : Ink.text; }
+            LineEdit {
+                placeholder-text: root.manual ? L.t("搜索或输入完整模型 ID", "Search or enter a full model ID") : L.t("搜索模型或供应商", "Search model or provider");
+                text: root.query;
+                edited(t) => { root.query = t; root.request("filter",t); }
+            }
+            if root.manual && root.query != "": Action {
+                small: true; line: true; label: L.t("选用输入的 ID（未核实）", "Use typed ID (unverified)");
+                clicked => { root.request("pick",root.query); }
+            }
+            models := ListView {
+                horizontal-scrollbar-policy: always-off;
+                for item in root.choices: Hit {
+                    width: models.visible-width;
+                    height: 56px;
+                    hint: item.model + " " + item.provider + " " + item.reason;
+                    background: item.model == root.selected.model ? Ink.mine : self.hover ? Ink.hover : transparent;
+                    clicked => { root.request("pick",item.model); }
+                    VerticalLayout {
+                        padding: 7px;
+                        Label { text: (item.current ? L.t("当前 · ", "Current · ") : "") + item.model; color: item.reason == "" ? Ink.text : Ink.mute; font-weight: 600; }
+                        Small { font-size: 12px; text: (item.reason != "" ? L.t("受限 · ", "Restricted · ") : "") +
+                            (item.alias ? L.t("滚动别名 · ", "Rolling alias · ") : "") +
+                            (item.provider == "" ? "" : item.provider + " · ") + item.source; }
+                    }
+                }
+            }
+            if !root.loading && root.choices.length == 0: Small { text: L.t("没有匹配的模型", "No matching models"); }
+        }
+        Rectangle { width: 1px; background: Ink.rule; }
+        VerticalLayout {
+            width: 285px; spacing: 7px;
+            Label { text: root.selected.variant ? L.t("原生变体", "Native variant") : L.t("思考等级", "Reasoning effort"); font-weight: 650; color: root.focus-part == "effort" ? Ink.accent : Ink.text; }
+            if root.selected.model != "": Label { text: root.selected.model; wrap: char-wrap; }
+            if root.selected.alias: Small { text: L.t("滚动别名，版本由 CLI 决定", "Rolling alias. The CLI chooses the version."); wrap: word-wrap; }
+            if root.selected.billing != "": Small { text: L.t("计费  ", "Billing  ") + root.selected.billing; wrap: word-wrap; }
+            if root.selected.reason != "": Small { text: root.selected.reason; wrap: word-wrap; color: Ink.alert; }
+            if root.selected.model == "" && !root.loading: Small { text: L.t("请重新选择模型", "Select a model to continue"); color: Ink.wait; }
+            if root.selected.levels.length == 0 && root.selected.model != "": Small {
+                text: root.selected.known ? L.t("不支持调节", "Not adjustable") : L.t("未核实", "Unverified");
+            }
+            if root.selected.reason == "" && !root.valid && root.selected.model != "": Small {
+                text: root.effort == "" ? L.t("请先选择可用等级", "Select a level") :
+                    root.effort + L.t(" 已不可用，请重选或重置", " is unavailable. Reselect or reset.");
+                color: Ink.alert; wrap: word-wrap;
+            }
+            levels := ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                VerticalLayout {
+                    width: levels.visible-width; alignment: start; spacing: 3px;
+                    if !root.selected.required && root.selected.model != "": Level {
+                        name: L.t("由 CLI 决定", "CLI default"); selected: root.effort == "";
+                        active: root.selected.reason == "";
+                        clicked => { root.request("level",""); }
+                    }
+                    for level in root.selected.levels: Level {
+                        name: level; selected: root.effort == level;
+                        active: root.selected.reason == "";
+                        clicked => { root.request("level",level); }
+                    }
+                }
+            }
+        }
+    }
+    if root.reset: VerticalLayout {
+        spacing: 12px;
+        Label { text: L.t("清除 Summon 的手动档位", "Clear manual effort overrides"); font-size: 17px; font-weight: 600; }
+        Small { text: L.t("保留模型、账号和授权，后续由 CLI 决定。需要明确档位时请返回选择。", "Models, accounts and permissions stay unchanged. Go back to select a level if the CLI requires one."); wrap: word-wrap; }
+        if !root.all && root.selected.recommend != "": Small { text: root.selected.model + L.t(" 的 CLI 建议值或默认值  ", " · CLI suggestion or default  ") + root.selected.recommend; wrap: char-wrap; }
+        if root.current.required: Small { text: L.t("当前模型必须选择明确档位，无法重置为默认值。", "The current model requires an explicit level. Reset unavailable."); color: Ink.alert; }
+        if !root.once: HorizontalLayout {
+            spacing: 10px;
+            Action { small: true; line: true; primary: !root.all; label: L.t("仅当前成员", "This member"); clicked => { root.all = false; } }
+            Action { small: true; line: true; primary: root.all; label: L.t("全部已绑定成员", "All bound members"); clicked => { root.all = true; } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.once: Small { text: root.seat.title + " · " + root.seat.model + " · " + root.seat.effort + L.t(" → 本次由 CLI 决定", " → CLI default for this task"); wrap: char-wrap; }
+        if !root.once: scope := ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                width: scope.visible-width; alignment: start;
+                for m in root.members: Rectangle {
+                    height: (m.cli != "" || m.route != "") && (root.all || m.key == root.seat.key) ? 38px : 0px;
+                    visible: self.height > 0px;
+                    HorizontalLayout {
+                        Label { text: m.title + "  ·  " + m.cli; width: 195px; }
+                        Small { text: m.model; horizontal-stretch: 1; }
+                        Label { text: m.key == root.seat.key && root.current.required ? L.t("需手选", "Explicit level required") : (m.effort == "" || m.effort == "default" ? "" : m.effort + "   →   ") + L.t("由 CLI 决定", "CLI default"); }
+                    }
+                }
+            }
+        }
+    }
+    Rule {}
+    if !root.reset: Small {
+        text: root.once ? L.t("只更新本次分工。成员的默认模型、档位和授权保持不变。", "This task only. Saved model, level and permissions stay unchanged.") :
+            L.t("目录不代表账号权限或额度。应用后只修改该成员。", "Listings do not confirm access or quota. Changes apply only to this member.");
+        wrap: word-wrap; font-size: 13px;
+    }
+    HorizontalLayout {
+        spacing: 8px; height: 36px;
+        if !root.reset: Action {
+            small: true; line: true; active: !root.saving;
+            label: L.t("推荐 / 重置思考等级", "Recommend / reset effort");
+            clicked => { root.reset = true; root.all = false; }
+        }
+        if root.reset: Action {
+            small: true; line: true; label: L.t("返回", "Back");
+            clicked => { root.reset = false; root.request("filter",root.query); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.reset && !root.all && root.selected.recommend != "" && root.selected.reason == "": Action {
+            small: true; line: true; label: L.t("选用推荐值 ", "Select suggested ") + root.selected.recommend;
+            clicked => { root.reset = false; root.request("level",root.selected.recommend); }
+        }
+        if root.reset: Action {
+            primary: true; active: !root.saving && !root.loading && !root.current.required && root.current.model != "" && !root.seat.busy;
+            label: root.all ? L.t("确认全部重置", "Confirm reset for all") : L.t("确认重置", "Confirm reset");
+            clicked => { root.request("reset",root.all ? "*" : ""); }
+        }
+        if !root.reset: Action {
+            primary: true; active: root.valid && !root.saving && !root.loading && !root.seat.busy;
+            label: root.saving ? L.t("保存中…", "Saving…") : root.once ? L.t("更新卡片","Update team") : L.t("应用", "Apply");
+            clicked => { root.request("apply",""); }
+        }
+    }
+}

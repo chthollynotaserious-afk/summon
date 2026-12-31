@@ -60,7 +60,7 @@
     }
     if(first.startsWith('确认绑定空闲岗位 ')&&lines.length===5){
       lines[1]=lines[1].replace(/^原绑定  (.+)$/u,(_,v)=>t('原绑定')+'  '+(v==='无'?t('无'):v));
-      lines[2]=lines[2].replace(/^新绑定  /u,t('新绑定')+'  ').replace(/第 (\d+) 档$/u,(_,n)=>t('第 {0} 档',n));
+      lines[2]=lines[2].replace(/^新绑定  /u,t('新绑定')+'  ').replace(/授权层级 (\d+)$/u,(_,n)=>t('授权层级 {0}',n));
       lines[4]=t(lines[4]);
     }
     if(first.startsWith('仅本次只读文本 · 最多调用 Kimi ')){

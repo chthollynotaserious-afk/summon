@@ -32,12 +32,13 @@ function snapshot(p){
 }
 function context(c,p){
   const extra=p.readNext&&p.got.find(x=>x.number===p.readNext);
-  const latest=p.got.filter(x=>x.round===p.round).slice(-6);
+  const current=p.managed?p.got.filter(x=>!x.replaced):p.got;
+  const latest=current.filter(x=>x.round===p.round).slice(-6);
   const selected=extra?[extra]:latest;
   const bodies=selected.map(x=>read(c,p,x));
   const start=p.offset||0;
   return {memo:p.memo,canRead:!p.last&&p.spent+1<p.budget&&(!p.limits||p.wakes+1<p.limits.kimi),
-    got:p.got.map(x=>({number:x.number,seat:x.seat,ask:cut(x.ask,32),size:x.size,
+    got:current.map(x=>({number:x.number,seat:x.seat,ask:cut(x.ask,32),size:x.size,
       excerpt:cut(x.excerpt||x.output||'',56)})),
     bodies:bodies.map(x=>({单号:x.number,起点:extra?start:0,回答:cut(extra?x.output.slice(start):x.output,extra?16000:Math.min(4000,Math.floor(16000/bodies.length)))}))};
 }

@@ -3,15 +3,16 @@ import { MeetBar, MeetSetup, MeetButton, MeetView } from "meet.slint";
 import { Header, MoreMenu, CaptionButtons } from "header.slint";
 import { Guide } from "guide.slint";
 import { CheckBox, ScrollView, TextEdit, LineEdit, AboutSlint, Palette } from "std-widgets.slint";
-import { L, Ink, Row, Ask, TextPart, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, MemberCard, Todo, Ticket, TaskCard, EventRow, Message } from "kit.slint";
+import { Portrait, L, Ink, Row, TeamEntry, Ask, TextPart, Label, Small, Action, Rule, Hit, Badge, Avatar, Member, MemberCard, Todo, Ticket, TaskCard, EventRow, Message } from "kit.slint";
 
 import { SessionPanel } from "sessions.slint";
 import { LibraryPanel } from "library.slint";
+import { Models, ModelChoice } from "models.slint";
 import { Clients, ClientDraft } from "clients.slint";
-import { Meter, QuotaRow, FloorDialog } from "quota.slint";
+import { Meter, PoolGroup, QuotaRow, QuotaReport, FloorDialog } from "quota.slint";
 import { Fragment, MessageMenu } from "quote.slint";
 import { Composer, ComposeMode, Choice } from "composer.slint";
-export { Ask, Row, Meter, Fragment, ClientDraft, ComposeMode, Choice, TextPart, MeetButton, MeetView }
+export { Portrait, Ask, Row, TeamEntry, Meter, PoolGroup, Fragment, ClientDraft, ComposeMode, Choice, TextPart, MeetButton, MeetView, ModelChoice }
 
 export struct NightOption { label: string, allowed: bool }
 component ConversationList inherits VerticalLayout {
@@ -26,30 +27,35 @@ component ConversationList inherits VerticalLayout {
         horizontal-scrollbar-policy: always-off;
         VerticalLayout {
             width: list.visible-width; alignment: start; spacing: 3px;
-            for section in ["pin", "recent", "archive", "trash"]: VerticalLayout {
+            for section in ["pin", "discussion", "recent", "archive", "trash"]: VerticalLayout {
                 heading := Hit {
                     property <bool> expanded: section == "pin" || section == "recent";
                     height: 35px;
                     clicked => { self.expanded = !self.expanded; }
-                    Small { x: 7px; text: (section == "pin" ? L.t("置顶", "Pinned") : section == "recent" ? L.t("最近", "Recent") : section == "archive" ? L.t("已归档", "Archived") : L.t("回收站", "Trash")) + (heading.expanded ? "  −" : "  +"); }
+                    Small { x: 7px; text: (section == "pin" ? L.t("置顶", "Pinned") : section == "discussion" ? L.t("自由讨论", "Discussions") : section == "recent" ? L.t("最近", "Recent") : section == "archive" ? L.t("已归档", "Archived") : L.t("回收站", "Trash")) + (heading.expanded ? "  −" : "  +"); }
                 }
                 // The gap belongs to the row, so a hidden row takes no space.
                 for g in root.items: Rectangle {
-                    height: heading.expanded && g.route == section ? 45px : 0px;
+                    height: heading.expanded && g.route == section ? (section == "discussion" ? 60px : 45px) : 0px;
                     visible: self.height > 0px; clip: true;
                     Rectangle {
-                    y: 3px; height: 42px; border-radius: 8px;
+                    y: 3px; height: parent.height - 6px; border-radius: 8px;
                     background: g.key == root.current ? (Ink.dark ? Ink.hover : Ink.card) : select-chat.hover ? Ink.dim : transparent;
                     HorizontalLayout {
                         padding-left: 8px; padding-right: 4px; spacing: 4px;
                         select-chat := Hit {
                             horizontal-stretch: 1;
-                            hint: g.title;
-                            Label { x: 4px; width: parent.width - 8px; horizontal-alignment: left; text: (g.subtitle == "" ? "" : "⑂  ") + g.title; }
+                            hint: section == "discussion" ? g.title + "   " + g.subtitle : g.title;
+                            if section == "discussion": VerticalLayout {
+                                alignment: center; padding-left:4px; spacing: 3px;
+                                Label { text: g.title; horizontal-alignment: left; overflow: elide; }
+                                Small { text: g.subtitle; font-size: 12px; overflow: elide; }
+                            }
+                            if section != "discussion": Label { x: 4px; width: parent.width - 8px; horizontal-alignment: left; text: (g.subtitle == "" ? "" : "⑂  ") + g.title; }
                             clicked => { if section == "archive" || section == "trash" { root.edit(g); } else { root.choose(g.key); } }
                         }
                         if g.tag != "0": Badge { label: g.tag; strong: true; }
-                        VerticalLayout {
+                        if section != "discussion": VerticalLayout {
                             alignment: center;
                             more := Hit {
                                 width: 32px; height: 30px; hint: L.t("管理会话", "Manage chat");
@@ -168,6 +174,10 @@ export component App inherits Window {
     in property <bool> library-only;
     in property <[Row]> project-items;
     in property <[Row]> receipt-fields;
+    in property <[Row]> technical-fields;
+    in property <[Row]> receipt-trail;
+    in-out property <bool> quota-refreshing;
+    in property <[PoolGroup]> report-pools;
     in property <string> project-page;
     in property <string> project-heading;
     in property <string> project-context;
@@ -232,6 +242,22 @@ export component App inherits Window {
     in property <int> unresolved;
     in property <[Row]> groups;
     in property <[Row]> members;
+    in-out property <Row> model-seat;
+    in property <[ModelChoice]> model-list;
+    in property <ModelChoice> model-pick;
+    in property <ModelChoice> model-current;
+    in property <string> model-info;
+    in property <bool> model-manual;
+    in property <bool> model-loading;
+    in property <bool> model-saving;
+    in property <bool> model-valid;
+    in property <string> model-effort;
+    in property <string> model-focus;
+    function tune(m: Row, part: string) {
+        root.model-seat = m;
+        root.modal = "models";
+        root.act("models-open",part);
+    }
     // The same members, split by whether they took part in this chat.
     in property <[Row]> present;
     in property <[Row]> callable;
@@ -424,7 +450,7 @@ export component App inherits Window {
                 ConversationList {
                     x: 12px; y: 16px; width: parent.width - 24px; height: parent.height - 28px;
                     items: root.groups; current: root.group;
-                    choose(id) => { if id != root.group { root.act("switch",id); } }
+                    choose(id) => { if id.starts-with("history-") { root.act("meet", id); } else if id != root.group { root.act("switch",id); } }
                     create => { root.new-chat(); }
                     edit(g) => { root.edit-chat(g); }
                 }
@@ -514,6 +540,7 @@ export component App inherits Window {
                         for msg in root.messages: Message {
                             info: msg;
                             active: root.free && !msg.local;
+                            decide(op,seat) => { root.act("team-" + op, msg.proposal + "|" + seat); }
                             cjk: root.has-cjk(msg.origin) || root.has-cjk(msg.body);
                             thinking: root.has-thinking && msg.thinking && root.modal != "confirm";
                             phase: root.reduced-motion ? -1 : root.phase;
@@ -732,10 +759,12 @@ export component App inherits Window {
                         Small { text: L.t("会话成员", "In this chat"); font-size: 13px; font-weight: 600; height: 30px; }
                         if root.cli-error: Small { text: L.t("外部 CLI 暂不能用，请检查设置", "Check settings. External CLIs paused."); color: Ink.alert; }
                         for m in root.present: seat-row := Member { info: m; active: root.free;
+                            configurable: true; tune(part) => { root.tune(m,part); }
                             clicked => { root.open-who(m, seat-row.absolute-position.y + seat-row.height); } }
                         if root.present.length == 0: Small { text: L.t("还没有人，输入 @ 叫一位", "Nobody yet. Type @ to call someone"); font-size: 13px; height: 30px; }
                         if root.callable.length > 0: Small { text: L.t("其他成员", "Available to call"); font-size: 13px; font-weight: 600; height: 30px; }
                         for m in root.callable: pool-row := Member { info: m; active: root.free; away: true;
+                            configurable: true; tune(part) => { root.tune(m,part); }
                             clicked => { root.open-who(m, pool-row.absolute-position.y + pool-row.height); } }
                         HorizontalLayout {
                             height: 34px;
@@ -841,9 +870,9 @@ export component App inherits Window {
         background: #00000055;
         TouchArea {}
         Rectangle {
-            width: min(parent.width - 42px, root.client-setup ? 600px : root.modal == "project" ? 1040px : root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 736px : 550px);
+            width: min(parent.width - 42px, root.client-setup ? 600px : root.modal == "project" ? 1040px : root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" || root.modal == "models" ? 736px : 550px);
             height: min(parent.height - 26px - root.frame-gap, root.client-setup ? modal-box.preferred-height :
-                root.modal == "project" ? 940px : root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" ? 614px :
+                root.modal == "project" ? 940px : root.modal == "detail" || root.modal == "confirm" || root.modal == "file" || root.modal == "library" || root.modal == "clients" || root.modal == "sessions" || root.modal == "models" ? 614px :
                 root.modal == "floor" ? 380px : root.modal == "access" ? (root.can-once ? 462px : 424px) : root.modal == "window" ? 406px : root.modal == "shutdown" ? 280px : root.modal == "about" ? 364px : 485px);
             x: (parent.width - self.width) / 2;
             y: max(13px + root.frame-gap, (parent.height - self.height) / 2);
@@ -871,6 +900,7 @@ export component App inherits Window {
                             root.modal == "clients" ? L.t("设置 · 本机 CLI", "Settings · CLIs") :
                             root.modal == "sessions" ? L.t("本群的会话", "Sessions for this group") :
                             root.modal == "library" ? L.t("本机记忆  ·  只读", "Local memory  ·  Read-only") :
+                            root.modal == "models" ? root.model-seat.title + "   /   " + root.model-seat.cli :
                             root.modal == "member" ? L.t("成员设置  /  ", "Team settings  /  ") + root.seat :
                             root.modal == "reading" ? L.t("正在检查文件", "Checking file") :
                             root.modal == "browse" ? L.t("选择要预览的文件", "Choose a file to preview") :
@@ -902,6 +932,14 @@ export component App inherits Window {
                     Action { label: L.t("关闭", "Close"); small: true; line: true; clicked => { root.leave(); } }
                 }
                 Rule {}
+                if root.modal == "models": Models {
+                    seat: root.model-seat; members: root.members;
+                    choices: root.model-list; selected: root.model-pick; current: root.model-current;
+                    info: root.model-info; manual: root.model-manual;
+                    loading: root.model-loading; saving: root.model-saving; valid: root.model-valid;
+                    effort: root.model-effort; focus-part: root.model-focus;
+                    request(op, arg) => { root.act("models-" + op, arg); }
+                }
                 if root.modal == "floor": FloorDialog {
                     current: root.floor;
                     cancel => { root.leave(); }
@@ -1081,13 +1119,23 @@ export component App inherits Window {
                 }
                 if root.modal == "detail": VerticalLayout {
                     spacing: 14px;
-                    if root.receipt-fields.length > 0 || (root.summary != "" && !root.english): HorizontalLayout {
+                    if root.receipt-fields.length > 0 || root.report-pools.length > 0 || (root.summary != "" && !root.english): HorizontalLayout {
                         spacing: 8px; alignment: start;
                         Action { label: L.t("概览", "Overview"); primary: !root.expanded-report; clicked => { root.expanded-report = false; } }
                         Action { label: L.t("技术记录", "Technical record"); primary: root.expanded-report; clicked => { root.expanded-report = true; } }
+                        if root.report-pools.length > 0 && !root.demo: Action {
+                            label:root.quota-refreshing ? L.t("正在刷新…","Refreshing…") : L.t("刷新额度","Refresh");
+                            line:true; active:!root.quota-refreshing;
+                            clicked=>{root.quota-refreshing = true;root.act("send","/summon quota all");}
+                        }
                     }
-                    if root.receipt-fields.length > 0 && !root.expanded-report: ReceiptPanel { fields:root.receipt-fields; }
-                    if root.receipt-fields.length == 0 || root.expanded-report: TextEdit { text: root.summary != "" && !root.english && !root.expanded-report ? root.summary : root.detail-text; read-only: true; font-size: 15px; wrap: word-wrap; }
+                    if root.receipt-fields.length > 0 && !root.expanded-report: ReceiptPanel {
+                        fields:root.receipt-fields; trail:root.receipt-trail;
+                        inspect(n)=>{root.inspect(n,false,"");}
+                    }
+                    if root.technical-fields.length > 0 && root.expanded-report: ReceiptPanel { fields:root.technical-fields; raw:root.detail-text; }
+                    if root.report-pools.length > 0 && !root.expanded-report: QuotaReport { pools:root.report-pools; floor:root.floor; }
+                    if (root.receipt-fields.length == 0 && root.report-pools.length == 0) || (root.expanded-report && root.technical-fields.length == 0): TextEdit { text: root.summary != "" && !root.english && !root.expanded-report ? root.summary : root.detail-text; read-only: true; font-size: 15px; wrap: word-wrap; }
                     if root.ticket-state == "unknown": Text {
                         text: L.t("还没收到结果。先再查一次，或到原来的客户端看看。确定不要了，就点「不等了」。", "No result yet. Check again, or look in the original client. If you no longer need it, stop waiting.");
                         wrap: word-wrap; color: Ink.mute;
@@ -1144,7 +1192,7 @@ export component App inherits Window {
                 }
                 if root.modal == "groups": ConversationList {
                     items: root.groups; current: root.group;
-                    choose(id) => { root.modal = ""; root.act("switch",id); }
+                    choose(id) => { root.modal = ""; if id.starts-with("history-") { root.act("meet", id); } else { root.act("switch",id); } }
                     create => { root.new-chat(); }
                     edit(g) => { root.edit-chat(g); }
                 }

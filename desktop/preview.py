@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess, sys, zipfile, os, re
 import package as pkg
 root=Path(__file__).resolve().parents[1]
-out=root.parent/'ux-build'/'preview-02'
+out=root.parent/'ux-build'/'preview-03'
 stage=out/'build'
 version=pkg.VERSION
 target='x86_64-pc-windows-gnu'
@@ -32,9 +32,7 @@ def package():
     binary=Path(os.environ['CARGO_TARGET_DIR'])/target/'bundle'/'summon-desktop.exe'
     entries={n:(root/n).read_bytes() for n in pkg.FILES if n.startswith('src/') or n in (
         'LICENSE','plugins/summon/skills/delegate/SKILL.md',
-        'scripts/desktop.cjs','scripts/deepseek-balance.cjs','scripts/read-doc.cjs','scripts/read-document.py','scripts/pi-verify.cjs')}
-    entries['src/pi/ProjectBroker.exe']=(root/'src/pi/ProjectBroker.exe').read_bytes()
-    entries['licenses/logos.md']=(root/'ui/logos/NOTICE.md').read_bytes()
+        'scripts/desktop.cjs','scripts/read-document.py','scripts/read-doc.cjs','scripts/deepseek-balance.cjs','scripts/pi-verify.cjs')}
     entries['Summon.exe']=binary.read_bytes()
     assert entries['Summon.exe'].startswith(b'MZ') and version.encode() in entries['Summon.exe']
     for img in (root/'ui/avatars').glob('*.png'):
@@ -72,7 +70,7 @@ if __name__=='__main__' and sys.argv[1:]==['build']:
     paths=[(root.parent,'/workspace'),(Path(os.environ['CARGO_HOME']),'/cargo'),
            (Path(os.environ['RUSTUP_HOME']),'/rustup'),(Path.home(),'/home')]
     os.environ['RUSTFLAGS']=' '.join('--remap-path-prefix='+str(src)+'='+dst for src,dst in paths)
-    os.environ['CARGO_TARGET_DIR']=str(out.parent/'preview-target-02')
+    os.environ['CARGO_TARGET_DIR']=str(out.parent/'preview-target-03')
     subprocess.run(['cargo','build','--locked','--offline','--target',target,'--profile','bundle'],
                    check=True,cwd=stage/'desktop')
     package()

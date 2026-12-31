@@ -48,7 +48,7 @@ export component Guide inherits Rectangle {
                  L.t("输入 @ 选成员，再写下你的要求。想先免费试试？直接打开应用即可进入离线演示。", "Type @, pick someone and describe the task. Open the app directly for an offline demo that uses no quota.")) :
                 root.step == 2 ?
                 ((root.desk ? L.t("Desk 帮你理清需求，会用额度。", "Desk can clarify requests using your quota. ") : L.t("Desk 能帮你理清需求，目前已关闭。", "Desk can clarify requests but is off now. ")) +
-                 L.t("按需选人。输入 /night 8 07:00 加需求，确认后可关窗。", "For unattended work, type /night 8 07:00 followed by your request.")) :
+                 L.t("按需选人。输入 /night 8 07:00 加需求。发「Drive 帮助」查看自动领单和两份归档。", "For unattended work, type /night 8 07:00 followed by your request. Type /drive help to claim tasks.")) :
                 root.step == 3 ?
                 L.t("点「发送」或按 Enter。需要你同意时，对话里会出现一张卡片，看清发给谁、带上什么，再决定发不发。", "Click Send or press Enter. If approval is needed, a card appears in the chat. Check who gets it and what is included, then decide.") :
                 root.step == 4 ?

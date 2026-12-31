@@ -150,14 +150,18 @@ function deskSummary(raw){
 }
 function show(j,ui=false){
   if(j.briefFor)return '#'+j.number+' · 简报归纳 · '+j.state+' · 请查看本机简报卡片';
+  if(j.position==='triage'&&j.state==='returned'&&!j.privateContext&&!j.sessionControl){
+    const display=require('./desktop-reports.cjs').response(j);
+    if(display)return ['Desk #'+j.number,display,'',j.model+' · '+j.effort,'',j.output].join('\n');
+  }
   if(j.reason==='go_continued'&&j.continuations)return ['#'+j.number+' · '+j.model,'第一次回复没有正文。OpenCode 自动续答 '+j.continuations.length+' 次，系统只接受首次回复。','这次已产生用量，未重新派发。原单 '+j.id,j.countDispute?'用量待核 · step '+(j.disputedSteps||[]).join(','):''].join('\n');
   if(j.position==='triage'&&j.state==='returned')return [(j.target&&j.target!=='kimi'?'Desk · '+j.model:'Kimi')+' #'+j.number,deskSummary(j.output),j.attachment||'',j.model+' · '+j.effort].join('\n');
   const answer=j.output&&wish.render(j);
-  const records=[j.attachment,j.searchEvidence?'搜索回执 · '+({completed:'客户端报告搜索完成，来源待核实',event:'有调用事件，结果待核实',failed:'失败',absent:'无调用事件',unknown:'未知'})[j.searchEvidence]:'',j.nativeSearch?'仅本次授权原生网页搜索':'',require('./agy-tools.cjs').describe(j),j.group?'群 '+j.group:'',
+  const records=[require('./workspace-native.cjs').describe(j),j.attachment,j.searchEvidence?'搜索回执 · '+({completed:'客户端报告搜索完成，来源待核实',event:'有调用事件，结果待核实',failed:'失败',absent:'无调用事件',unknown:'未知'})[j.searchEvidence]:'',j.nativeSearch?'仅本次授权原生网页搜索':'',require('./agy-tools.cjs').describe(j),j.group?'群 '+j.group:'',
     j.intake?'Desk #'+j.intake+' → #'+j.number:'',
     j.workCap?'Work ≤ '+j.workCap:'',
     j.diagnostic?'diagnostic: '+j.diagnostic:'',j.position?'岗位 '+j.position+' · 路线 '+j.route+(j.closed?' · 已结束':''):'',j.target+' · '+j.state+' · '+j.id+' · '+j.task+'@'+j.version+' · '+j.step+'#'+j.attempt,
-    '请求 '+j.model+' / '+j.effort+' · 实际 '+(j.provider?.model||'UNKNOWN')+(j.reportedModel?' · 人工报告 '+j.reportedModel:'')+' · '+j.location+
+    '请求 '+j.model+' / '+(j.effort==='default'?'由 CLI 决定':j.effort)+' · 实际 '+(j.provider?.model||'UNKNOWN')+' / '+(j.provider?.effort||'未核实')+(j.reportedModel?' · 人工报告 '+j.reportedModel:'')+' · '+j.location+
       ' · 原单 '+(j.remoteId||j.local?.room||'UNKNOWN')+' · '+(j.source||'UNKNOWN'),
     !j.lead&&(j.staged||j.reviewHistory)?(wish.acceptance(j)||'候选未验收'):'',
     !j.reviewHistory&&j.discussion===undefined&&j.phase!=='discuss'&&j.state==='returned'?'旧单未记授权范围 · 验收前用 /summon verify '+(j.number||j.id)+' --work 原话 核对':'',
@@ -284,9 +288,8 @@ function summaryDecision(raw){
 async function workGrant(r,member,scope,confirm,original){
   const {c,config}=r;
   const matches=config.routes.filter(x=>x.online&&x.authorized&&!x.manual&&x.target!=='kimi'&&
-    config.levels?.[x.model]?.[0]===x.effort&&x.effort!=='default'&&
     (original?[x.target,x.model].includes(member):x.id===member));
-  if(matches.length!==1)return '没有唯一可用的一档路线，未授权 · 请核对 /summon status 后用 /summon slot grant 指定路线';
+  if(matches.length!==1)return '没有唯一可用的路线，未授权 · 请核对 /summon status 后用 /summon slot grant 指定路线';
   const route=matches[0],name='work.'+route.target;
   if(c.positions().some(p=>p.name===name))return name+' 已存在，未覆盖 · 请先核对 /summon slot，空闲后可用 /summon slot drop '+name;
   let value=scope;
@@ -295,11 +298,11 @@ async function workGrant(r,member,scope,confirm,original){
     value=new Date(scope).toISOString();
   else check(/^(?:next|manual|#[1-9]\d{0,11})$/.test(scope),'invalid or expired Work scope');
   const label=value==='next'?'仅下一个使用该岗位的任务':value==='manual'?'持续到手动撤销':value;
-  const preview=[original,'确认加入 '+name+' · 一档 · '+label,route.id+' · '+route.location+' · '+route.model+' · '+route.effort,
-    '仅授权岗位，不立即派单，不改变额度或付费设置'].filter(Boolean).join('\n');
+  const preview=[original,'确认加入 '+name+' · '+label,route.id+' · '+route.location+' · '+route.model+' · '+route.effort,
+    '授权岗位并允许本人在该路线授权内切换模型和档位，不立即派单，不改变额度或付费设置'].filter(Boolean).join('\n');
   const hashBefore=routeKey(route);
   if(!confirm||await confirm(text(preview))!==true)return '未授权 Work';
-  return json(c.positions(name,route.id,{confirmed:true,value,hash:hashBefore}).find(x=>x.name===name));
+  return json(c.positions(name,route.id,{confirmed:true,value,modelControl:true,hash:hashBefore}).find(x=>x.name===name));
 }
 async function revokeWork(c,name,confirm){
   const pin=c.positions().find(x=>x.name===name);
@@ -358,7 +361,7 @@ async function once(r,line,confirm){
   if(![...candidates,...extra].every(p=>available(p,current)))return hold('预览中的路线已不可用，请核对原单和额度。');
   async function turn(position,prompt,options){
     const pin=pins[position],number=snapshot.lastNumber+tickets.length+1;
-    const t=await positionTurn(r,confirm,{position,expectRoute:pin.route,expectGrant:pin.grant?.id,turn:true,
+    const t=await positionTurn(r,confirm,{position,expectRoute:pin.route,expectGrant:pin.grant?.id,turn:true,expectModelRevision:pin.modelRevision,
       expectGeneration:generation,expectNumber:number,background,prompt:checkedPrompt(prompt),workCap,...options});
     tickets.push(t.number);
     const j=await waitReceipt(c,t,position==='triage'?300:2650);
@@ -441,29 +444,39 @@ async function intake(r,line,confirm,{direct=false}={}){
   const delivery=context?checkedPrompt(context):message;
   if(context)workCap=conversation.workCap(delivery);
   let seats=direct?undefined:r.seats?.();
-  const fixed=r.assignment,locked=require('./assignments.cjs').hint(fixed);
-  const running=direct||r.continuation?undefined:r.running?.(),project=!direct&&!fixed&&!!r.propose;
+  const fixed=r.assignment,policy=require('./desk-policy.cjs');
+  const complex=r.ui&&!direct&&!fixed&&!r.continuation&&!r.planning&&!r.probe&&
+    seats?.some(s=>s.free&&!s.meter)&&(policy.complex(line)||!policy.noTeam.test(line)&&policy.scope(line)!=='text');
+  const locked=(complex&&policy.scope(line)!=='text'?'用户需求涉及 '+policy.scope(line)+'。根据工具能力自主选择成员，查本地实现须提供文件及行号，不可用网页代替。权限由宿主另行确认。'+policy.readScope(line):'')+require('./assignments.cjs').hint(fixed)+(complex?'\n'+policy.guidance+' 对只读分析和报告任务设置 more=true，由你负责汇总。若让 work 的 DS 负责只读盘点，只分给它事实、出处和缺失项。判断交给独立审查和你自己。涉及修改、授权、暂停或澄清时遵守原流程。':'');
+  const running=direct||r.continuation?undefined:r.running?.(),project=!direct&&!fixed&&!r.planning&&!!r.propose;
   while(history.length&&triagePrompt(message,history,seats,undefined,running,project).length>10500)history.shift();
-  let ticket=await positionTurn(r,confirm,{position:'triage',expectRoute:desk.route,phase:'plan',prompt:triagePrompt(message,history,seats,undefined,running,project)+locked+(direct?'\n用户只点名 Desk。只用 chat 或 clarify 直接回复，不转发或执行。':'')});
+  let ticket=await positionTurn(r,confirm,{position:'triage',expectRoute:desk.route,phase:'plan',prompt:triagePrompt(message,history,seats,undefined,running,project)+locked+(r.planning==='talk'?'\n本轮只讨论或澄清，保留完整原话。只用 chat 或 clarify。':r.planning?'\n仅拟定本次分工，交用户确认，不改授权。':'')+(direct?'\n用户只点名 Desk。只用 chat 或 clarify 直接回复，不转发或执行。':'')});
   if(!ticket.id)return local('未授权 Desk · 未派发');
   let received=await waitReceipt(c,ticket,900);
   const root=received;
   let tag=who+' #'+ticket.number+' · ';
-  let action,number,limits,member,scope,reply,parts,machine,more,steps,blockedPlan;
+  let action,number,limits,member,scope,reply,parts,machine,more,say,steps,blockedPlan;
   try{
     check(received.state==='returned');
     let invalid=false;
-    try{({action,number,limits,member,scope,reply,parts,machine,more,steps}=triageDecision(received.output))}
+    try{({action,number,limits,member,scope,reply,parts,machine,more,say,steps}=triageDecision(received.output))}
     catch{invalid=true}
+    if(r.planning&&(!['chat','clarify','deny'].includes(action)||action==='chat'&&!reply)&&
+      (r.planning==='talk'||!['dispatch','lead','gather'].includes(action)||limits||machine)){
+      const msg='请说明具体任务和分工，当前仅讨论，未派发。 / Please clarify the task and roles. No work started.';
+      r.dialog?.record(line,msg,'clarify');
+      return local(msg);
+    }
     if(fixed){
       if(invalid||action!=='gather')return local('Desk 没有给出可执行的指定分工，未改派。'+(reply||'请核对原单。'));
       const constrained=require('./assignments.cjs').enforce(fixed,parts,r.seats());
-      return await r.gather({parts:constrained,goal:delivery,root,last:received.number,spent:1,more:true,workCap,fixed});
+      return await r.gather({parts:constrained,goal:delivery,root,last:received.number,spent:1,more:true,workCap,fixed,say});
     }
     // A plan that cannot run goes back to Kimi once, with the reason. The
     // user's own limits are never re-planned.
     const names=action==='gather'?parts.map(p=>p.seat):action==='lead'?['lead']:action==='dispatch'?['work']:[];
-    const gather=require('./gather.cjs'),problem=r.gather&&seats?.length&&!limits&&!r.continuation&&gather.blocked(names,seats=r.seats());
+    const gather=require('./gather.cjs'),problem=r.gather&&seats?.length&&!limits&&!r.continuation&&gather.blocked(names,seats=r.seats(),Infinity,action==='gather'||!!r.cards);
+    if(problem&&r.planning)return local(problem+'，请确认分工。');
     if(problem)blockedPlan=problem;
     if(problem&&!seats.some(x=>x.free))return local(problem+'，暂无其他空闲成员，未转交。');
     if(invalid&&r.probe)return local('Desk 已响应，但格式不符。本次只试一句，不再次调用。');
@@ -473,10 +486,10 @@ async function intake(r,line,confirm,{direct=false}={}){
       received=await waitReceipt(c,ticket,900);
       tag=who+' #'+ticket.number+' · ';
       check(received.state==='returned');
-      ({action,number,limits,member,scope,reply,parts,machine,more,steps}=triageDecision(received.output));
+      ({action,number,limits,member,scope,reply,parts,machine,more,say,steps}=triageDecision(received.output));
       if(action==='gather'&&seats){
         seats=r.seats();
-        const unavailable=gather.blocked(parts.map(p=>p.seat),seats);
+        const unavailable=gather.blocked(parts.map(p=>p.seat),seats,Infinity,true);
         if(unavailable&&!parts.some(p=>seats.some(x=>x.name===p.seat&&x.free)))
           return local(unavailable+'，重排后没有可派成员，未转交。');
       }
@@ -493,6 +506,10 @@ async function intake(r,line,confirm,{direct=false}={}){
         if(r.draft)r.dialog?.stage?.([...r.draft,line]);
         r.dialog?.record(line,reply,action);r.remember?.(action,ticket.number);
       }
+      if(complex&&action==='chat'&&policy.workProduct(line)){
+        const status=await require('./desk-drive.cjs').archive(r.config,line,received,reply);
+        if(status&&r.localReply)return r.localReply(status);
+      }
       return r.timeline?r.timeline(reply):reply;
     }
   }catch(e){
@@ -506,8 +523,8 @@ async function intake(r,line,confirm,{direct=false}={}){
     return local('请完整说明要做的事，再确认收件人。');
   if(action==='night')return r.night&&!r.continuation?r.timeline(await r.night()):local('请在桌面版开启值守。');
   if(action==='gather'){
-    if(!r.gather||!seats?.some(x=>x.free))return local('召集需要在桌面版里进行，并且要有成员空闲。');
-    return r.gather({parts,machine,more:more||!!context,context:!!context,goal:delivery,root,last:received.number,spent:received===root?1:2,workCap});
+    if(!r.gather||!seats?.some(x=>x.free||x.waitable))return local('召集需要在桌面版里进行，并且要有成员空闲。');
+    return r.gather({parts,machine,say,more:more||!!context,context:!!context,goal:delivery,root,last:received.number,spent:received===root?1:2,workCap});
   }
   const title=tag+action+' · '+(limits?json(limits)+' · ':'');
   if(action==='grant'||action==='revoke'){
@@ -537,6 +554,10 @@ async function intake(r,line,confirm,{direct=false}={}){
   }
   const dest=c.positions().find(x=>x.name===position);
   if(dest&&c.board().blockedTargets.includes(dest.target))return local('额度不足，任务没有发出。');
+  if(!limits&&!chat&&r.cards&&r.gather&&!r.continuation){
+    return r.gather({parts:[{seat:position,ask:require('./gather.cjs').needsSource(delivery)?'核对源码并说明依据和未验证范围':'按用户目标交付结果'}],
+      goal:delivery,context:!!context,root,last:received.number,spent:received===root?1:2,workCap});
+  }
   if(r.ui&&dest?.state!=='idle'){
     if(!dest||!dest.number)return local(position==='work'?'Work 现在不可用，请检查成员设置。':'Lead 现在不可用，请检查成员设置。');
     const existing=c.board().jobs.find(j=>j.number===dest.number&&j.group===r.group);
@@ -545,6 +566,10 @@ async function intake(r,line,confirm,{direct=false}={}){
   }
   if(dest?.state!=='idle'||!r.ui&&!await approve(title+(chat?'仅讨论，禁止实施':'确认只读处理')+' · '+position+' · '+dest.route+'\n'+line))
     return title+'未转交 · '+position;
+  if(!limits&&!chat&&r.gather&&require('./gather.cjs').needsSource(delivery)){
+    return r.gather({parts:[{seat:position,ask:'核对源码并说明依据和未验证范围'}],context:!!context,
+      goal:delivery,root,last:received.number,spent:received===root?1:2,workCap});
+  }
   if(context&&!limits&&!chat&&position==='lead'&&r.gather){
     return r.gather({parts:[{seat:position,ask:'按目标及最新确认交付可直接使用的正文。逐项区分已完成、未运行的检查和真正缺失的外部条件。'}],
       context:true,goal:delivery,more:true,root,last:received.number,spent:received===root?1:2,workCap});
@@ -570,9 +595,10 @@ function clientAddress(r,line,mode){
   const first=/^[@＠]([\w.-]+)(?=[\s:：]|$)/i.exec(line)?.[1].toLowerCase();
   const role=mode&&(mode==='work'?'work':'lead');
   if(!first&&!role)return;
-  const pins=r.c.positions(),routes=r.config.routes.filter(x=>clientRoute(x)||windowsReview(x));
+  const pins=r.c.positions(),routes=r.config.routes.filter(x=>clientRoute(x)||windowsReview(x)||
+    x.location==='local'&&(x.localLead||x.target==='ds'&&x.pool==='go')&&pins.some(p=>p.route===x.id));
   const found=pins.filter(p=>routes.some(x=>x.id===p.route)&&
-    (first?[p.target,p.name,p.route].includes(first):p.name===role));
+    (first?[p.target,p.name,p.route].includes(first)||first==='gemini'&&p.target==='agy':p.name===role));
   if(!found.length&&!routes.some(x=>first===x.id||first===x.target))return;
   const pin=found[0];
   if(found.length!==1||role&&pin.name!==role||!compatible(line,{position:pin.name,pins,mixed:mode==='mixed'}))return false;
@@ -609,7 +635,7 @@ async function ask(r,line,confirm,mode,localCommand=false){
     const ctl=/^(锁定|接管|释放)\s+(codex|claude|agy|ds)(?:\s+(\d+))?$/i.exec(s);
     if(ctl)return command(r,({锁定:'lock',接管:'take',释放:'release'})[ctl[1]]+' '+ctl[2].toLowerCase()+(ctl[3]?' '+ctl[3]:''),confirm);
   }
-  if(r.clients?.enabled||r.config?.routes?.some(windowsReview)){
+  if(r.clients?.enabled||r.config?.routes?.some(x=>windowsReview(x)||x.localLead||x.pool==='go'&&x.target==='ds')){
     const selected=clientAddress(r,s,mode);
     if(selected===false)return clarify;
     if(selected)return json(await positionTurn(r,confirm,selected));
@@ -623,7 +649,7 @@ async function ask(r,line,confirm,mode,localCommand=false){
   if(!compatible(s,{target,pins:r.c?.positions?.(),mixed:mode==='mixed'}))return clarify;
   if(!target&&!mode&&!localCommand)return r.config?.triage?intake(r,line,confirm,{direct:conversation.greeting(s)}):clarify;
   const prompt=checkedPrompt(addressed?addressed[2]:line);
-  if(mode==='work'&&r.config?.levels){
+  if(mode==='work'&&r.c.positions?.().some(p=>p.name==='work')){
     const dest=r.c.positions().find(x=>x.name==='work');
     check(dest&&(!target||target===dest.target),'pinned work target mismatch');
     return json(await positionTurn(r,confirm,{position:'work',expectRoute:dest.route,prompt}));
@@ -672,7 +698,7 @@ async function command(r,args,confirm){
         const old=before?.cli&&prior.state!=='unavailable'?before.cli.label+' / '+before.cli.profile+' · '+before.model+' / '+before.effort:prior?.route;
         await human('确认绑定空闲岗位 '+name+' · 不派发任务\n原绑定  '+(old||'无')+
           '\n新绑定  '+[client.cli.label,'profile '+client.cli.profile,client.model,client.effort,
-            ...(windowsRoute(client)?[]:['第 '+client.cli.tier+' 档'])].join(' · ')+
+            ...(windowsRoute(client)?[]:['授权层级 '+client.cli.tier])].join(' · ')+
           '\n'+route+' · '+client.cli.protocol+'\n额度未知 · 只读与计费由用户声明'+(client.meter?'\n'+require('./metered.cjs').label(client.meter):''));
         verify();
         check(generation===c.board().generation,'position changed');
@@ -745,7 +771,7 @@ async function command(r,args,confirm){
     case 'ds':return compatible(rest,{target:'ds'})?json(await r.submit(named('ds',checkedPrompt(rest)))):clarify;
     case 'final':{
       const pin=c.positions().find(p=>p.name==='triage');
-      const desk=pin&&r.config.routes.find(x=>x.id===pin.route);
+      const desk=pin&&c.memberRoute('triage');
       check(desk||!r.config?.triage&&!pin,'还没有 Desk，请先绑定');
       const target=desk?.target||'kimi',generation=c.board().generation;
       if(!compatible(b,{target}))return clarify;
@@ -756,11 +782,11 @@ async function command(r,args,confirm){
       check(!desk?.meter,'按量付费程序不支持此终端验收入口。');
       const previewDigest=hash(prompt);
       await human('仅最终验收 · '+(desk?desk.model+' · '+desk.effort:'opencode-go/kimi-k3.2-flash')+' · 核实以下原文可交给 '+(desk?'Desk':'Kimi')+'\n'+prompt);
-      return json(await r.submit({target,...(desk?{expectRoute:desk.id,expectGeneration:generation}:{}),prompt,phase:'review',acceptance:true,previewDigest,
+      return json(await r.submit({target,...(desk?{expectRoute:desk.id,expectGeneration:generation,expectModelRevision:pin.modelRevision}:{}),prompt,phase:'review',acceptance:true,previewDigest,
         location:desk?.location||'local',reason:'local-cli',task:j.task,candidate:j.id,candidateDigest:j.digest,step:'final-'+j.id}));
     }
     case 'work':case 'discuss':{
-      check(cmd!=='work'||!config.levels,'use /summon run work or /summon join for pinned work');
+      check(cmd!=='work'||!c.positions?.().some(p=>p.name==='work'),'use /summon run work or /summon join for pinned work');
       const members=a.split(',');
       check(members.length&&members.every(normal)&&new Set(members).size===members.length,'specify distinct relevant members');
       checkedPrompt(b);

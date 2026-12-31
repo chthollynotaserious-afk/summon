@@ -65,8 +65,9 @@ function scan(line){
 }
 
 function resolve(ref,pins){
-  const want=ref.name==='gemini'?'agy':ref.name; // shown as Gemini; the client is still agy
-  const candidates=pins.filter(p=>p.name===ref.name||p.target===want||p.route.toLowerCase()===ref.name);
+  const candidates=pins.filter(p=>ref.name==='gemini'&&p.target==='agy'?
+    !p.model||/^gemini-/i.test(p.model):
+    p.name===ref.name||p.target===ref.name||p.route.toLowerCase()===ref.name);
   if(ref.name&&candidates.length===1&&candidates[0].name!=='triage')return candidates[0].name;
 }
 
@@ -186,8 +187,8 @@ function sharedTask(task){
   });
 }
 
-function conflict(input,group,pins=[],mixed=false){
-  const {text,prefix,refs,task}=input;
+function veto(input,group){
+  const {text,refs}=input;
   const zh=text.replace(/\s+/g,'');
   const en=text.replace(/’/g,"'").replace(/\s+/g,' ');
   // Asking to talk before any work starts is a message for Desk. Nothing is
@@ -196,7 +197,13 @@ function conflict(input,group,pins=[],mixed=false){
   const heard=talk?zh.replace(/(?:先|暂时|请)*(?:别|不要|先不|不用|不)(?:急着|先)?(?:开工|动手|开始|执行|改文件|改代码)/g,''):zh;
   const discuss=!refs.length&&!group&&/\b(?:discuss|talk (?:it|this) (?:over|through)|talk first|brainstorm)\b/i.test(en);
   const heardEn=discuss?en.replace(/\b(?:do not|don't) (?:start|begin|proceed|work)(?: (?:yet|now|on it|on this))?/gi,''):en;
-  if(withheld(heard,heardEn,!group&&refs.length===1)||qualified(input,pins))return true;
+  return withheld(heard,heardEn,!group&&refs.length===1);
+}
+function conflict(input,group,pins=[],mixed=false){
+  const {text,prefix,refs,task}=input;
+  const zh=text.replace(/\s+/g,'');
+  const en=text.replace(/’/g,"'").replace(/\s+/g,' ');
+  if(veto(input,group)||qualified(input,pins))return true;
   if(group&&!sharedTask(task))return true;
   if(/^(?:(?:请|先|暂时)?(?:等我|等确认|等批准|除非|仅在|只有当)|(?:until|wait for|only after|unless|provided that)\b)/i.test(task))return true;
   if(/^(?:请|先|暂时)?(?:若|如果|if\b)/i.test(task)&&
@@ -239,6 +246,7 @@ function compatible(line,{target,position,pins,group=false,mixed=false}={}){
   if(!input.refs.length)return true;
   if(group)return false;
   if(position)return input.refs.every(ref=>resolve(ref,pins)===position);
+  if(input.refs.some(ref=>ref.name==='gemini')&&pins?.some(p=>p.target==='agy'&&p.model&&!/^gemini-/i.test(p.model)))return false;
   return !!target&&input.refs.every(ref=>(ref.name==='gemini'?'agy':ref.name)===target);
 }
 // Natural address lists apply only to the desktop composer. Commands and
@@ -253,7 +261,7 @@ function desktopPair(line,pins){
   if(!ordered&&!independent({...input,task:'各自检查'}))return;
   const serial=/^(?:请)?(?:按顺序|依次|串行|逐个|先后|按点名顺序|in order\b|sequentially\b)[，,:：\s]*/i.exec(task);
   const body=task.slice(serial?.[0].length||0).trim();
-  if(!body||/^(?:先|等|暂|请问|能否|可以并行|可否|是否|不要|别|勿|禁止|如果|假设|只让|只给|的)/.test(body)||
+  if(!body||/^(?:谁|哪|如何|怎么|为什么|who\b|which\b|how\b|why\b)/i.test(body)||/^(?:先|等|暂|请问|能否|可以并行|可否|是否|不要|别|勿|禁止|如果|假设|只让|只给|的)/.test(body)||
     /(?:串行|依次|并行|顺序|各自|分别|同时|独立|先后).*[?？]/.test(body)||
     /(?:[?？].+|并行算法|并行处理吗|并发执行吗|按次序|改为|不要并发)/.test(body))return;
   if((serial||ordered)&&/各自|并行|分别|同时|独立|in parallel/i.test(body))return;
@@ -261,4 +269,4 @@ function desktopPair(line,pins){
   if(conflict(normalized,true,pins))return;
   return {names,serial:!!(ordered||serial),body};
 }
-module.exports={visible,desktopPair,resolve,mentions,compatible,clarify};
+module.exports={visible,withholds:line=>veto(scan(line),false),desktopPair,resolve,mentions,compatible,clarify};

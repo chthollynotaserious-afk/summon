@@ -33,29 +33,39 @@ function install(g,items){
     check(valid(x.id)&&(!x.seat||g.members.includes(x.seat))&&Array.isArray(x.after)&&x.after.every(n=>names.has(n)),'成员或依赖未授权');
     const ask=x.ask||g.goal;
     check(safe(ask)&&(!x.file||valid(x.file)),'任务范围无效');
-    return {id:x.id,seat:x.seat,ask,after:x.after,file:x.file,needs:x.needs||['text'],version:1,status:'waiting'};
+    const fallback=g.meta.specified?.find(p=>p.origin?p.origin===x.id:p.seat===x.seat)?.fallback;
+    return {id:x.id,seat:x.seat,...(fallback?{fallback}:{}),ask,after:x.after,file:x.file,needs:x.needs||['text'],version:1,status:'waiting'};
   });
   const ok=new Set();
   for(const x of g.items)for(const y of g.items)if(y.after.every(a=>ok.has(a)))ok.add(y.id);
   for(const x of g.items)if(!ok.has(x.id)){x.status='blocked';x.reason='依赖环'}
   ready(g);
 }
-function create({id,goal,members,budget,items,project='test',room='default',meta={}}){
+function create({id,goal,members,budget,items,project='test',room='default',meta={}},claimBatch){
   check(valid(id)&&safe(goal)&&members.length&&members.every(valid)&&Number.isSafeInteger(budget)&&budget>0&&budget<=310,'组队信息无效或含敏感信息');
   const g={id,project,room,goal,members,budget,items:[],meta,version:1,phase:items?'work':'plan',spent:0,paused:false,events:[],messages:[],history:[],results:[],attempts:{},retired:[]};
   if(items)install(g,items);
   event(g,'created');
-  tx((get,put)=>{check(!get(key(id)),'重复 Group');put(key(id),g);put(index(project),[...(get(index(project))||[]),id])});
+  tx((get,put)=>{check(!get(key(id)),'重复 Group');if(claimBatch)claimBatch(get,put);
+    else if(project.startsWith('[')){
+      const W=require('./watch-run.cjs');
+      check(!W.held(get,project,goal),'同一事项正在值守');
+    }
+    put(key(id),g);put(index(project),[...(get(index(project))||[]),id])});
   return g;
 }
 const running=g=>g.items.some(i=>i.lease)||g.stage;
 function eligible(g,seat,x){
   return !g.paused&&g.phase==='work'&&g.spent<g.budget&&g.members.includes(seat)&&x.status==='ready'&&
-    x.exclude!==seat&&(!x.retrySeat||x.retrySeat===seat)&&(!x.seat||x.seat===seat)&&x.needs.every(n=>(g.meta.skills?.[seat]||['text']).includes(n))&&
+    (!g.meta.standby?.includes(seat)||x.seat===seat||x.takeover&&x.fallback.includes(seat))&&
+    x.exclude!==seat&&(!x.retrySeat||x.retrySeat===seat)&&(x.takeover?x.fallback.includes(seat):!x.seat||x.seat===seat)&&x.needs.every(n=>(g.meta.skills?.[seat]||['text']).includes(n))&&
     !g.retired.some(l=>l.id===x.id||l.seat===seat||x.file&&x.file.toLowerCase()===g.items.find(i=>i.id===l.id)?.file?.toLowerCase())&&
     !g.items.some(y=>y.lease&&(y.lease.seat===seat||x.file&&x.file.toLowerCase()===y.file?.toLowerCase()));
 }
 function take(g,seat,x){
+  if(x.takeover){
+    x.seat=seat;delete x.takeover;event(g,'takeover',x.id,seat);
+  }
   x.lease={id:x.id,seat,version:x.version,token:randomUUID()};
   x.status='running';g.spent++;event(g,'claimed',x.id,seat);
   return x.lease;
@@ -100,6 +110,11 @@ function revise(g,item,words,feedback=false){
   if(g.meta.patch){check(!g.meta.patch.revoked&&!require('./workspace-run.cjs').live.has(g.id),'已撤销或在途');delete g.meta.patch.checked}
   g.version++;
   for(const x of g.items)if(affected.has(x.id)){
+    if(x.action){
+      check(!['started','unknown'].includes(x.action.state),'先核对工具原单 / Verify original tool run');
+      (g.actionHistory??=[]).push(x.action);delete x.action;
+    }
+    delete x.receipt;
     if(x.lease?.job)g.retired.push(x.lease);
     if(x.digest)g.history.push({id:x.id,digest:x.digest,number:x.number,version:x.version});
     if(g.meta.patch&&x.text)x.previous=x.text;
@@ -132,12 +147,19 @@ function message(id,m){return update(id,g=>post(g,m))}
 const inbox=(g,seat)=>g.messages.filter(m=>!m.stale&&(m.to==='*'||m.to===seat)&&!m.delivered.includes(seat)&&m.from!==seat);
 // What the user added in the thread. It stays part of the request.
 const added=(g,seat)=>g.messages.filter(m=>m.from==='user'&&!m.stale&&(!seat||m.to==='*'||m.to===seat)).map(m=>m.body);
-const manifest=g=>hash(JSON.stringify([g.version,g.goal,g.items.map(x=>[x.id,x.version,x.ask,x.number,hash(x.text||''),x.proof]),g.messages.filter(m=>!m.stale&&m.from!=='user').map(m=>[m.id,m.from,m.to,hash(m.body),m.delivered])]));
+const manifest=g=>hash(JSON.stringify([g.version,g.goal,g.items.map(x=>[x.id,x.version,x.ask,x.number,hash(x.text||''),x.proof,...(x.receipt?[x.receipt]:[])]),g.messages.filter(m=>!m.stale&&m.from!=='user').map(m=>[m.id,m.from,m.to,hash(m.body),m.delivered])]));
 function reserve(get,put,j,q){
   const a=q.teamLease,g=get(key(a.group));
   check(g&&g.project===JSON.stringify([j.project,!!j.demo])&&g.room===j.group&&g.meta.task===j.task&&g.meta.bindings[j.position]===j.routeHash&&
     (!g.meta.patch||require('./workspace-group.cjs').allowed(g))&&!g.meta.build&&!g.paused&&!g.sealed&&g.phase===a.phase&&g.version===a.version&&g.spent<g.budget&&g.meta.generation===a.generation,'Group 授权或版本已变化');
   const seat=j.position;
+  if(g.meta.native){
+    const s=g.meta.native,expected=['work','review'].includes(g.phase);
+    check(require('./workspace-native.cjs').active(s)&&expected===!!j.nativeGrant&&(!expected||
+      j.nativeGrant.id===s.id&&j.nativeGrant.mode===(g.phase==='review'?'read':s.mode)&&
+      JSON.stringify(j.nativeGrant.base)===JSON.stringify(g.meta.patch?.base||s.base)&&JSON.stringify(j.nativeGrant.paths)===JSON.stringify(s.paths)),
+      '原生授权不匹配 / Native grant mismatch');
+  }else check(!j.nativeGrant,'group not authorized for tools');
   const desk=g.attempts.triage||0;
   check(seat==='triage'?desk<g.meta.kimi:g.spent-desk<g.meta.day,'超出组队授权');
   check(!g.retired.length||g.phase==='work','原单尚未释放');
@@ -161,6 +183,6 @@ function reserve(get,put,j,q){
 function current(get,j){
   if(!j.team)return true;
   const g=get(key(j.team.group));
-  return !!g&&(!g.meta.patch||require('./workspace-group.cjs').allowed(g))&&!g.paused&&!g.sealed&&[g.stage,...g.items.map(x=>x.lease)].some(l=>l&&l.job===j.id&&l.seat===j.position&&l.token===j.team.token);
+  return !!g&&(!g.meta.native||require('./workspace-native.cjs').active(g.meta.native))&&(!g.meta.patch||require('./workspace-group.cjs').allowed(g))&&!g.paused&&!g.sealed&&[g.stage,...g.items.map(x=>x.lease)].some(l=>l&&l.job===j.id&&l.seat===j.position&&l.token===j.team.token);
 }
 module.exports={added,affectedBy,capacity,ready,archive,create,read,list,update,install,eligible,claim,settle,finish,change,revise,recover,message,post,inbox,manifest,reserve,current,event,safe,running};

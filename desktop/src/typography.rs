@@ -1,5 +1,4 @@
-//! Plain-text fenced code styling for visible reply previews. Never parse
-//! rich text, follow links, infer a language or turn an example into a command.
+//! Display only. Never execute an example, load external images or follow links.
 use crate::TextPart;
 use slint::{ModelRc, VecModel};
 
@@ -45,6 +44,7 @@ pub fn code_parts(source: &str) -> ModelRc<TextPart> {
                 code,
                 strong: false,
                 text: source[start..offset - 1].into(),
+                ..Default::default()
             });
             start = offset;
         }
@@ -58,122 +58,162 @@ pub fn code_parts(source: &str) -> ModelRc<TextPart> {
         code,
         strong: false,
         text: source[start..].into(),
+        ..Default::default()
     });
     ModelRc::new(VecModel::from(parts))
 }
 
-/// Drop `**` only where it is clearly emphasis. Powers, globs and paths keep it.
-fn unbold(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let pair = |i: usize| chars.get(i) == Some(&'*') && chars.get(i + 1) == Some(&'*');
-    let at = |i: Option<usize>| i.and_then(|i| chars.get(i)).copied().unwrap_or(' ');
-    let joined = |c: char| c == '/' || c == '*';
-    let opens = |i: usize| {
-        let (before, after) = (at(i.checked_sub(1)), at(Some(i + 2)));
-        pair(i) && !before.is_ascii_alphanumeric() && !joined(before) && !after.is_whitespace() && !joined(after)
-    };
-    let closes = |i: usize| {
-        let (before, after) = (at(i.checked_sub(1)), at(Some(i + 2)));
-        pair(i) && !before.is_whitespace() && !joined(before) && !after.is_ascii_alphanumeric() && !joined(after)
-    };
-    let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        if opens(i)
-            && let Some(end) = (i + 3..chars.len()).find(|&j| closes(j))
-        {
-            out.extend(&chars[i + 2..end]);
-            i = end + 2;
-            continue;
-        }
-        out.push(chars[i]);
-        i += 1;
-    }
-    out
-}
-
-/// The words of one line without its Markdown markers. Code spans are kept as written.
-fn unmarked(line: &str) -> String {
-    let pieces: Vec<&str> = line.split('`').collect();
-    // An odd number of backticks leaves the last one as ordinary text.
-    let loose = pieces.len() % 2 == 0;
-    let mut out = String::new();
-    let mut plain = String::new();
-    for (i, piece) in pieces.iter().enumerate() {
-        if i % 2 == 0 {
-            plain.push_str(piece);
-        } else if loose && i == pieces.len() - 1 {
-            plain.push('`');
-            plain.push_str(piece);
-        } else {
-            out.push_str(&unbold(&plain));
-            plain.clear();
-            out.push_str(piece);
-        }
-    }
-    out.push_str(&unbold(&plain));
-    out
-}
-
-/// Meeting replies are written in light Markdown. Headings and whole-line bold
-/// become bold blocks, code fences stay code, and the markers are not shown.
-pub fn meet_parts(source: &str) -> ModelRc<TextPart> {
-    if source.len() > 40_000 {
+// Use the same safe, display-only parser for short and long replies, meeting
+// answers and reports. Do not render HTML or load link/image targets.
+pub fn markdown(source: &str) -> ModelRc<TextPart> {
+    use pulldown_cmark::{Event as E, Options, Parser, Tag, TagEnd};
+    if source.is_empty() || source.len() > 100_000 {
         return Default::default();
     }
-    let mut parts: Vec<TextPart> = Vec::new();
-    let mut plain: Vec<String> = Vec::new();
-    let mut code: Vec<&str> = Vec::new();
-    let mut fence: Option<&str> = None;
-    fn flush(parts: &mut Vec<TextPart>, plain: &mut Vec<String>) {
-        let text = plain.join("\n");
-        plain.clear();
-        let text = text.trim_matches('\n');
-        if !text.is_empty() {
-            parts.push(TextPart { code: false, strong: false, text: text.into() });
-        }
-    }
-    for line in source.split('\n') {
-        let line = line.trim_end_matches('\r');
-        let trimmed = line.trim();
-        if let Some(marker) = fence {
-            if trimmed == marker {
-                fence = None;
-                parts.push(TextPart { code: true, strong: false, text: code.join("\n").into() });
-                code.clear();
-            } else {
-                code.push(line);
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
+    let mut out = Vec::<TextPart>::new();
+    let mut buf = String::new();
+    let mut block = TextPart::default();
+    let mut lists = Vec::<Option<u64>>::new();
+    let mut heading = Vec::<String>::new();
+    let mut cells = Vec::<String>::new();
+    let mut quote = 0usize;
+    let mut inside = false;
+    let mut header = false;
+    let mut stripe = false;
+    let mut link: Option<(String, usize)> = None;
+    let mut bold_start = None;
+    let mut bold_end = None;
+    fn finish(out: &mut Vec<TextPart>, buf: &mut String, block: &mut TextPart, bold: &mut Option<usize>) {
+        let s = if block.code { buf.strip_suffix('\n').unwrap_or(buf) } else { buf.trim_end() };
+        if !s.is_empty() {
+            if !block.code && bold.is_some_and(|n| n >= s.len()) {
+                block.strong = true;
             }
-            continue;
-        }
-        if let Some(marker) = ["```", "~~~"].into_iter().find(|m| trimmed.starts_with(m)) {
-            flush(&mut parts, &mut plain);
-            fence = Some(marker);
-            continue;
-        }
-        let heading = trimmed.trim_start_matches('#');
-        let heading = (heading.len() < trimmed.len() && heading.starts_with(' ')).then(|| heading.trim());
-        let bold = trimmed
-            .strip_prefix("**")
-            .and_then(|x| x.strip_suffix("**"))
-            .filter(|x| !x.is_empty() && !x.contains("**"));
-        if let Some(title) = heading.or(bold) {
-            flush(&mut parts, &mut plain);
-            parts.push(TextPart { code: false, strong: true, text: unmarked(title).into() });
+            block.text = s.into();
+            out.push(std::mem::take(block));
         } else {
-            plain.push(unmarked(line));
+            *block = TextPart::default();
+        }
+        *bold = None;
+        buf.clear();
+    }
+    for (event, range) in Parser::new_ext(source, opts).into_offset_iter() {
+        // CommonMark treats paired power operators and globstars as bold.
+        if matches!(event, E::Start(Tag::Strong) | E::End(TagEnd::Strong)) {
+            let before = source[..range.start].chars().next_back();
+            let raw = &source[range.clone()];
+            let power = before.is_some_and(|c| c.is_ascii_alphanumeric() || c == ')')
+                && raw.as_bytes().get(2).is_some_and(u8::is_ascii_digit)
+                && source[range.end..].as_bytes().first().is_some_and(u8::is_ascii_digit);
+            if raw.starts_with("**") && (power || before == Some('/') && raw.starts_with("**/")) {
+                buf.push_str("**");
+                continue;
+            }
+        }
+        if out.len() > 200 { return Default::default(); }
+        match event {
+            E::Start(Tag::Heading{level,..}) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                block.strong = true;
+                block.level = (level as i32).min(3);
+            }
+            E::Start(Tag::BlockQuote(_)) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                quote += 1;
+            }
+            E::End(TagEnd::BlockQuote(_)) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                quote = quote.saturating_sub(1);
+            }
+            E::Start(Tag::Paragraph) => block.quoted = quote > 0,
+            E::Start(Tag::List(start)) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                lists.push(start);
+            }
+            E::End(TagEnd::List(_)) => { lists.pop(); }
+            E::Start(Tag::Item) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                block.indent = (lists.len().saturating_sub(1) as i32).min(4);
+                block.quoted = quote > 0;
+                if let Some(Some(n)) = lists.last_mut() {
+                    buf = format!("{}. ",n);
+                    *n = n.saturating_add(1);
+                } else { buf.push_str("•  "); }
+            }
+            E::Start(Tag::CodeBlock(_)) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                block.code = true;
+            }
+            E::Start(Tag::Table(_)) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                heading.clear(); stripe = false;
+            }
+            E::Start(Tag::TableHead) => { header = true; cells.clear(); }
+            E::Start(Tag::TableRow) => { header = false; cells.clear(); }
+            E::Start(Tag::TableCell) => { inside = true; buf.clear(); }
+            E::End(TagEnd::TableCell) => {
+                inside = false;
+                cells.push(buf.trim().to_owned());
+                buf.clear();
+            }
+            E::End(TagEnd::TableHead | TagEnd::TableRow) => {
+                if cells.is_empty() || cells.len()>24 { return Default::default(); }
+                if header { heading = cells.clone(); }
+                let compact = if header { String::new() } else {
+                    cells.iter().enumerate().map(|(i,v)|{
+                        let label = heading.get(i).map(String::as_str).unwrap_or("");
+                        format!("{}   {}",label,if v.is_empty(){"—"}else{v})
+                    }).collect::<Vec<_>>().join("\n")
+                };
+                let values = cells.iter().map(|v| slint::SharedString::from(v.as_str())).collect::<Vec<_>>();
+                out.push(TextPart{ cells: ModelRc::new(VecModel::from(values)), text:compact.into(), stripe, header, ..Default::default() });
+                if !header {stripe = !stripe;}
+                bold_end = None;
+            }
+            E::Start(Tag::Strong) => bold_start = Some(buf.len()),
+            E::End(TagEnd::Strong) => {
+                if let Some(n)=bold_start.take() {
+                    if !inside && n==0 { bold_end = Some(buf.len()); }
+                }
+            }
+            E::Start(Tag::Strikethrough) => buf.push_str("〔已划去 "),
+            E::End(TagEnd::Strikethrough) => buf.push('〕'),
+            E::Start(Tag::Link{dest_url,..}) => link = Some((dest_url.to_string(),buf.len())),
+            E::End(TagEnd::Link) => {
+                if let Some((dest,i))=link.take() {
+                    if (dest.starts_with("https://") || dest.starts_with("http://")) &&
+                        buf.get(i..)!=Some(dest.as_str()) && dest.len()<1500 {
+                        buf.push_str(" (");buf.push_str(&dest);buf.push(')');
+                    }
+                }
+            }
+            E::Start(Tag::Image{..}) => buf.push_str("〔图片 "),
+            E::End(TagEnd::Image) => buf.push('〕'),
+            E::Text(t)|E::Code(t)|E::Html(t)|E::InlineHtml(t)|E::InlineMath(t)|E::DisplayMath(t) => buf.push_str(&t),
+            E::TaskListMarker(done) => {
+                if buf=="•  " {buf.clear();}
+                buf.push_str(if done {"☑  "} else {"☐  "});
+            }
+            E::HardBreak | E::SoftBreak if !inside && bold_end == Some(buf.len()) => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                block.quoted = quote > 0;
+            }
+            E::HardBreak | E::SoftBreak => buf.push('\n'),
+            E::Rule => {
+                finish(&mut out, &mut buf, &mut block, &mut bold_end);
+                out.push(TextPart{ divider:true, ..Default::default() });
+            }
+            E::End(TagEnd::Paragraph | TagEnd::Item | TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::HtmlBlock) if !inside =>
+                finish(&mut out, &mut buf, &mut block, &mut bold_end),
+            _ => {}
         }
     }
-    if fence.is_some() {
-        parts.push(TextPart { code: true, strong: false, text: code.join("\n").into() });
-    }
-    flush(&mut parts, &mut plain);
-    // Nothing to restyle: keep the ordinary bubble.
-    let same = parts.len() == 1 && !parts[0].code && !parts[0].strong && parts[0].text.as_str() == source;
-    if same || parts.len() > 80 {
+    finish(&mut out, &mut buf, &mut block, &mut bold_end);
+    if out.len()==1 && out[0].text.as_str()==source && !out[0].code && !out[0].strong && !out[0].quoted {
         return Default::default();
     }
-    ModelRc::new(VecModel::from(parts))
+    ModelRc::new(VecModel::from(out))
 }
 
 #[cfg(test)]
@@ -181,9 +221,26 @@ mod tests {
     use super::*;
     use slint::Model;
 
+    fn unmarked(s: &str) -> String {
+        let m = markdown(s);
+        if m.row_count()==0 { return s.to_owned(); }
+        m.iter().map(|v|v.text.to_string()).collect::<Vec<_>>().join("\\n")
+    }
+    #[test]
+    fn markdown_tables_respect_boundaries_and_narrow_labels() {
+        let m=markdown("## 交付\n\n| 情形 | 级别 | 处理 |\n|:---|---:|---|\n| 取消 | BLOCK | 不发送 |\n| 存疑 | WARN | 记录 \\| 回查 |");
+        assert_eq!(m.row_count(),4);
+        assert_eq!(m.row_data(0).unwrap().level,2);
+        assert!(m.row_data(1).unwrap().header);
+        let r=m.row_data(3).unwrap();
+        assert_eq!(r.cells.row_count(),3);
+        assert!(r.text.contains("级别   WARN"));
+        assert!(r.text.contains("记录 | 回查"));
+        assert_eq!(markdown("plain | text").row_count(),0);
+    }
     #[test]
     fn meeting_markdown_is_shown_not_spelled_out() {
-        let parts = meet_parts("**一、回应**\n正文 **重点** 和 `p(t)`，2**10\n## 小结\n```\nx = `y`\n```");
+        let parts = markdown("**一、回应**\n正文 **重点** 和 `p(t)`，2**10\n## 小结\n```\nx = `y`\n```");
         let got: Vec<_> = parts.iter().map(|x| (x.strong, x.code, x.text.to_string())).collect();
         assert_eq!(
             got,
@@ -194,7 +251,7 @@ mod tests {
                 (false, true, "x = `y`".to_string()),
             ]
         );
-        assert_eq!(meet_parts("plain words").row_count(), 0);
+        assert_eq!(markdown("plain words").row_count(), 0);
         for kept in ["a**2 + b**2", "src/**/*.ts and test/**", "`2**10` and `3**2`"] {
             assert_eq!(unmarked(kept), kept.replace('`', ""));
         }

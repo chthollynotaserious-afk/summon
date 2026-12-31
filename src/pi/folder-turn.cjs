@@ -5,6 +5,8 @@ const {check}=require('../store.cjs');
 const {checkedPrompt,summaryDecision}=require('./commands.cjs');
 const panel=require('./gather.cjs');
 const reader=require('./folder-reader.cjs');
+const review=require('./relay-review.cjs');
+const policy=require('./desk-policy.cjs'),drive=require('./desk-drive.cjs');
 const {mentions}=require('./mentions.cjs');
 const {sessionRoute}=require('./clients.cjs');
 const quote=x=>JSON.stringify(x).replaceAll('<','\\u003c').replaceAll('>','\\u003e');
@@ -23,7 +25,8 @@ function batches(docs,max){
         if(newline>n/2)n=newline+1;
         if(/[\ud800-\udbff]/.test(rest[n-1]))n--;
       }
-      const item={...d,body:'片段 '+(++part)+'\n'+rest.slice(0,n)};
+      const item={...d,body:'片段 '+(++part)+'\n'+rest.slice(0,n),
+        continues:part>1&&d.body[d.body.length-rest.length-1]!=='\n',more:n<rest.length&&rest[n-1]!=='\n'&&rest[n]!=='\n'};
       const last=chunks.at(-1);
       if(last&&quote(sources([...last,item])).length<=max+1000)last.push(item);
       else chunks.push([item]);
@@ -53,8 +56,10 @@ function describe(runtime,options){
 }
 async function run({request,r,runtime,options,confirm,prepare,valid}){
   const {folder}=request,{c,config}=runtime;
-  const resume=/^接手\s*#([1-9]\d{0,11})\s+(?=[@＠])/.exec(request.goal);
+  const relay=request.delegate===true;
+  const resume=relay?null:/^接手\s*#([1-9]\d{0,11})\s+(?=[@＠])/.exec(request.goal);
   const goal=request.goal.slice(resume?.[0].length||0);
+  const mode=relay&&review.policy(goal);
   check(!/^接手\s*#/.test(goal),'请写「接手 #原单号 @成员 读取 路径」并重述范围。');
   check(!options.interject&&!options.probe&&!options.material&&!options.authorize,'目录引用请单独发送。');
   check(goal.length<=3000,'请缩短目录任务要求。');
@@ -62,7 +67,7 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
   const pins=c.positions();
   const explicit=/^[@＠]desk(?=[\s:：])/i.test(goal);
   const assign=require('./assignments.cjs');
-  const fixed=!resume&&!/仅本地预览|只在本机预览/.test(goal)&&assign.parse(goal,panel.roster(runtime));
+  const fixed=!relay&&!resume&&!/仅本地预览|只在本机预览/.test(goal)&&assign.parse(goal,panel.roster(runtime));
   const names=fixed?[]:mentions(explicit?goal.slice(5):goal,pins,true);
   check(!explicit||!names.length,'请单独点名 Desk 或一位成员。');
   check(names.length<=1,'请只指定一位收件人，或由 Desk 安排。');
@@ -82,13 +87,27 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
   if(fixed)for(const p of fixed.parts)check(ready(p.seat),p.alias+' 不具备本次只读摘录权限或会话受限，未替换。');
   const local=config.demo||!routeOf(recipient)||/仅本地预览|只在本机预览/.test(goal);
   if(!local)check(ready(recipient),'当前收件人不是独立只读文本路线，请换人或输入“仅本地预览”。');
+  let readerSeat;
+  if(relay&&!local){
+    check(pins.find(p=>p.name==='triage')?.state==='idle','Desk 当前忙碌，未发送给 DS。');
+    const ds=pins.filter(p=>p.name!=='triage'&&p.route&&
+      (routeOf(p.name)?.target==='ds'||/(?:^|[/:_-])deepseek(?:$|[/:_.-])/i.test(p.model||'')));
+    const chosen=ds.find(p=>p.name==='work')||(ds.length===1?ds[0]:undefined);
+    check(chosen,'请先将 DeepSeek 绑定到 Work 岗位，或输入「仅本地预览」。未发送。');
+    readerSeat=chosen.name;
+    check(ready(readerSeat)&&chosen.state==='idle','DS 当前忙碌、额度不足或不支持独立只读文本，未改派。');
+  }
   let approved;
-  try{approved=reader.selection(folder)}catch{throw Error('目录或文件不可用，请核对路径，避开链接、目录联接和敏感路径。')}
+  try{approved=request.picked||reader.selection(folder)}catch{throw Error('目录或文件不可用，请核对路径，避开链接、目录联接和敏感路径。')}
+  if(relay)check(approved.single,'只允许代读所选的单份文件。');
   const progress=previous?'接手同一任务 · '+chain.map(x=>'#'+x.number+' '+x.position+' '+x.state+' · 检查 '+(x.verification||'未核实')).join('、')+
     '\n只读，无获准改动。请以本次重述的目标为准，先复核已交回部分，再处理未决项。原文件授权不沿用，不自动附带旧回件。请核对目标与未决风险。\n':'';
+  const destination=!local&&recipient==='triage'&&drive.settings(config,goal);
   check(await confirm(progress+'仅本次授权在本机读取'+(approved.single?'选中的单份文件':'这个文件夹')+'？\n'+approved.path+
-    '\n接收方 · '+(local?'仅本机':recipient+' · '+routeOf(recipient).model+'，外发前单独确认')+
+    '\n接收方 · '+(local?'仅本机':relay?'DS · '+routeOf(readerSeat).model+' 代读，Desk · '+routeOf('triage').model+
+      (mode.extracts?' 核对问题和代读摘录（可能含原句），分别确认':' 接收摘要和问题，分别确认'):recipient+' · '+routeOf(recipient).model+'，外发前单独确认')+
     '\n限当前层的 PDF、Word、Excel、UTF-8 文本，不跟随链接，不执行宏，不修改文件。最多 32 份，单份 16 MiB。此步不会发送给模型。'+
+    (destination?'\n最终成稿将自动归档到私有 Drive「'+destination.title+'」，不上传原文件或过程回件。可在任务中写“不上传”关闭。':'')+
     (local?'\n仅本地预览，不派单。':'\n提取后再核对内容和收件人，拒绝即停止。')),'未授权读取');
   valid();
   const task=previous?.task||require('node:crypto').randomUUID();
@@ -111,8 +130,10 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
     return report+'\n仅在本机预览，未派发。\n\n'+docs.map(x=>'F'+x.id+' '+x.name+'\n'+x.body).join('\n\n');
   }
   const desk=recipient==='triage';
-  const chunks=batches(docs,desk?36000:7000);
+  const chunks=batches(docs,desk&&!relay?36000:7000);
   const budget=config.budget??8;
+  if(relay)check(chunks.length+1<=budget&&chunks.length<=c.settings().day,
+    'DS 需 '+chunks.length+' 批，另需 Desk 汇总 1 次，超过当前调用上限。请缩小文件范围，尚未发送。');
   check(desk||chunks.length===1,'材料超出单个成员的一次输入，请去掉 @ 交给 Desk 分段，或缩小范围。');
   check(chunks.length===1||chunks.length+1<=budget,'材料超过当前任务的调用上限。请分目录提交，尚未发送。');
   let root,seq=0,calls=0;
@@ -123,8 +144,9 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
     const attachment=['本机提取 · 本单只发送获准摘录，未开放文件系统',
       ...subset.map(d=>'F'+d.id+' '+d.name+' · '+d.span+' '+d.notes.join('；')+' · '+d.source.slice(0,12)),
       ...(seat==='triage'?failures:[])].join('\n').slice(0,12000);
+    // Each relay call has its own ticket. A member receipt cannot own a Desk plan.
     const q={attachment,position:seat,expectRoute:routeOf(seat).id,prompt,
-      phase:triage?'plan':'discuss',...(root?{parent:root.id,background:true,task:root.task,step:step||(++seq===1?'summary':'summary-'+seq)}:{})};
+      phase:triage?'plan':'discuss',...(root&&!relay?{parent:root.id,background:true,task:root.task,step:step||(++seq===1?'summary':'summary-'+seq)}:{})};
     if(previous)Object.assign(q,{task:previous.task,parent:previous.id,step:seat,background:true,continueAfter:chain.at(-1).number});
     const p=prepare(q);
     check(!p.plugins,'本次只允许文本路线');
@@ -144,7 +166,39 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
     }
   }
   const input={任务:goal,读取情况:report,...(previous?{前序状态:progress}:{})};
-  const finished=async()=>{
+  const save=async(j,answer)=>{
+    if(!destination||answer.action!=='chat'||!answer.reply)return '';
+    return drive.archive(config,goal,j,answer.reply,()=>{
+      valid();check(JSON.stringify(destination)===JSON.stringify(drive.settings(config,goal)));
+    });
+  };
+  if(relay){
+    const notes=[],matches=[];
+    for(const [i,chunk] of chunks.entries()){
+      const prompt=rule+'\n'+review.readerTask(mode)+'\n'+
+        quote({任务:goal,批次:[i+1,chunks.length],资料:sources(chunk)});
+      check(prompt.length<=12000,'问题和材料超过单批输入上限，请缩短问题。');
+      const j=await send(readerSeat,prompt,'交给 DS 代读第 '+(i+1)+'/'+chunks.length+' 批？另需 Desk 汇总 1 次',undefined,chunk);
+      check(typeof j.output==='string'&&j.output.trim()&&j.output.length<=4000,
+        'DS #'+j.number+' 回件为空或超过 4000 字，未转发，请查看原单。');
+      const note={单号:j.number,批次:i+1,摘要:j.output};
+      notes.push(note);
+      if(mode.extracts)matches.push(review.extract(note,chunk));
+    }
+    const prompt=rule+'\n'+review.deskTask(mode)+'\n'+
+      quote({...input,回件:mode.extracts?matches.map(x=>x.data):notes});
+    check(prompt.length<=60000,'摘要超出 Desk 输入上限，未截断，请查看 DS 原单。');
+    const j=await send('triage',prompt,mode.extracts?
+      '将问题和 DS 代读摘录交给 Desk 独立核对？可能含原句，未另附文件':'将问题和 DS 代读摘要交给 Desk？不附原文');
+    const answer=summaryDecision(j.output);
+    check(answer.action==='chat'&&answer.reply,'Desk 未返回正文，请查看原单。');
+    const details=review.report(mode,notes,matches,answer.reply);
+    const link=await save(j,answer);
+    return r.localReply(['DS 代读 '+notes.map(n=>'#'+n.单号).join('、')+' · Desk #'+j.number,details,link].filter(Boolean).join('\n'));
+  }
+  const finished=async(j,answer)=>{
+    const link=answer?await save(j,answer):'';
+    if(link)return r.localReply('已交回 '+calls+' 单 · Desk #'+j.number+'\n'+link);
     if(desk&&options.briefKey&&root){
       try{
         const entry=await require('./brief.cjs').run({runtime,group:r.group,match:['','本地','任务简报',String(root.number)],valid,key:options.briefKey});
@@ -158,14 +212,16 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
     return finished();
   }
   const roster=()=>panel.roster(runtime,x=>!ready(x)).filter(x=>x.free&&!x.meter&&ready(x.name)).map(x=>({...x,web:false}));
-  const list=chunks.length===1&&budget>=3&&(!explicit||fixed)&&names.length===0?roster():[];
+  const list=chunks.length===1&&budget>=3&&(!explicit||fixed)&&names.length===0&&(fixed||!policy.noTeam.test(goal))?roster():[];
+  const team=list.length>0&&!fixed&&docs.every(d=>d.body.length<=7000)&&policy.complex(goal,docs);
   if(fixed)check(chunks.length===1&&budget>=fixed.parts.length+2,'指定分工超出单批容量或预算，未发送。');
   const extra=list.length?panel.selection+assign.hint(fixed)+'\n可邀请下列空闲成员只读分析指定文件，需用户另行同意。'+panel.describe(list)+
     '\n确有需要时可改为 {"action":"gather","parts":[{"seat":"岗位代号","ask":"问题","see":[1]}]}。see 必须是文档编号数字，例如 1 表示 F1，每人选合计不超过 7000 字的文件。只允许一轮，最多 '+Math.min(6,budget-2)+' 位。不需要协作就直接给结论。':'';
   const replies=[];
   for(const [i,chunk] of chunks.entries()){
     const multi=chunks.length>1;
-    const j=await send('triage',rule+chat+extra+(multi?'\n只归纳本批证据并保留来源编号，最后还会汇总。':'')+
+    const promptMode=team?'\n'+policy.plan(list,budget)+'\n'+extra.replace('确有需要时可改为','请返回').replace('不需要协作就直接给结论。',''):chat+extra;
+    const j=await send('triage',rule+promptMode+(multi?'\n只归纳本批证据并保留来源编号，最后还会汇总。':'')+
       '\n'+quote({...input,资料:sources(chunk)}),'将第 '+(i+1)+'/'+chunks.length+' 批资料发给 Desk？',undefined,chunk);
     const plan=summaryDecision(j.output);
     if(fixed){
@@ -174,7 +230,7 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
     }
     if(plan.action!=='gather'){
       check(plan.reply,'Desk 未交回结论，请查看原单。');
-      if(!multi)return finished();
+      if(!multi)return finished(j,plan);
       replies.push({单号:j.number,回答:plan.reply});continue;
     }
     check(list.length&&plan.parts.length<=budget-2&&!plan.machine,'Desk 建议超出授权，未转发。');
@@ -199,11 +255,14 @@ async function run({request,r,runtime,options,confirm,prepare,valid}){
       replies.push({单号:member.number,材料:x.label,回答:member.output});
     }
   }
-  const summary=rule+chat+'\n请结合以下回件汇总，列明实际分歧和未覆盖内容，引用对应 #单号 与 F 编号，不代替验收。\n'+
+  const summary=rule+chat+(team?
+    '\n你是最终交付人。请直接写可单独阅读、符合原任务每项交付要求的成稿，逐条列出用户要求的记录、判断、计算、用例。保留原题编号，压缩背景以留足篇幅。独立复算分母和分组，区分观察和推断，在相应条目内解决冲突、引用 F 编号和 #单号。禁止用评议其他成员的覆盖率、过程总结或写作建议代替正文。不要声称已实际执行或已验收未验证项。\n':
+    '\n请结合以下回件汇总，列明实际分歧和未覆盖内容，引用对应 #单号 与 F 编号，不代替验收。\n')+
     quote({...input,...(chunks.length===1?{资料:sources(docs)}:{}),回件:replies});
   check(summary.length<=60000,'回件超过汇总上限，请查看各单。未截断或自动重发。');
   const final=await send('triage',summary,'把以上回件交给 Desk 汇总？',undefined,chunks.length===1?docs:[]);
-  check(summaryDecision(final.output).reply,'Desk 未交回结论，请查看原单。');
-  return finished();
+  const answer=summaryDecision(final.output);
+  check(answer.reply,'Desk 未交回结论，请查看原单。');
+  return finished(final,answer);
 }
 module.exports={run,batches,describe};

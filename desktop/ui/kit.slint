@@ -1,6 +1,6 @@
 // A single language binding per Slint component tree. Only UI literals
 // go through t(). IDs, commands and user content are passed through intact.
-import { LineEdit } from "std-widgets.slint";
+import { LineEdit, ComboBox } from "std-widgets.slint";
 export global L {
     in property <bool> english;
     pure public function t(zh: string, en: string) -> string {
@@ -34,8 +34,142 @@ export global Ink {
     out property <color> on-accent: dark ? #1d1830 : #ffffff;
     out property <color> mine: dark ? #40386a : #dfd9f2;}
 
-export struct TextPart { text: string, code: bool, strong: bool }
+export struct TextPart { text: string, code: bool, strong: bool, level: int, indent: int, quoted: bool, cells: [string], stripe: bool, header: bool, divider: bool }
+
+component ReplyText inherits TextInput {
+    read-only: true;
+    single-line: false;
+    wrap: word-wrap;
+    font-size: 16px;
+    color: Ink.text;
+    selection-background-color: Ink.accent;
+    selection-foreground-color: white;
+}
+
+component ReplyCell inherits Rectangle {
+    in property <string> body;
+    in property <bool> head;
+    in property <bool> stripe;
+    in property <string> face;
+    in property <length> w;
+    width: root.w;
+    background: root.head ? Ink.panel : root.stripe ? Ink.dim : Ink.card;
+    border-width: 1px;
+    border-color: Ink.rule;
+    VerticalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        ReplyText {
+            text: root.body;
+            font-family: root.face;
+            font-size: 15px;
+            font-weight: root.head ? 700 : 400;
+        }
+    }
+}
+
+export component MarkdownBlock inherits Rectangle {
+    in property <TextPart> part;
+    in property <bool> cjk;
+    in property <length> available;
+
+    property <bool> is-table: root.part.cells.length > 0;
+    property <int> ncol: max(1, root.part.cells.length);
+    property <length> col-w: (root.available - 2px) / root.ncol;
+    property <bool> wide: root.available >= 360px && root.col-w >= 96px;
+    property <bool> hide: root.is-table && root.part.header && !root.wide;
+    property <bool> flush: root.hide || (root.is-table && root.wide);
+    property <string> body-face: root.cjk ? Ink.cjk : "";
+    property <string> face: root.part.code ? Ink.mono : root.body-face;
+    property <length> fs: root.part.level == 1 ? 21px : root.part.level == 2 ? 19px : root.part.level == 3 ? 18px : root.part.level > 3 ? 16px : root.part.code ? 14px : 16px;
+    property <int> fw: (root.part.strong || root.part.level > 0) ? 700 : 400;
+    background: transparent;
+
+    VerticalLayout {
+        padding-left: (root.is-table || root.part.divider) ? 0px : root.part.indent * 14px;
+        padding-top: root.flush ? 0px : root.part.level > 0 ? 12px : root.part.divider ? 8px : 3px;
+        padding-bottom: root.flush ? 0px : root.part.level > 0 ? 6px : root.part.divider ? 8px : 3px;
+
+        if root.part.divider : Rectangle {
+            height: 1px;
+            background: Ink.rule;
+        }
+
+        if !root.part.divider && root.is-table && root.wide : HorizontalLayout {
+            spacing: 0px;
+            alignment: start;
+            for c in root.part.cells : ReplyCell {
+                body: c;
+                head: root.part.header;
+                stripe: root.part.stripe;
+                face: root.body-face;
+                w: root.col-w;
+            }
+        }
+
+        if !root.part.divider && root.is-table && !root.wide && !root.part.header : Rectangle {
+            background: root.part.stripe ? Ink.panel : Ink.card;
+            border-width: 1px;
+            border-color: Ink.rule;
+            border-radius: 6px;
+            VerticalLayout {
+                padding: 10px;
+                ReplyText {
+                    text: root.part.text;
+                    font-family: root.body-face;
+                    font-size: 15px;
+                }
+            }
+        }
+
+        if !root.part.divider && !root.is-table && root.part.code : Rectangle {
+            background: Ink.panel;
+            border-width: 1px;
+            border-color: Ink.rule;
+            border-radius: 6px;
+            VerticalLayout {
+                padding: 10px;
+                ReplyText {
+                    text: root.part.text;
+                    font-family: Ink.mono;
+                    font-size: 14px;
+                    wrap: char-wrap;
+                }
+            }
+        }
+
+        if !root.part.divider && !root.is-table && !root.part.code && root.part.quoted : HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 3px;
+                background: Ink.accent;
+            }
+            ReplyText {
+                text: root.part.text;
+                font-family: root.face;
+                font-size: root.fs;
+                font-weight: root.fw;
+                color: Ink.mute;
+            }
+        }
+
+        if !root.part.divider && !root.is-table && !root.part.code && !root.part.quoted : ReplyText {
+            text: root.part.text;
+            font-family: root.face;
+            font-size: root.fs;
+            font-weight: root.fw;
+        }
+    }
+}
+export struct TeamEntry {
+    seat: string, adjustable: bool, heading: string, assignment: string, notes: string, choice: string,
+}
 export struct Row {
+    proposal: string, plan-goal: string, plan-meta: string, plan-notice: string,
+    plan-blocked: bool, plan-seats: [TeamEntry], plan-available: [string],
+    cli: string, model: string, effort: string,
     impression: string,
     legacy-note: bool,
     note-key: string,
@@ -175,6 +309,10 @@ export component Badge inherits Rectangle {
     }
 }
 
+export global Portrait {
+    pure callback render(image) -> image;
+    pure callback round(string, image, int) -> image;
+}
 export component Avatar inherits Rectangle {
     in property <string> letter;
     in property <string> provider;
@@ -187,7 +325,7 @@ export component Avatar inherits Rectangle {
         provider == "kimi" ? @image-url("../../ui/logos/kimi.svg") :
         empty;
     in property <bool> solid: true;
-    // The mood dot is
+    // Round faces sit on white, like a contact picture. The mood dot is
     // green while working, amber when it needs you and red when lost.
     in property <bool> round;
     in property <length> size: 33px;
@@ -202,11 +340,10 @@ export component Avatar inherits Rectangle {
         background: Ink.dim;
     }
     if root.icon.width > 0: Image {
-        source: root.icon;
-        colorize: Ink.dark && (root.provider == "codex" || root.provider == "kimi") ? Ink.text : transparent;
+        source: root.round ? Portrait.round(root.provider, root.icon, root.size / 1phx) : Portrait.render(root.icon);
         width: root.size; height: root.size;
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        image-fit: contain;
+        image-fit: cover;
     }
     if root.icon.width == 0: Label {
         text: root.letter;
@@ -227,13 +364,35 @@ export component Avatar inherits Rectangle {
     }
 }
 
+component MemberChoice inherits Hit {
+    in property <string> label;
+    hint: root.label;
+    background: root.hover ? Ink.hover : Ink.card;
+    height: 23px;
+    min-width: 0px;
+    HorizontalLayout {
+        padding-left: 6px; padding-right: 4px;
+        Small { text: root.label; font-size: 12px; color: Ink.accent; horizontal-stretch: 1; min-width: 0px; }
+        Rectangle {
+            width: 10px;
+            Path {
+                x: 1px; y: (parent.height - 4px) / 2; width: 7px; height: 4px;
+                stroke: Ink.accent; stroke-width: 1px; commands: "M 0 0 L 3.5 3.5 L 7 0";
+            }
+        }
+    }
+}
+
 export component Member inherits Hit {
+    in property <bool> configurable;
+    private property <bool> show-model: root.configurable && root.info.cli != "";
+    callback tune(string);
     in property <Row> info;
     // Set up in the project, but not part of this chat.
     in property <bool> away;
     hint: info.title + " " + info.note;
     opacity: root.active ? 1 : 0.72;
-    height: root.away ? 48px : 64px;
+    height: root.show-model ? 82px : root.away ? 48px : 64px;
     background: root.hover ? Ink.hover : transparent;
     HorizontalLayout {
         padding-left: 6px;
@@ -244,7 +403,24 @@ export component Member inherits Hit {
             horizontal-stretch: 1;
             alignment: center;
             spacing: root.away ? 0px : 2px;
-            Label { text: root.info.title; font-size: root.away ? 14px : 15px; font-weight: root.away ? 500 : 600; color: root.away ? Ink.mute : Ink.text; }
+            HorizontalLayout {
+                spacing: 6px;
+                Label { text: root.info.title; font-size: root.away ? 14px : 15px; font-weight: root.away ? 500 : 600; color: root.away ? Ink.mute : Ink.text; }
+                if root.show-model: Small { text: root.info.cli; horizontal-stretch: 1; font-size: 12px; horizontal-alignment: right; }
+            }
+            if root.show-model: HorizontalLayout {
+                spacing: 4px;
+                MemberChoice {
+                    active: root.active; horizontal-stretch: 1;
+                    label: root.info.model == "" ? L.t("核对绑定", "Check binding") : root.info.model;
+                    clicked => { root.tune("model"); }
+                }
+                MemberChoice {
+                    active: root.active; width: 72px;
+                    label: root.info.effort == "" || root.info.effort == "default" ? L.t("默认", "Default") : root.info.effort;
+                    clicked => { root.tune("effort"); }
+                }
+            }
             Small { text: root.info.note; font-size: 13px; }
         }
     }
@@ -402,6 +578,7 @@ export component Message inherits Rectangle {
     callback redo();
     callback recheck();
     callback unfold();
+    callback decide(string, string);
     callback enter();
     private property <bool> to-check: info.enabled && !info.local && !root.thinking &&
         (info.state == "replied" || info.state == "pending" || info.state == "verified");
@@ -557,23 +734,61 @@ export component Message inherits Rectangle {
                     border-radius: 16px; border-top-left-radius: 4px;
                     blocks := VerticalLayout {
                         y: 0px; height: self.preferred-height;
-                        padding: 14px; spacing: 7px;
-                        for part in root.info.parts: Rectangle {
-                            background: part.code ? Ink.panel : transparent;
-                            border-radius: 7px;
-                            height: line.preferred-height + (part.code ? 20px : 0px);
-                            line := TextInput {
-                                read-only: true; single-line: false;
-                                x: part.code ? 12px : 0px; y: part.code ? 10px : 0px;
-                                width: parent.width - self.x * 2;
-                                text: part.text;
-                                wrap: word-wrap;
-                                color: Ink.text;
-                                font-family: part.code ? Ink.mono : root.cjk ? Ink.cjk : "";
-                                font-size: part.code ? 15px : 16px; font-weight: part.code ? 400 : part.strong ? 700 : 500;
-                                selection-background-color: Ink.accent; selection-foreground-color: white;
-                            }
+                        padding: 14px; spacing: 1px;
+                        for segment in root.info.parts: MarkdownBlock {
+                            available: root.room - 28px;
+                            cjk: root.cjk;
+                            part: segment;
                         }
+                    }
+                }
+            }
+            if root.info.proposal != "": Rectangle {
+                height: plan.preferred-height;
+                background: Ink.card;
+                border-width: 1px; border-color: Ink.rule; border-radius: 12px;
+                plan := VerticalLayout {
+                    padding: 14px; spacing: 7px;
+                    Label { text: L.t("本次只读分工", "Read-only team"); font-weight: 700; }
+                    Label { text: root.info.plan-goal; wrap: word-wrap; font-size: 15px; }
+                    for person in root.info.plan-seats: VerticalLayout {
+                        spacing: 4px;
+                        Rule {}
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Label { text: person.heading; font-size: 15px; font-weight: 600; wrap: char-wrap; horizontal-stretch: 1; }
+                            if person.adjustable: Action {
+                                label: L.t("模型与档位","Model & level"); line: true; small: true;
+                                active: root.active; clicked => { root.decide("model",person.seat); }
+                            }
+                            Action { label: L.t("移除","Remove"); small: true; active: root.active;
+                                clicked => { root.decide("remove",person.seat); } }
+                        }
+                        Label { text: person.assignment == "" ? L.t("待指定职责", "Assignment needed") : person.assignment; font-size: 15px; wrap: word-wrap; }
+                        if person.notes != "": Small { text: person.notes; wrap: word-wrap; }
+                        Small { text: person.choice; wrap: char-wrap; }
+                    }
+                    Rule {}
+                    Small { text: root.info.plan-meta; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Small { horizontal-stretch: 1; text: L.t("可直接说「把 Work 的任务改成…」","In chat, say “Change Work to …”"); wrap: word-wrap; }
+                        if root.info.plan-available.length > 0: HorizontalLayout {
+                            spacing: 5px;
+                            choice := ComboBox { model: root.info.plan-available; width: 105px; }
+                            Action { label: L.t("添加","Add"); small: true; line: true;
+                                active: root.active; clicked => { root.decide("add",choice.current-value); } }
+                        }
+                    }
+                    if root.info.plan-notice != "": Label {
+                        text: root.info.plan-notice; font-size: 14px; font-weight: 600; wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start; spacing: 10px;
+                        Action { label: L.t("接受并开始","Accept and start"); primary: true;
+                            active: root.active && !root.info.plan-blocked; clicked => { root.decide("accept",""); } }
+                        Action { label: L.t("拒绝","Reject"); line: true;
+                            active: root.active; clicked => { root.decide("reject",""); } }
                     }
                 }
             }
@@ -586,7 +801,7 @@ export component Message inherits Rectangle {
                 if root.info.actual != "": Action { label: root.info.tag == "meet" ? L.t("引用回应", "Quote and reply") : root.info.actual == "plans" ? L.t("查看计划", "Open plan") : L.t("进入讨论串", "Open thread"); primary: root.info.tag != "meet"; line: root.info.tag == "meet"; small: true; clicked => { root.enter(); } }
                 if root.info.handoff: Action { label: L.t("打开交接文件", "Open handoff"); line: true; clicked => { root.clicked(); } }
             }
-            if !root.info.local: HorizontalLayout {
+            if !root.info.local && root.info.proposal == "": HorizontalLayout {
                 spacing: 8px;
                 if root.to-check: Action { label: L.t("看过了，结束任务", "Seen it, end task"); primary: true; small: true; active: root.active; clicked => { root.finish(); } }
                 if root.to-check: Action { label: L.t("重做", "Redo"); small: true; line: true; active: root.active; clicked => { root.redo(); } }

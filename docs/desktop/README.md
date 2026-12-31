@@ -1,4 +1,8 @@
-# Summon 原生桌面试用验收
+# Summon Desktop
+
+[快照 3.0](../../SNAPSHOT-3.0.md) · [Desk 交付和 Drive](desk-delivery.zh-CN.md) · [目录只读](folder-reader.md) · [原生会话](native-sessions.md)
+
+## Summon 原生桌面试用验收
 
 [rc.6 云端候选验收](cloud-final-02.md) · [rc.2 预发布包及校验值](v1.1.0-rc.2.md) · [rc.1 记录](v1.1.0-rc.1.md)。下文记录早期开发版，旧摘要只对应当时的构建。
 

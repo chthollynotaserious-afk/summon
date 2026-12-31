@@ -1,10 +1,12 @@
-# Summon 2.0.0-snapshot.1 · Windows x64 预览版
+# Summon 1.1.0-preview.3 · Windows x64 预览版
+
+> 下文仅适用于自行构建的便携包。本快照提供源码，见[构建说明](../README.zh-CN.md)。
 
 **说一句话，让几个 AI 商量着帮你做。** 直接和 Desk 聊，需要协作时由它邀请成员、追问并汇总。每个职位都能换模型。成员卡片可记录个人印象，Desk 按本次需求和空闲情况选人。
 
 ## 第一次使用
 
-1. 在 PowerShell 运行 Get-FileHash .\Summon-2.0.0-snapshot.1-windows-x64.zip -Algorithm SHA256，与同名 .sha256 文件核对。完整解压到空目录，双击 Summon.exe。此包未签名，自动更新关闭。Offline-demo.cmd 提供离线演示。
+1. 在 PowerShell 运行 Get-FileHash .\Summon-1.1.0-preview.3-windows-x64.zip -Algorithm SHA256，与同名 .sha256 文件核对。完整解压到空目录，双击 Summon.exe。此包未签名，自动更新关闭。Offline-demo.cmd 提供离线演示。
 2. 先在自己的命令行工具（CLI）里登录，核对权限、计费。首次打开选 Desk。查找不会运行候选程序。点模型切换预设，核对路径、参数、指纹和费用声明。只有一个程序也能先聊天。
 3. 勾选成员后统一确认。说“看看还有谁能用”可以重开选择卡。“试一句”会消耗一次调用。需要手动设置时，在设置里添加 CLI，再点空闲职位绑定程序、模型和档位。
 4. 试发“请找一位成员，比较纸质和电子笔记，给我一个建议。” 可以补充要求、@ 成员、暂停或发 STOP。已发出的请求可能仍会计费。点任务看时间线。

@@ -273,6 +273,6 @@ function panel(config,emit,launch,team){
   v.seen=seen;
   emit({kind:'workspace',page,heading,context,preview,items:made,filters,buttons:bar,hint,send,...(saved?{}:{draft:v.input?T?.load(group).drafts[v.input]||'':''}),live:!!saved});
  }
- return Object.assign(handle,{live,focus(group,id){const v=rooms.get(group);if(v&&id)v.thread=id;return id?'thread:'+id:v?.page||'threads'}});
+ return Object.assign(handle,{live,selected:group=>[...(rooms.get(group)?.paths||[])],focus(group,id){const v=rooms.get(group);if(v&&id)v.thread=id;return id?'thread:'+id:v?.page||'threads'}});
 }
 module.exports={panel,receipt};

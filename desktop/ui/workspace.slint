@@ -1,5 +1,5 @@
 import { ScrollView, TextEdit } from "std-widgets.slint";
-import { Ink, L, Row, Label, Small, Action, Hit, Rule } from "kit.slint";
+import { MarkdownBlock, Ink, L, Row, Label, Small, Action, Hit, Rule } from "kit.slint";
 
 component Chip inherits Hit {
     in property <string> label;
@@ -226,18 +226,82 @@ export component ProjectPanel inherits VerticalLayout {
 }
 export component ReceiptPanel inherits ScrollView {
     in property <[Row]> fields;
+    in property <[Row]> trail;
+    callback inspect(string);
+    in property <string> raw;
     horizontal-scrollbar-policy:always-off;
     VerticalLayout {
-        spacing:10px;
+        width: root.visible-width;
+        alignment: start;
+        spacing: 7px;
         for field in root.fields: Rectangle {
-            clip:true;
-            background:Ink.card; border-radius:12px;
-            VerticalLayout {
-                padding:14px;spacing:7px;
-                Small { text:L.english ? field.origin : field.title; }
-                Text { text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:15px; wrap:char-wrap; }
+            height: content.preferred-height;
+            background:field.key == "fact" ? transparent : Ink.card;
+            border-radius:12px;
+            content := VerticalLayout {
+                spacing: 7px;
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: field.key == "fact" ? 5px : 13px;
+                padding-bottom: field.key == "fact" ? 4px : 13px;
+                if field.key == "hero": HorizontalLayout {
+                    height: 28px; spacing: 10px;
+                    Label { text:field.title; horizontal-stretch:1; font-size:18px; font-weight:650; }
+                    Rectangle {
+                        property <color> tone:field.mood == "ok" ? Ink.ok : field.mood == "bad" ? Ink.alert : field.mood == "wait" ? Ink.wait : Ink.accent;
+                        background:self.tone.with-alpha(0.12); border-radius:14px; width: status.preferred-width + 34px;
+                        Rectangle { width:7px; height:7px; x:11px; y:10.5px; border-radius:4px; background:parent.tone; }
+                        status := Text { x:24px; color:parent.tone; text:L.english ? field.subtitle : field.body; font-weight:600; vertical-alignment:center; font-size:14px; }
+                    }
+                }
+                if field.key == "hero": HorizontalLayout {
+                    height: 21px; spacing: 8px;
+                    Small { text:field.model; horizontal-stretch:1; }
+                    Small { text:field.stamp != "" ? L.t("耗时  ","Duration  ") + field.stamp : ""; }
+                }
+                if field.key == "fact": HorizontalLayout {
+                    spacing: 12px;
+                    Small { width: min(126px, root.visible-width * 0.27); text:L.english ? field.origin : field.title; vertical-alignment:top; wrap: word-wrap; }
+                    Text { horizontal-stretch:1; text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:14px; wrap:char-wrap; }
+                }
+                if field.key == "trail": VerticalLayout {
+                    spacing: 8px;
+                    Small { text:L.t("关联单号","Related tickets"); }
+                    ScrollView {
+                        height: root.trail.length * 102px > root.visible-width - 32px ? 48px : 32px;
+                        vertical-scrollbar-policy: always-off;
+                        HorizontalLayout {
+                            alignment: start; height: 31px; spacing:7px;
+                            for item in root.trail: Hit {
+                                property <color> tone:item.mood == "bad" ? Ink.wait : item.mood == "ok" ? Ink.ok : Ink.accent;
+                                width: caption.preferred-width + 24px; height: 31px;
+                                active:item.enabled; hint: caption.text;
+                                clicked=>{root.inspect(item.key);}
+                                background:self.hover && item.enabled ? Ink.hover : self.tone.with-alpha(0.09);
+                                border-radius:8px; border-color:self.tone; border-width:item.enabled ? 0px : 1px;
+                                caption := Label { text:(L.english ? item.origin : item.title)+"  #"+item.key; horizontal-alignment:center; color:parent.tone; font-size:14px; font-weight:550; }
+                            }
+                        }
+                    }
+                }
+                if field.key != "hero" && field.key != "fact" && field.key != "trail": VerticalLayout {
+                    spacing: 7px;
+                    Small { text:L.english ? field.origin : field.title; color:Ink.accent; font-weight:600; }
+                    if field.parts.length == 0 || (L.english && field.body != field.subtitle): Text { text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:15px; line-height-factor:1.25; wrap:word-wrap; }
+                    if field.parts.length > 0 && (!L.english || field.body == field.subtitle): VerticalLayout {
+                        spacing: 1px;
+                        for segment in field.parts: MarkdownBlock {
+                            available: root.visible-width - 28px; cjk: !L.english; part: segment;
+                        }
+                    }
+                }
             }
+        }
+        if root.raw != "": original := VerticalLayout {
+            padding-top: 5px; spacing: 7px;
+            property <bool> open: false;
+            Action { label: parent.open ? L.t("收起原文","Hide original") : L.t("查看可复制原文","View original text"); small:true; line:true; clicked=>{parent.open = !parent.open;} }
+            if original.open: TextEdit { height: 240px; text:root.raw; read-only:true; font-size:14px; wrap:word-wrap; }
         }
     }
 }
-
