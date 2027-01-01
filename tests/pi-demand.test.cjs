@@ -1,7 +1,7 @@
 'use strict';
 const {test,after}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const root=process.env.SUMMON_ROOM_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'summon-demand-'));
+const root=process.env.SUMMON_ROOM_HOME=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'summon-demand-')));
 after(()=>fs.rmSync(root,{recursive:true,force:true}));
 const S=require('./fixtures/compute-sample.cjs'),D=require('../src/pi/demand.cjs'),policy=require('../src/pi/desk-policy.cjs');
 const M=require('../src/pi/compute/members.cjs'),P=require('../src/pi/compute/plan.cjs'),E=require('../src/pi/compute/engine.cjs');
