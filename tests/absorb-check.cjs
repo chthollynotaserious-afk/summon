@@ -67,3 +67,4 @@ async function check(){
  console.log('PASS corrupted PDF: explicit 3/4 gap');
 }
 check().catch(e=>{console.error('FAIL',e.name,e.stack.split('\n').filter(x=>x.includes('absorb-check.cjs:')).map(x=>x.match(/cjs:\d+/)?.[0]));process.exit(1)});
+

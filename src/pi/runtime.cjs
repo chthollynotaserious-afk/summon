@@ -68,7 +68,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
   check(routeKey(route)===j.routeHash&&j.material===digestText(prompt,j.materials),'binding changed');
   if(j.acceptance||j.target==='kimi'&&!j.position)check(j.acceptance&&j.previewDigest===j.material,'unverified final preview');
   if(!c.claim(id,process.pid))return;
-  let workspace,stage='preflight';
+  let workspace,stage='preflight',shared={};
   const permit=()=>c.permit(id);
   function finish(result){
     if(!workspace)return c.receive(id,result);
@@ -83,6 +83,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
         e.message==='unexpected native write'?'native_read_violation':
         e.message==='sensitive native output'?'native_sensitive_output':
         /Grant or files changed|native_scope_changed/.test(e.message)?'native_scope_changed':
+        /候选过大/.test(e.message)?'native_candidate_large':/候选新文件过多/.test(e.message)?'native_candidate_many':
         /candidate|候选|edit span/i.test(e.message)?'native_candidate_invalid':'native_evidence_invalid';
       const {tokens,provider,source,completedAt,semantics}=result;
       receipt={state:'failed',reason,tokens,provider,source,completedAt,semantics};
@@ -110,6 +111,11 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
         return c.receive(id,{state:'blocked',reason:'native_scope_unavailable'});
       workspace=N.prepare(j.nativeGrant,()=>c.nativeLive(id));
       q.native=workspace.native;
+    }
+    if(j.orderGrant?.images.length){
+      const G=require('./general/grant.cjs');
+      check(G.sees(route)&&!j.nativeGrant&&!j.pluginLead&&!j.nativeSearch&&!j.web,'image_scope_unavailable');
+      shared={share:G.share(j.orderGrant)};
     }
     if(route.location==='linux'){
       check(process.platform==='linux'&&route.authorized&&route.noExtraCost&&route.billing==='subscription');
@@ -150,7 +156,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
           route.billing==='subscription'&&!route.remote&&(textSeat||lead||j.position===route.pinnedReview)&&project==='summon-desktop-opt-in'&&
           (j.target!=='claude'||route.creditsOff),'unverified Windows route');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
-        const a=await require('../summon.cjs').relay({target:j.target,model:j.model,effort:j.effort,effortMode:route.effortMode,...(q.native?{native:q.native}:{}),
+        const a=await require('../summon.cjs').relay({target:j.target,model:j.model,effort:j.effort,effortMode:route.effortMode,...shared,...(q.native?{native:q.native}:{}),
           authorized:true,credits_off_confirmed:route.creditsOff,nativeSearch:j.nativeSearch===true,disposable:true,mode:'raw',prompt},q.signal,plugins);
         const ok=a.state==='returned'&&require('../selection.cjs').matches(route,a.provider);
         return finish(ok?{...a,source:'windows-cli'}:{state:'unknown',source:'windows-cli',reason:require('./native-tools.cjs').failure(a),
@@ -162,7 +168,7 @@ async function worker({project,id,prompt,route,poolPolicy:policy=[],demo,clientR
           j.grantId&&j.position.startsWith('work.'))&&
           (route.agyCatalog||route.model==='gemini-4-neon-'+route.effort)&&!route.remote,'invalid local Lead');
         if(!permit())return c.receive(id,{state:'blocked',reason:'not_permitted'});
-        const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,effortMode:route.effortMode,...(q.native?{native:q.native}:{}),
+        const a=await require('../summon.cjs').relay({target:'agy',model:j.model,effort:j.effort,effortMode:route.effortMode,...shared,...(q.native?{native:q.native}:{}),
           authorized:true,disposable:true,mode:'raw',prompt},q.signal,plugins,code=>c.agyProgress(id,code));
         const valid=a.state==='returned'&&require('../selection.cjs').matches(route,a.provider);
         return finish({...a,state:valid?'returned':'unknown',source:'agy-local',

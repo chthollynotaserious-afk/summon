@@ -199,7 +199,7 @@ export component ProjectPanel inherits VerticalLayout {
     }
     if root.preview!="": TextEdit { text:root.preview; wrap:char-wrap; read-only:true; font-size:14px; height: 174px; }
     list := ScrollView {
-        horizontal-scrollbar-policy:always-off;
+        horizontal-scrollbar-policy:always-off; content-width: self.visible-width;
         vertical-stretch: 1;
         VerticalLayout {
             width: list.visible-width;
@@ -234,16 +234,21 @@ export component ProjectPanel inherits VerticalLayout {
     }
 }
 export component ReceiptPanel inherits ScrollView {
+    // A checksum or a path has no space to break at. It must not make the page
+    // wider than the window, which would push every card aside and cut it.
+    content-width: self.visible-width;
     in property <[Row]> fields;
     in property <[Row]> trail;
     callback inspect(string);
     in property <string> raw;
     horizontal-scrollbar-policy:always-off;
     VerticalLayout {
+        x: 0px;
         width: root.visible-width;
         alignment: start;
         spacing: 7px;
         for field in root.fields: Rectangle {
+            min-width: 0px;
             height: content.preferred-height;
             background:field.key == "fact" ? transparent : Ink.card;
             border-radius:12px;
@@ -271,7 +276,7 @@ export component ReceiptPanel inherits ScrollView {
                 if field.key == "fact": HorizontalLayout {
                     spacing: 12px;
                     Small { width: min(126px, root.visible-width * 0.27); text:L.english ? field.origin : field.title; vertical-alignment:top; wrap: word-wrap; }
-                    Text { horizontal-stretch:1; text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:14px; wrap:char-wrap; }
+                    Text { horizontal-stretch:1; text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:14px; wrap:char-wrap; min-width: 0px; }
                 }
                 if field.key == "trail": VerticalLayout {
                     spacing: 8px;
@@ -295,8 +300,8 @@ export component ReceiptPanel inherits ScrollView {
                 }
                 if field.key != "hero" && field.key != "fact" && field.key != "trail": VerticalLayout {
                     spacing: 7px;
-                    Small { text:L.english ? field.origin : field.title; color:Ink.accent; font-weight:600; }
-                    if field.parts.length == 0 || (L.english && field.body != field.subtitle): Text { text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:15px; line-height-factor:1.25; wrap:word-wrap; }
+                    Small { text:L.english ? field.origin : field.title; color:Ink.accent; font-weight:600; min-width: 0px; }
+                    if field.parts.length == 0 || (L.english && field.body != field.subtitle): Text { text:L.english ? field.subtitle : field.body; color:Ink.text; font-size:15px; line-height-factor:1.25; wrap:word-wrap; min-width: 0px; }
                     if field.parts.length > 0 && (!L.english || field.body == field.subtitle): VerticalLayout {
                         spacing: 1px;
                         for segment in field.parts: MarkdownBlock {
@@ -314,3 +319,4 @@ export component ReceiptPanel inherits ScrollView {
         }
     }
 }
+

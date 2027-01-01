@@ -103,3 +103,4 @@ function report(mcp,plugins,enabled){
     'Google Drive · '+(seen?'发现相关名称':'未识别到相关名称')+'，连接和文件权限未知。仅查询本机清单，未试读文件。'].join('\n');
 }
 module.exports={stages,errors,diagnose,observe,describe,report};
+

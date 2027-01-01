@@ -33,7 +33,7 @@ export component LibraryPanel inherits VerticalLayout {
     if root.stage == "sources": VerticalLayout {
         spacing: 9px;
         sources := ScrollView {
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout {
                 width: sources.visible-width;
                 alignment: start;
@@ -88,7 +88,7 @@ export component LibraryPanel inherits VerticalLayout {
             Action { label: L.t("搜索或刷新", "Search or refresh"); primary: true; clicked => { root.request("read",root.key); } }
         }
         result := ScrollView {
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout {
                 width: result.visible-width;
                 alignment: start;

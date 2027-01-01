@@ -29,9 +29,10 @@ CORE = (
 ).split()
 PI = (
     'approval artifact cli cli-adapter client clients cloud commands config control conversation receipts chat-view '
-    'demo gather assignments group group-run group-help group-view workspace workspace-edit workspace-native workspace-task workspace-run workspace-group workspace-panel review threads thread-view window-slot coordinator discover metered member-memory desk-handoff desk-memory desk-quota night watch-run watch-delivery timeline machine desktop-clients desktop-inventory desktop-project desktop-drop folder-reader folder-turn agy-tools native-tools brief brief-view desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
+    'demo demand gather assignments group group-run group-help group-view workspace workspace-edit workspace-native workspace-task workspace-run workspace-group workspace-panel review threads thread-view window-slot coordinator discover metered member-memory desk-handoff desk-memory desk-quota night watch-run watch-delivery timeline machine desktop-clients desktop-inventory desktop-project desktop-drop folder-reader folder-turn agy-tools native-tools brief brief-view desktop-memory desktop desktop-update update-archive update-install go local-context memory mentions native-memory native-session session-clients session-codex session-io desktop-sessions quota read-text routing '
     'runtime ui usage windows-text model-catalog desktop-models workspace-tier workspace-discussion workspace-discussion-view zip-read'
-).split() + ['autofresh','windows-pin','watch-language','night-guard','night-native','night-progress','watch-observation','watch-host','desktop-reports','relay-review','desk-policy','desk-drive','desk-quality','desk-outbox','desk-supplement','desktop-discussions','drive-inbox','drive-pair']
+).split() + ['autofresh','windows-pin','watch-language','night-guard','night-native','night-progress','watch-observation','watch-host','desktop-reports','relay-review','desk-policy','desk-drive','desk-quality','desk-outbox','desk-supplement','desktop-discussions','drive-inbox','drive-pair',
+  'general/space','general/plan','general/engine','general/run','general/browser','general/grant','general/ability','general/drive','general/desktop','general/view','general/unmet']
 FILES = ['src/pi/ProjectBroker.exe',
          *[f'src/vendor/jsdiff/{name}' for name in ('LICENSE','README.md','patch/create.js','diff/line.js','diff/base.js','util/params.js')],
          'LICENSE', 'plugins/summon/skills/delegate/SKILL.md',
@@ -168,11 +169,28 @@ def write_zip(out,entries):
     print(out.name,out.stat().st_size,'bytes',digest(out.read_bytes()),flush=True)
 
 
+def compute_entries():
+    base=ROOT/'src/pi/compute'
+    files={}
+    pins=json.loads((DESKTOP/'compute-files.json').read_text(encoding='utf8'))
+    for name,expected in pins.items():
+        if not re.fullmatch(r'node_modules/[\w@./-]+',name) or '..' in name.split('/'):
+            raise ValueError('unexpected compute path')
+        file=base/name
+        if file.resolve()!=file.absolute() or digest(file.read_bytes())!=expected:
+            raise ValueError(f'compute dependency changed: {name}')
+        files[f'src/pi/compute/{name}']=file.read_bytes()
+    for name in ('desktop.cjs','drive.cjs','engine.cjs','members.cjs','orders.cjs','plan.cjs','view.cjs','workflow.cjs','package.json','package-lock.json'):
+        files[f'src/pi/compute/{name}']=(base/name).read_bytes()
+    return files
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target',choices=[WIN,LINUX,'x86_64-pc-windows-msvc'],required=True)
     parser.add_argument('--node-zip',type=Path,help='also create portable Windows archive with official Node.js 24.22.3')
     parser.add_argument('--output',type=Path,default=DESKTOP/'dist')
+    parser.add_argument('--file-jobs',action='store_true',help='include scoped Desk compute and pinned WASM dependencies')
     args=parser.parse_args()
     win='-windows-' in args.target
     if args.node_zip and not win:
@@ -181,6 +199,8 @@ def main():
     build=Path(os.environ.get('CARGO_TARGET_DIR',DESKTOP/'target'))
     binary=build/args.target/'bundle'/('summon-desktop'+exe)
     entries={name:(ROOT/name).read_bytes() for name in FILES}
+    if args.file_jobs:
+        entries.update(compute_entries())
     entries['Summon'+exe]=binary.read_bytes()
     if not entries['Summon'+exe].startswith(b'MZ' if win else b'\x7fELF'):
         raise ValueError('unexpected target binary')

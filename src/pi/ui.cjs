@@ -49,6 +49,8 @@ async function execute(runtime,group,line,question,live,options={}){
     if(scope?.value?.startsWith('#'))own(scope.value);
     return c.positions(name,route,scope);
   }},submit,...(options.team&&runtime.config.projectRoot&&!runtime.config.demo&&!runtime.config.libraryOnly?{propose:Object.assign(d=>{valid();return options.team.threads.propose(group,d)},{mentions:options.team.threads.mentions})}:{}),...(options.gathered?{gather,night:()=>require('./night.cjs').setup({input:line,r,runtime,group,options,confirm}),running:options.running,note:options.note,seats:paid=>panel.roster(runtime,name=>options.sessions?.handles(name),undefined,paid)}:{})};
+  if(options.fileJobs?.work&&!options.material&&!options.interject&&!options.messageQuote&&!runtime.config.demo&&!runtime.config.libraryOnly)
+    r.work=order=>options.fileJobs.work({...order,room:group,confirm,valid});
   // In a chat window a ticket holds its own seat, not the whole project.
   const scope=()=>({...approval.scope(group,generation),seatOnly:true});
   let ticket;
@@ -220,11 +222,30 @@ async function execute(runtime,group,line,question,live,options={}){
   if(fix&&options.repair&&!options.material&&!options.interject&&!options.probe)
     return r.localReply(await options.repair(group,Number(fix[2]),fix[1]==='补充授权'?sourceFor:null));
   if(options.authorize)return options.authorize(confirm);
+  if(!options.material&&!options.interject&&!options.probe&&!options.intent?.quote&&options.fileJobs?.visible?.(group)){
+    const query=conversation.progressQuery(input)||
+      (/^(?:请?(?:汇报|报告|告诉我|说下)?(?:当前|本次)?(?:工程|项目|任务|本单)?(?:总进度|进度百分比)|百分比)[？?。]?$/.test(input)?{percent:input.includes('百分比')}:undefined)||
+      (/^请?(?:汇报|报告|告诉我|说下)?(?:当前|本次)?(?:工程|项目|任务|本单)?(?:总进度|进度)(?:[，,][ \t]*百分比(?:格式)?|（百分比）|\(百分比\))[？?。]?(?![\s\S])/.test(input)?{percent:true}:undefined)||
+      (/^(?:请问)?(?:现在|目前|当前)?(?:工程|项目|任务|本单)?总?进度(?:是)?(?:多少)?[？?。]?(?![\s\S])/.test(input)?{percent:false}:undefined)||
+      (/^(?:给我|请问(?:现在|目前|当前)?(?:工程|项目|任务|本单)?总?)进度百分比(?:是多少)?[？?。]?(?![\s\S])/.test(input)?{percent:true}:undefined);
+    const status=query&&options.fileJobs.progress?.(group,query,board.jobs);
+    if(status)return r.localReply(status);
+  }
+  if(options.fileJobs?.handles(input)){
+    check(!options.material&&!options.interject&&!options.intent?.quote&&!options.probe&&!options.workspace&&
+      !r.continuation&&runtime.config.triage,'请在普通新会话单独提交授权的文件任务');
+    return require('./commands.cjs').intake({...r,fileJobs:options.fileJobs,valid},input,confirm);
+  }
   if(options.team&&!options.probe&&require('./drive-inbox.cjs').match(input)){
     check(!options.material&&!options.interject&&!options.intent?.quote,'Drive 领单请单独发到普通会话，不附加文件或引用。');
     return r.localReply(await require('./drive-inbox.cjs').command(runtime,group,input,confirm,options,valid));
   }
   if(options.team&&!options.probe){
+    const inbox=require('./drive-inbox.cjs'),request=inbox.direct(input);
+    if(request){
+      check(!options.material&&!options.interject&&!options.intent?.quote,'Drive 工单请单独发送，不附加文件、插话或引用。');
+      return r.localReply(await inbox.takeFile(runtime,group,input,request,confirm,valid,prepare));
+    }
     const language=require('./watch-language.cjs'),kind=language.match(input);
     if(kind){
       check(!options.material&&!options.interject,'值守请单独发到普通会话，不附带引用或插话');
@@ -395,7 +416,8 @@ async function execute(runtime,group,line,question,live,options={}){
       }
       check(!explicit,'请单独点名 Desk 或一位成员。');
     }
-    const request=require('./folder-reader.cjs').request(input);
+    // Work on named files goes to Desk. Reading one document folder does not.
+    const request=(!r.work||require('./general/space.cjs').reading(input))&&require('./folder-reader.cjs').request(input);
     if(request){
       options.markFolder?.();
       return require('./folder-turn.cjs').run({request,r,runtime,options,confirm,prepare,valid});

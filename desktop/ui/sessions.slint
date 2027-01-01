@@ -9,7 +9,7 @@ export component SessionPanel inherits VerticalLayout {
     spacing: 12px;
     Label { text: root.info; wrap: word-wrap; }
     scroll := ScrollView {
-        horizontal-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
         VerticalLayout {
             width: scroll.visible-width;
             alignment: start;

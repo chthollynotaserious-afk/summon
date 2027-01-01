@@ -51,7 +51,7 @@ function parsed(j,link){
  }catch{}
 }
 function response(j){
- if(!j.watch)return planNote(j);
+ if(!j.watch)return j.actionHold||planNote(j);
  if(!j.watchItem||!j.output||j.state!=='returned')return;
  const d=parsed(j);
  if(!d)return j.position==='triage'?'本次值守回件尚未核实，请查看技术记录。':undefined;
@@ -63,6 +63,10 @@ function details(j,legacy=[]){
  const add=(rows,key,title,origin,body,subtitle=body)=>{if(body)rows.push({key,title,origin,body:text(body),subtitle:text(subtitle)})};
  const fact=(...args)=>add(fields,'fact',...args),section=(...args)=>add(fields,'section',...args),meta=(...args)=>add(technical,'fact',...args);
  const link=linked(j),d=parsed(j,link),desk=j.position==='triage',plan=planNote(j);
+ if(desk&&j.state==='returned'){
+   const decision=require('./demand.cjs').read(j);
+   if(decision)add(technical,'section','按需调度记录','Dispatch evidence',JSON.stringify(decision,null,2));
+ }
  const name={agy:'AGY',claude:'Claude',codex:'Codex',ds:'DS',kimi:'Kimi'}[j.target]||j.target||j.position;
  const who=(desk?'Desk · '+name:name)+'  #'+j.number;
  const running=['running','waiting','reserved'].includes(j.state),failed=['failed','blocked'].includes(j.state);
@@ -78,7 +82,7 @@ function details(j,legacy=[]){
    d?.pass===false?['未通过','Changes needed','bad']:
    verified&&desk?['验收通过','Accepted','ok']:verified?['复核通过','Reviewed','ok']:
    d?.pass===true?['建议通过','Pass proposed','active']:
-   warning?['交付不完整','Incomplete','wait']:confirmed?['已收录','Recorded','ok']:
+   j.actionHold?['待核对','Evidence needed','wait']:warning?['交付不完整','Incomplete','wait']:confirmed?['已收录','Recorded','ok']:
    j.accepted?['已验收','Accepted','ok']:j.output?['已回复','Replied','active']:['暂无回件','No reply','dim'];
  if(j.lead&&legacy.length&&legacy[0].body){
   const label=legacy[0].body.split(' · ')[0];

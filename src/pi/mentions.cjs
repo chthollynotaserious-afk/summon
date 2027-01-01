@@ -97,6 +97,9 @@ function withheld(zh,en,single){
     // With no addressee this also withholds permission to consult Desk.
     if(!single&&/^找人/.test(object))return true;
     if(/^(?:问诊|desk|通知|打扰|转派|调用(?:任何|真实|外部)?(?:大?模型|AI|CLI))/i.test(object))return true;
+    // "不启动真实服务" leaves a concrete system alone. It does not withhold the
+    // assignment, as "不启动" or "不启动任务" does.
+    if(/^(?:启动|重启|开启|运行)(?:任何|其他|其它|真实|真正|线上|生产|本地|本机|后台|后端|外部|现有|实际|的)*(?:服务(?:器|端|进程)?|后端|网关|数据库|容器|虚拟机|浏览器|守护进程|进程|应用|程序|客户端|模拟器|实例)(?=$|[，,。；;！!、）)]|和|或|与|及)/.test(object))continue;
     if(/^(?:派|发(?:给|送(?!邮件)|出|[，。！；]|$)|转交|分派|下发|交给|给|让|安排|启动|开始|开工|参与|参加|接收|接单)/.test(object))return true;
     // "其他文件不动" next to a real change says what to leave alone. "这个功能不做"
     // or a sentence with nothing else to do still withholds the work.
@@ -112,6 +115,7 @@ function withheld(zh,en,single){
   for(const m of en.matchAll(negativeEn)){
     const object=en.slice(m.index+m[0].length);
     if(/^(?:triage|(?:ask|call|use|consult) (?:(?:the|any|a|another) )?(?:desk|model|llm)|(?:model|llm) calls?)\b/i.test(object))return true;
+    if(/^(?:start|restart|launch|run) (?:(?:the|any|a|an|real|live|production|local|actual|backend|background|external) )*(?:servers?|services?|backend|gateway|database|containers?|browser|daemon|process(?:es)?|app|application|instance)\b/i.test(object))continue;
     if(/^(?:send|dispatch|assign|forward|notify|involve|start|proceed|go ahead|participate|messages? to|do this|approved?|now|both|in parallel|parallel|independently|separately|together|simultaneously|at once)\b/i.test(object))return true;
     if(/^work\b/i.test(object)&&/\bdoes $/i.test(en.slice(0,m.index)))continue;
     if(/^(?:run|work|execute|review|check|inspect|audit|verify)(?:[.,;!]|$| (?:this|it|in parallel|independently|separately|yet|together)\b)/i.test(object))return true;

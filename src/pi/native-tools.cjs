@@ -92,3 +92,4 @@ function failure(a){
   return ['no_valid_provider_reply','invalid_receipt'].includes(a.error)?'client_invalid':'inspect_original_windows_turn';
 }
 module.exports={reasons,failure,request,inspect,describe};
+

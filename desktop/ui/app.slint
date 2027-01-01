@@ -24,7 +24,7 @@ component ConversationList inherits VerticalLayout {
     spacing: 8px;
     Action { label: L.t("＋   新会话", "＋   New chat"); line: true; clicked => { root.create(); } }
     list := ScrollView {
-        horizontal-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
         VerticalLayout {
             width: list.visible-width; alignment: start; spacing: 3px;
             for section in ["pin", "discussion", "recent", "archive", "trash"]: VerticalLayout {
@@ -476,14 +476,12 @@ export component App inherits Window {
                     }
                 }
                 if root.meet.shown: Rule {}
-                if root.meet.setup: HorizontalLayout {
+                if root.meet.setup: MeetSetup {
                     vertical-stretch: 1;
-                    padding-left: root.gutter; padding-right: root.gutter;
-                    MeetSetup {
-                        info: root.meet; checks: root.meet-checks; active: root.free;
-                        topic <=> root.meet-topic; files <=> root.meet-files;
-                        act(op) => { root.act("meet", op); }
-                    }
+                    gutter: root.gutter;
+                    info: root.meet; checks: root.meet-checks; active: root.free;
+                    topic <=> root.meet-topic; files <=> root.meet-files;
+                    act(op) => { root.act("meet", op); }
                 }
                 if root.messages.length == 0 && root.guide-step > 0 && !root.meet.setup: Rectangle {
                     vertical-stretch: 1;
@@ -525,7 +523,7 @@ export component App inherits Window {
                 if root.messages.length > 0 && !root.meet.setup: chat := ScrollView {
                     mouse-drag-pan-enabled: false;
                     vertical-stretch: 1;
-                    horizontal-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                     // Follow the newest message until the user scrolls up or
                     // opens a long reply. A new message always comes into view.
                     private property <bool> follow: true;
@@ -602,7 +600,7 @@ export component App inherits Window {
                                 if root.ask.note != "": Small { text: root.ask.note; wrap: word-wrap; }
                                 // Long facts scroll, so the buttons below always stay on screen.
                                 if root.ask.who != "" && !root.confirm-full: facts := ScrollView {
-                                    horizontal-scrollbar-policy: always-off;
+                                    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                                     height: min(about.preferred-height, max(72px, root.height - 350px));
                                     about := VerticalLayout {
                                     width: facts.visible-width;
@@ -620,7 +618,7 @@ export component App inherits Window {
                                 }
                                 if root.night-edit && root.subscriptions.length > 0: overnight-list := ScrollView {
                                     height: min(100px, root.subscriptions.length * 34px);
-                                    horizontal-scrollbar-policy: always-off;
+                                    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                                     VerticalLayout {
                                         width: overnight-list.visible-width;
                                         for item in root.subscriptions: CheckBox {
@@ -742,7 +740,7 @@ export component App inherits Window {
                 width: root.width > 1240px ? 320px : 284px;
                 background: Ink.panel;
                 side := ScrollView {
-                    horizontal-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                     VerticalLayout {
                         width: side.visible-width;
                         padding: 13px;
@@ -1090,7 +1088,7 @@ export component App inherits Window {
                     Label { text: root.file-name; font-weight: 650; }
                     Small { text: L.t("仅列出当前文件夹内的文本文件，最多 32 个。点开后才读取内容。", "Choose a file to read it. This folder shows up to 32 text files."); }
                     picker := ScrollView {
-                        horizontal-scrollbar-policy: always-off;
+                        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                         VerticalLayout {
                             width: picker.visible-width;
                             alignment: start;
@@ -1120,7 +1118,7 @@ export component App inherits Window {
                         Action { small: true; primary: root.file-original; label: L.t("查看原文","Source text"); clicked => { root.file-original = true; } }
                     }
                     if root.file-parts.length > 0 && !root.file-original: mdFile := ScrollView {
-                        horizontal-scrollbar-policy: always-off; vertical-stretch: 1;
+                        horizontal-scrollbar-policy: always-off; content-width: self.visible-width; vertical-stretch: 1;
                         VerticalLayout {
                             width: mdFile.visible-width; padding: 8px; spacing: 2px; alignment: start;
                             for block in root.file-parts: MarkdownBlock {
@@ -1150,7 +1148,7 @@ export component App inherits Window {
                         }
                     }
                     if root.history-view && !root.expanded-report: historyList := ScrollView {
-                        horizontal-scrollbar-policy: always-off;
+                        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                         vertical-stretch: 1;
                         VerticalLayout {
                             width: historyList.visible-width; alignment: start;
@@ -1187,7 +1185,7 @@ export component App inherits Window {
                     Label { text: root.seat-status; font-weight: 600; }
                     Small { wrap: word-wrap; text: L.t("外部 CLI 的订阅和只读限制由你确认。Summon 没有核实登录和额度。", "You confirm the CLI’s subscription and read-only limits. Summon hasn’t verified login or quota."); }
                     choices := ScrollView {
-                        horizontal-scrollbar-policy: always-off;
+                        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                         VerticalLayout {
                             width: choices.visible-width;
                             alignment: start;
@@ -1252,7 +1250,7 @@ export component App inherits Window {
                     Small { wrap: word-wrap; text: L.t("共用成员、额度和暂停状态。没发出的草稿会留在各自的会话里。", "Chats share members, quotas and pause status. Unsent drafts stay in their own chat."); }
                 }
                 if root.modal == "mention": mentions := ScrollView {
-                    horizontal-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                     VerticalLayout {
                         width: mentions.visible-width;
                         alignment: start;
@@ -1270,7 +1268,7 @@ export component App inherits Window {
                 }
                 if root.modal == "task": story := ScrollView {
                     property <[Row]> shown: root.events-of(root.task, root.events);
-                    horizontal-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                     VerticalLayout {
                         width: story.visible-width;
                         alignment: start;
@@ -1296,7 +1294,7 @@ export component App inherits Window {
                 }
                 if root.modal == "jobs" || root.modal == "active" || root.modal == "review": list := ScrollView {
                     property <[Row]> shown: root.modal == "active" ? root.active-jobs : root.modal == "review" ? root.pending-jobs : root.jobs;
-                    horizontal-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                     VerticalLayout {
                         width: list.visible-width;
                         alignment: start;

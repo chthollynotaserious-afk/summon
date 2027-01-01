@@ -189,3 +189,100 @@ fn stop_requests_confirmation_before_dispatching_once() {
     assert!(!app.get_stop_confirm());
     assert_eq!(hits.get(),1);
 }
+
+
+#[test]
+fn member_picker_columns_match_without_changing_model_ids() {
+    let window = prepare();
+    let app = App::new().unwrap();
+    app.set_windows_frame(true);
+    let member = |name: &str, model: &str| super::row(&super::Item {
+        key: name.into(), title: name.into(), cli: "Local Client".into(),
+        model: model.into(), effort: "medium".into(), ..Default::default()
+    });
+    let seat = member("Desk", "local-client/alpha");
+    assert_eq!(seat.model, "local-client/alpha");
+    assert_eq!(seat.model_caption, "alpha");
+    let second = member("Work", "upstream/alpha");
+    assert_eq!(second.model_caption, "upstream/alpha");
+    app.set_present(slint::ModelRc::new(slint::VecModel::from(vec![seat])));
+    app.set_callable(slint::ModelRc::new(slint::VecModel::from(vec![second])));
+    app.show().unwrap();
+    for w in [820usize, 1136, 1440, 2560] {
+        let _ = render(&window, w as u32, 620);
+        let pixels = render(&window, w as u32, 620);
+        // Two white selector strips against the member panel. Skip the
+        // header and avatar area. Compare the actual left edges in each row.
+        let start = w - if w > 1240 { 320 } else { 284 } + 55;
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        let mut last = 0;
+        for y in 90..380 {
+            let white: Vec<_> = (start..w).filter(|&x|
+                pixels[y*w+x] == Rgb8Pixel::new(255, 255, 255)
+            ).collect();
+            if white.len() < 80 { continue; }
+            if y > last + 3 { groups.push(Vec::new()); }
+            groups.last_mut().unwrap().push(white[0]);
+            last = y;
+        }
+        assert_eq!(groups.len(), 2, "member selector strips at {w}");
+        assert_eq!(groups[0].iter().min(), groups[1].iter().min(), "picker alignment at {w}");
+    }
+}
+
+#[test]
+fn meeting_compacts_duplicate_names_only_in_valid_setup_rows() {
+    use slint::Model;
+    let _window = prepare();
+    let app = App::new().unwrap();
+    let item = super::MeetItem {
+        key: "work".into(), title: "Seat".into(), title_en: "Member".into(),
+        detail: "Seat · model".into(), detail_en: "Member · model".into(),
+        checked: true, ok: true, ..Default::default()
+    };
+    let mut problem = item.clone();
+    problem.ok = false;
+    let panel = super::Meet {
+        setup: true, on: true, members: vec![item.clone()], checks: vec![item, problem],
+        ..Default::default()
+    };
+    for (en, full) in [(false,"Seat · model"),(true,"Member · model")] {
+        super::present_meet(&app, Some(&panel), en);
+        assert_eq!(app.get_meet_checks().row_data(0).unwrap().detail, "model");
+        assert_eq!(app.get_meet_checks().row_data(1).unwrap().detail, full);
+        assert_eq!(app.get_meet_members().row_data(0).unwrap().detail, full);
+    }
+}
+
+#[test]
+fn a_long_unbroken_word_never_pushes_the_record_page_aside() {
+    use slint::{LogicalPosition, platform::PointerEventButton};
+    let window = prepare();
+    let app = App::new().unwrap();
+    #[cfg(windows)]
+    super::launcher::set_ui_fonts(&app);
+    app.set_windows_frame(true);
+    app.set_reduced_motion(true);
+    app.set_english(false);
+    let long = "0123456789abcdef".repeat(16);
+    let row = |title: &str, body: &str, key: &str| serde_json::json!({"key":key,"title":title,"origin":title,"body":body,"subtitle":body});
+    let note = serde_json::json!({"kind":"note","title":"Order","panel":true,"body":"Done",
+        "fields":[row("Result","Done","section")],
+        "technical":[row("Source","1","fact"),row("Round",&format!("First line\n{long}"),"record")]});
+    let mut display = super::Display::default();
+    display.receive(&app, serde_json::from_value(note).unwrap());
+    let _ = render(&window, 1136, 780);
+    // Setting the property does not show the fault. A real click on the tab does.
+    let tab = LogicalPosition::new(335., 188.);
+    window.dispatch_event(WindowEvent::PointerMoved { position: tab });
+    window.dispatch_event(WindowEvent::PointerPressed { position: tab, button: PointerEventButton::Left });
+    window.dispatch_event(WindowEvent::PointerReleased { position: tab, button: PointerEventButton::Left });
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    slint::platform::update_timers_and_animations();
+    let _ = render(&window, 1136, 780);
+    let pixels = render(&window, 1136, 780);
+    assert!(app.get_expanded_report());
+    let card = |x: usize| pixels[300 * 1136 + x] == Rgb8Pixel::new(255, 255, 255);
+    let left = (205..930).find(|x| card(*x)).unwrap();
+    assert!(left <= 226, "card starts at {left}");
+}

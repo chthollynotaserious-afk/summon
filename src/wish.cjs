@@ -86,7 +86,7 @@ function render(j){
   // The decision is the executor's claim. Local acceptance covers only
   // the checked product, not every premise or assertion in a receipt.
   const accepted=acceptance(j);
-  const state=accepted==='已验收'?'已验收产物（仅限必测项）':accepted||(j.lead.mode==='chat'?'仅讨论':p.decision!=='supported'?'停止实施':
+  const state=accepted==='已验收'?'已验收产物（仅限必测项）':accepted||(j.lead.mode==='chat'?'仅讨论':j.lead.mode==='design'?'设计方案 · 未实施':p.decision!=='supported'?'停止实施':
     proposal.prohibited?'未验收 · 选路违反用户限制':deliver?'候选未验收':'未验收 · 缺有效产物或依据');
   return [(p.s==='OK'?'':p.s+' · ')+'执行者判断 · '+decision+' · '+state+' · '+p.choice,p.goal===p.result?'':'目标 '+p.goal,p.result,
     '依据 '+p.basis,'来源（执行者提供） '+(p.sources.join('、')||'未核实'),p.why===p.basis?'':'选择 '+p.why,

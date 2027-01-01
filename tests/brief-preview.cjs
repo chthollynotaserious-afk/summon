@@ -30,3 +30,4 @@ sample('task',declared);
 fs.writeFileSync(path.join(out,'expanded.html'),b.render(declared).replace('<details>','<details open>'));
 sample('empty',b.build({kind:'晚报',project,now:day,jobs:[]}));
 console.log('PASS installed renderer · three scenarios and empty data');
+

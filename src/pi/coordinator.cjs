@@ -232,6 +232,9 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
       p.invalid=true;p.final=undefined;p.problem='计划格式错误，只返回符合要求的 JSON 对象。';
       p.replan=j.step==='main';return;
     }
+    if(p.demandList&&['gather','chat'].includes(d?.action))
+      require('./demand.cjs').record(j,p.demandList,d,p.goal,!!(p.replan||p.invalid||p.problem&&d.action==='gather'));
+    delete p.demandList;
     delete p.invalid;
     if(j.state!=='returned'){
       if(j.funds)return finish(p,'按量付费请求未交回，未自动重试。');
@@ -586,6 +589,8 @@ function coordinator(runtime,key,{schedule,skip,done,note,reading}){
     if((p.fixed||p.proposalId)&&p.round>0)p.last=true;
     p.left=p.last||p.limits&&p.wakes+1>=p.limits.kimi?0:Math.max(0,Math.min(p.budget-p.spent-2,(p.limits?.members??Infinity)-p.workers));
     const list=p.left?listed(p):[];
+    p.demandList=list.map(({name,route,model,effort,free,why,capability,profile,history})=>
+      ({name,route,model,effort,free,why,capability,profile,history}));
     if(p.assessBlock){
       const state=gather.roster(runtime,skip).map(x=>[x.name,x.why||'空闲',list.some(y=>y.name===x.name&&y.free)?'可选':'本轮不可派']);
       p.problem+=' 当前岗位状态（不扩大授权）'+JSON.stringify(state)+'。如无需工具即可补足正文，直接交付，单列未运行项。';

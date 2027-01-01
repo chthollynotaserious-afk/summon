@@ -8,10 +8,21 @@ const {check,hash,root,tx}=require('../store.cjs');
 const policy=require('./desk-policy.cjs');
 const marker=project=>'desk-drive-v1:'+hash(project);
 const destination=s=>hash(JSON.stringify(s));
+// Local installation default, outside the project. Do not load an executable
+// or a new destination from project files. Explicit workspace overrides win.
+function shared(config){
+  if(config.project!=='summon-desktop-opt-in'||!process.env.SUMMON_WORKSPACE_HOME)return;
+  try{
+    const f=path.join(process.env.SUMMON_WORKSPACE_HOME,'state','desk-drive.json');
+    if(fs.lstatSync(f).isSymbolicLink()||fs.statSync(f).size>4096)return;
+    const s=JSON.parse(fs.readFileSync(f,'utf8'));
+    if(destination(s)==='f61f029aca64b71ca9fa665c73eaeccf540140d944865347d4611fa4bb006143')return s;
+  }catch{}
+}
 function settings(config,goal){
   if(config.demo||!config.project||policy.localOnly.test(goal))return;
   const existing=tx(get=>get(marker(config.project)),true);
-  const s=existing;
+  const s=existing??shared(config);
   if(s?.enabled===true&&/^[\w-]{12,100}$/.test(s.parent)&&typeof s.title==='string'&&s.title.length<=100&&
      !/['\\\r\n]/.test(s.title)&&path.isAbsolute(s.client)&&path.basename(s.client)==='codex.exe'&&/^[a-f0-9]{64}$/.test(s.pin))return s;
 }
@@ -44,7 +55,7 @@ async function connect(s,dir,fn,readOnly=false){
       if(x.error)p.reject(Error('Drive RPC failed'));else p.resolve(x.result);
     }catch{end()}
   });
-  const timer=setTimeout(end,90000);
+  const timer=setTimeout(end,readOnly==='file-job'?180000:90000);
   try{
     await request('initialize',{clientInfo:{name:'summon_archive',version:'1.0.0'},capabilities:{experimentalApi:true}});
     send({method:'initialized'});
@@ -52,18 +63,22 @@ async function connect(s,dir,fn,readOnly=false){
     const threadId=thread.id;
     const list=await request('mcpServerStatus/list',{threadId,detail:'toolsAndAuthOnly'});
     const tools=list.data.find(x=>x.name==='codex_apps')?.tools;
-    const allowed=readOnly?['search','fetch']:['search','copy_file','get_document','batch_update_document'];
+    const allowed=readOnly==='file-list'?['list_folder_page','get_file_metadata']:readOnly==='file-job'?['list_folder_page','get_file_metadata','fetch','create_file','get_document','batch_update_document','create_folder','upload_file']:readOnly?['search','fetch']:['search','copy_file','get_document','batch_update_document'];
     for(const n of allowed)check(!!tools?.['google_drive.'+n]);
     return await fn(async(name,args)=>{
       check(allowed.includes(name));
-      const res=await request('mcpServer/tool/call',{threadId,server:'codex_apps',tool:'google_drive.'+name,arguments:args});
-      check(!res.isError&&res.structuredContent);
-      return res.structuredContent;
+      const retry=(readOnly==='file-job'||readOnly==='file-list')&&['list_folder_page','get_file_metadata','fetch','get_document'].includes(name);
+      for(let n=0;;n++){
+        const res=await request('mcpServer/tool/call',{threadId,server:'codex_apps',tool:'google_drive.'+name,arguments:args});
+        if(!res.isError&&res.structuredContent)return res.structuredContent;
+        if(!retry||n===2)throw Error('Drive RPC failed '+name);
+        await new Promise(f=>setTimeout(f,700+1400*n));
+      }
     });
   }finally{clearTimeout(timer);end();lines.close();child.stdin.end();if(child.exitCode===null)child.kill()}
 }
 function eligible(j,reply){
-  return j?.position==='triage'&&j.state==='returned'&&!j.stopRequested&&!j.privateContext&&!j.funds&&
+  return j?.position==='triage'&&j.state==='returned'&&!j.actionHold&&!j.stopRequested&&!j.privateContext&&!j.funds&&
     typeof j.output==='string'&&hash(j.output)===j.digest&&safeBody(reply);
 }
 function safeBody(reply){
@@ -196,4 +211,4 @@ function archiveLabel(ref){
      !/^https:\/\/(?:docs|drive)\.google\.com\//.test(r.url)||!r.url.includes('/'+r.id+'/'))return 'Drive 回执不匹配 · 请核对原单';
   return 'Drive 已核验 · '+r.url;
 }
-module.exports={safeBody,archiveLabel,destination,marker,settings,archive,transfer,eligible,local,connect};
+module.exports={textOf,safeBody,archiveLabel,destination,marker,settings,archive,transfer,eligible,local,connect};

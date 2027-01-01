@@ -73,7 +73,7 @@ export component QuotaReport inherits ScrollView {
     in property <[PoolGroup]> pools;
     in property <string> floor;
     private property <bool> wide:root.visible-width >= 590px && root.pools.length == 4;
-    horizontal-scrollbar-policy:always-off;
+    horizontal-scrollbar-policy:always-off; content-width: self.visible-width;
     VerticalLayout {
         alignment:start; width:root.visible-width; spacing:10px;
         if root.wide: VerticalLayout {

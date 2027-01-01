@@ -106,7 +106,7 @@ export component Models inherits VerticalLayout {
                 color: Ink.alert; wrap: word-wrap;
             }
             levels := ScrollView {
-                horizontal-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
                 VerticalLayout {
                     width: levels.visible-width; alignment: start; spacing: 3px;
                     if !root.selected.required && root.selected.model != "": Level {
@@ -137,7 +137,7 @@ export component Models inherits VerticalLayout {
         }
         if root.once: Small { text: root.seat.title + " · " + root.seat.model + " · " + root.seat.effort + L.t(" → 本次由 CLI 决定", " → CLI default for this task"); wrap: char-wrap; }
         if !root.once: scope := ScrollView {
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout {
                 width: scope.visible-width; alignment: start;
                 for m in root.members: Rectangle {

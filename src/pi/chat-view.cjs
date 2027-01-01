@@ -15,7 +15,9 @@ function friendly(reason=''){
     ['native_write_unverified','收到回复，但没有可核对的写入工具回执，未采纳候选。'],
     ['native_read_violation','只读副本发生变化，本次结果已拒收。'],
     ['native_sensitive_output','回件或候选含敏感内容，未保留正文。'],
-    ['native_candidate_invalid','候选差异与副本未能核对，未采纳。'],
+    ['native_candidate_large','单个文件的修改过大，未采纳。'],
+  ['native_candidate_many','新建文件过多，未采纳。'],
+  ['native_candidate_invalid','候选差异与副本未能核对，未采纳。'],
     ['native_evidence_invalid','工具证据未能核对，未采纳候选。'],
     ['native_scope_changed','本次文件或原生授权需重新核对。'],
     ['native_transport_unknown','原生请求发出后失去回执，先核对原单。'],
@@ -80,6 +82,13 @@ function assistant(row,info,loaded=true){
   let body='';
   if(!hiddenChat&&!thinking){
     if(progress)body=progress;
+    else if(row.state==='unknown'&&reasonCode==='agy_empty'&&row.position==='lead'){
+      const stages=info.agyStages||[];
+      body='Desk 核对原单 #'+row.number+' · 需要你决策\nAGY 已结束，但没有有效正文。'+
+        (stages.some(x=>x.code==='tool')?'有工具活动记录，无法确认执行结果。':'没有可核验的执行结果。')+
+        (info.pluginLead?'本次已授权原生插件，先核对外部产物。':'本次未启用原生插件。')+
+        '\n未自动重发。请核对实际产物或外部记录。确认没有重复执行风险后，可点「不等了」释放岗位，再提交工单。';
+    }
     else if(row.state==='unknown'&&problem)body=problem+'。执行结果待核实，请查看原单，别重复发送。';
     else if(row.state==='unknown')body='结果待核实，请核对原单，勿重复派发。';
     else if(row.stopRequested&&running)body=progressText.stopped;
@@ -153,4 +162,23 @@ function reader(j,body){
  const decision=/(?:需要?你(?:决定|确认|选择)|请你(?:决定|确认)|待你决定|待决定)[^\n。]{3,180}[。？]?/u.exec(s)?.[0];
  return [status,short,decision&&!short.includes(decision)&&trimRefs(decision),'完整内容见「详情 → 技术记录」。'].filter(Boolean).join('\n\n');
 }
-module.exports={reader,receiptNotes,stage,friendly,chatReply,assistant,waitUntil,feed};
+// One original-ticket check per affected seat ticket and desktop lifetime.
+// Never acknowledge, release or resubmit an ambiguous tool invocation.
+function deskRecovery(runtime,schedule){
+ const checked=new Set();
+ return (rows,group)=>{
+  if(!runtime.inspect)return;
+  for(const row of rows){
+   if(row.group!==group||row.position!=='lead'||row.target!=='agy'||row.state!=='unknown'||
+      row.reason!=='agy_empty'||row.closed||row.stopRequested||checked.has(row.number))continue;
+   checked.add(row.number);
+   Promise.resolve().then(()=>{
+    const j=runtime.c.job(row.number);
+    if(j.group!==group||j.state!=='unknown'||j.reason!=='agy_empty'||j.closed||j.stopRequested||
+       j.location!=='local'||j.target!=='agy'||j.position!=='lead'||!j.dispatched)return;
+    return runtime.inspect(j.id);
+   }).then(found=>{if(found&&found.state!=='unknown')schedule()}).catch(()=>{ /* keep the decision on the original */ });
+  }
+ };
+}
+module.exports={deskRecovery,reader,receiptNotes,stage,friendly,chatReply,assistant,waitUntil,feed};

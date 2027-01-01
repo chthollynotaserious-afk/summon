@@ -46,3 +46,4 @@ function report(g){
     schedule:'SHA256 '+g.snapshot,by:'本机 Group',rows,conclusion:g.approval&&{number:g.approval.number,text:present(g.approval.note)}};
 }
 module.exports={bubble,report};
+

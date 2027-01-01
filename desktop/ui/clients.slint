@@ -108,7 +108,7 @@ export component Clients inherits VerticalLayout {
         }
         if root.entries.length > 0: options := ScrollView {
             height: min(cards.preferred-height, root.max-list-height);
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             cards := VerticalLayout {
                 width: options.visible-width;
                 alignment: start;
@@ -313,7 +313,7 @@ export component Clients inherits VerticalLayout {
                 clicked => { root.draft.folder = ""; root.go("project"); } }
         }
         inventory := ScrollView {
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout {
                 width: inventory.visible-width; alignment: start; spacing: 8px;
                 if root.entries.length == 0: Rectangle {
@@ -370,7 +370,7 @@ export component Clients inherits VerticalLayout {
                 clicked => { root.request("scan",root.draft.scan-dir); } }
         }
         found := ScrollView {
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout {
                 width: found.visible-width;
                 alignment: start; spacing: 7px;
@@ -401,7 +401,7 @@ export component Clients inherits VerticalLayout {
     if root.stage == "form": VerticalLayout {
         spacing: 11px;
         fields := ScrollView {
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             VerticalLayout {
                 width: fields.visible-width; alignment: start;
                 spacing: 9px;

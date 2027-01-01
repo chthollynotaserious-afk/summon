@@ -177,7 +177,10 @@ function command(q,cwd,prior,plugins=false) {
   const exe = executable(q.target,cfg);
   const selection = ['--model',q.model,...require('./selection.cjs').flags(q)];
   if (c) {
-    Object.assign(env,{CLAUDE_CONFIG_DIR:expand(cfg?.config_dir || path.join(home,'.claude')),
+    // Reuse only the launcher's existing subscription profile for file jobs.
+    // No directory may be supplied by the member, prompt or downloaded data.
+    const profile=process.env.SUMMON_COMPUTE_GRANT&&process.env.CLAUDE_CONFIG_DIR;
+    Object.assign(env,{CLAUDE_CONFIG_DIR:expand(cfg?.config_dir || (profile&&path.isAbsolute(profile)?profile:path.join(home,'.claude'))),
       CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_MAX_RETRIES:'0',DISABLE_EXTRA_USAGE_COMMAND:'1'});
     const session = prior ? ['--resume',prior] : q.retain ? ['--session-id',randomUUID()] : ['--no-session-persistence'];
     if(q.native){
@@ -291,7 +294,7 @@ async function relay(q,signal,plugins=false,notify) {
     const working=q.native?nativeRoot(q.native):cwd;
     let raw;
     const answer=await new Promise(resolve=>{
-      const child = execFile(cmd.exe,cmd.args,{cwd:working,env:cmd.env,windowsHide:true,...(q.share||monitor||q.disposable?{timeout:300000}:{}),maxBuffer:16*1024*1024},
+      const child = execFile(cmd.exe,cmd.args,{cwd:working,env:cmd.env,windowsHide:true,...(q.share||monitor||q.disposable?{timeout:q.native?.mode==='execute'?870000:300000}:{}),maxBuffer:16*1024*1024},
         (error,stdout,stderr)=>{
           if(q.disposable)raw=stdout;
           if (signal?.aborted) {

@@ -137,6 +137,30 @@ function authorize(draft,patch){
 function scope(root,mode,spec,patch){
   return authorize(preview(root,mode,spec),patch);
 }
+// An order's own workspace, created by the host and outside the project and
+// the ledger. The user approved these materials as a whole, so new files are
+// allowed. The same copy, seat, route and expiry checks apply.
+function isolated(root,mode,paths){
+  const rec=P.ident(root);
+  check(['read','execute'].includes(mode)&&paths.length&&paths.length<=32,changed);
+  const s={id:randomUUID(),mode,paths,base:E.capture(rec,home,paths),until:Date.now()+900000,isolated:true};
+  contents(s);return s;
+}
+function created(root,files){
+  const queue=[''],known=new Set(files.map(([f])=>f.toLowerCase())),found=[];
+  while(queue.length){
+    const dir=queue.shift();
+    for(const e of fs.readdirSync(path.join(root,dir),{withFileTypes:true})){
+      const f=dir+e.name;
+      if(e.isSymbolicLink()||/^(?:\.|node_modules$|__pycache__$)/.test(e.name))continue;
+      if(e.isDirectory()){queue.push(f+'/');continue}
+      if(known.has(f.toLowerCase()))continue;
+      try{E.chk(root,f)}catch{continue}
+      check(found.push([f,null])<=32,'候选新文件过多');
+    }
+  }
+  return found;
+}
 function issue(s,seat,route,mode=s.mode){
   const reason=capability(route,mode);
   check(!reason&&s.base.files&&!s.selection,seat+' · '+(reason||changed));
@@ -146,7 +170,7 @@ function issue(s,seat,route,mode=s.mode){
 }
 function verify(grant,route,seat,root){
   check(issued.has(grant)&&active(grant)&&grant.seat===seat&&
-    P.ident(root).id===grant.base.rec.id&&grant.binding===require('./control.cjs').routeKey(route)&&
+    (grant.isolated===true||P.ident(root).id===grant.base.rec.id)&&grant.binding===require('./control.cjs').routeKey(route)&&
     !capability(route,grant.mode),changed);
 }
 function card(s,rows,task,budget=1){
@@ -208,7 +232,8 @@ function prepare(s,valid){
       if(r.state!=='returned')return r;
       check(live(),changed);
       contents(s);
-      const diff=[];
+      if(s.isolated&&s.mode==='execute')files.push(...created(root,files));
+      const diff=[],blank=x=>s.isolated&&x===''?null:x;
       const proof=r.nativeEvidence;
       const wrote=proof?.tools?.some(t=>['Edit','Write','edit','write','patch','apply_patch','file_change'].includes(t.name)&&t.ok>0);
       for(const [f,before] of files){
@@ -221,9 +246,10 @@ function prepare(s,valid){
         check(s.mode==='execute','unexpected native write');
         check(!sensitive(after),'sensitive native output');
         check(wrote,'missing native write event');
-        const edit=candidate(f,before,after);
+        const edit=candidate(f,blank(before),after);
         if(edit){
-          check(edit.new.length+(edit.old?.length||0)<48000,'候选过大 / Candidate too large');
+          // An isolated copy is checked by running it, not by sending its diff.
+          check(edit.new.length+(edit.old?.length||0)<(s.isolated?400000:48000),'候选过大 / Candidate too large');
           diff.push(edit);
         }
       }
@@ -240,7 +266,7 @@ function prepare(s,valid){
       check(!diff.length||proof?.verified,'unverified edit');
       check(!sensitive(r.output),'sensitive native output');
       if(diff.length){
-        const checked=E.rehearse(files,diff);
+        const checked=E.rehearse(files.map(([f,x])=>[f,blank(x)]),diff);
         for(const e of diff){
           const original=fs.readFileSync(E.chk(root,e.path).abs,'utf8');
           const normalize=t=>t.replace(/^\uFEFF/,'').replaceAll('\r\n','\n');
@@ -304,4 +330,4 @@ async function apply({config,c},j,op,confirm,valid){
   tx((get,put)=>{check(get(key)?.stamp===stamp,changed);put(key,{dir,undone:undo})});
   return undo?'已撤销 / Undone':'已写回 / Applied · /native undo #'+j.number;
 }
-module.exports={discover,apply,preview,authorize,scope,issue,active,contents,verify,card,tools,capability,prompt,prepare,describe};
+module.exports={isolated,sensitive,discover,apply,preview,authorize,scope,issue,active,contents,verify,card,tools,capability,prompt,prepare,describe};

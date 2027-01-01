@@ -169,7 +169,7 @@ export struct TeamEntry {
 export struct Row {
     proposal: string, plan-goal: string, plan-meta: string, plan-notice: string,
     plan-blocked: bool, plan-seats: [TeamEntry], plan-available: [string],
-    cli: string, model: string, effort: string,
+    cli: string, model: string, model-caption: string, effort: string,
     impression: string,
     legacy-note: bool,
     note-key: string,
@@ -393,27 +393,31 @@ export component Member inherits Hit {
     in property <bool> away;
     hint: info.title + " " + info.note;
     opacity: root.active ? 1 : 0.72;
-    height: root.show-model ? 82px : root.away ? 48px : 64px;
+    // Profile controls share one column in both member sections.
+    height: root.show-model ? 80px : root.away ? 48px : 64px;
     background: root.hover ? Ink.hover : transparent;
     HorizontalLayout {
         padding-left: 6px;
         padding-right: 6px;
-        spacing: 12px;
-        Avatar { provider: root.info.provider; letter: root.info.initial; solid: root.info.enabled; round: true; size: root.away ? 32px : 48px; opacity: root.away ? 0.6 : 1; mood: root.info.mood; }
+        spacing: 10px;
+        Avatar { provider: root.info.provider; letter: root.info.initial; solid: root.info.enabled; round: true; size: root.configurable ? 40px : root.away ? 32px : 48px; opacity: root.away ? 0.7 : 1; mood: root.info.mood; }
         VerticalLayout {
             horizontal-stretch: 1;
+            min-width: 0px;
             alignment: center;
-            spacing: root.away ? 0px : 2px;
+            spacing: root.show-model ? 3px : root.away ? 0px : 2px;
             HorizontalLayout {
                 spacing: 6px;
-                Label { text: root.info.title; font-size: root.away ? 14px : 15px; font-weight: root.away ? 500 : 600; color: root.away ? Ink.mute : Ink.text; }
-                if root.show-model: Small { text: root.info.cli; horizontal-stretch: 1; font-size: 12px; horizontal-alignment: right; }
+                Label { text: root.info.title; min-width: 0px; horizontal-stretch: 0; font-size: root.away && !root.show-model ? 14px : 15px; font-weight: root.away ? 500 : 600; color: root.away ? Ink.mute : Ink.text; }
+                if root.show-model: Small { text: root.info.cli; min-width: 0px; horizontal-stretch: 1; font-size: 12px; horizontal-alignment: right; }
             }
             if root.show-model: HorizontalLayout {
                 spacing: 4px;
                 MemberChoice {
                     active: root.active; horizontal-stretch: 1;
-                    label: root.info.model == "" ? L.t("核对绑定", "Check binding") : root.info.model;
+                    label: root.info.model-caption != "" ? root.info.model-caption :
+                        root.info.model == "" ? L.t("核对绑定", "Check binding") : root.info.model;
+                    hint: root.info.model == "" ? self.label : root.info.model;
                     clicked => { root.tune("model"); }
                 }
                 MemberChoice {

@@ -46,11 +46,19 @@ Open a project and ask for a change, for example “Rename the Save button to Ex
 
 These changes are on main. The previous preview download is unchanged.
 
-## Desktop app · Snapshot 3.0
+## Desktop app · Snapshot 4.0
 
-[快照 3.0 · Snapshot 3.0](SNAPSHOT-3.0.md) · `1.1.0-preview.3`
+[快照 4.0 · Snapshot 4.0](SNAPSHOT-4.0.md) · `1.1.0-preview.4` · [Previous: 3.0](SNAPSHOT-3.0.md)
 
-Desk can coordinate a team, follow up on missing permissions and show the evidence behind a delivery. Reopen discussions from the sidebar. Drive archiving requires explicit setup.
+**Ask for work that needs doing, not just an answer.** Try “Read this table, write a script that totals it by month and turn the result into a web report.” Desk decides who to involve, which tools to use and how to check the result. You approve the scope once.
+
+- **Work on files, write code and run it.** Members work in a separate copy and your originals stay unchanged. Programs run in a sandbox without network access.
+- **Check pages, read images and look up public pages.** Only addresses you typed in the request are visited.
+- **Hear about checks that did not pass.** If Desk delivers anyway, the delivery note opens with what failed and why.
+
+This currently works on Windows only and needs Desk plus members on subscriptions without overage charges. Running programs needs the Codex CLI. Page checks need Edge or Chrome. Each request uses up to 8 calls by default and can be set as high as 12. [Requirements and known limits](SNAPSHOT-4.0.md#requirements)
+
+Desk can also follow up on missing permissions and show the evidence behind a delivery. Reopen discussions from the sidebar. Drive archiving requires explicit setup.
 
 Share only files the selected providers may read. Attachments become part of the meeting record. Replies, passes and closing turns count toward the limit. Ending a discussion saves the transcript and any available minutes locally. Discussion does not apply edits to the project. Existing downloads and the Codex plugin have separate versions.
 
@@ -90,7 +98,7 @@ For a model comparison, try candidates already available to you, such as GPT-6.3
 
 ### Why does the demo show `@Lead`, `@Work` and `@Review`?
 
-In desktop group requests, these names identify recipients and permission boundaries. **`@Review` can draft the first design. `@Lead` can check just one number.** Group requests are read-only and cannot install software or edit files.
+In desktop group requests, these names identify recipients and permission boundaries. **`@Review` can draft the first design. `@Lead` can check just one number.** Group requests are read-only and cannot install software or edit files. For work that changes files, Desk opens a separate order and asks you to approve its scope first.
 
 The separate `/summon once` command requires Desk, a local Lead and Work to be configured. You can chat, mention a member or ask Desk to bring in help without filling all three slots.
 

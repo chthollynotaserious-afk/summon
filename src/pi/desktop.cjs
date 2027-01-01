@@ -159,7 +159,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions,live=()=>false){
   });
   const groups=s.groups.map(g=>({key:g.id,title:g.name,route:g.deleted?'trash':g.archived?'archive':g.pinned?'pin':'recent',
     subtitle:g.parent?'⑂':'',
-    tag:String(s.jobs.filter(j=>j.group===g.id&&!j.closed&&!j.accepted&&(active(j)||j.state==='returned')).length)}));
+    tag:String(s.jobs.filter(j=>j.group===g.id&&j.chatPending).length)}));
   const latest=new Map();
   for(const j of s.jobs)latest.set(j.group,Math.max(latest.get(j.group)||0,j.number));
   groups.reverse().sort((a,b)=>(latest.get(b.key)||0)-(latest.get(a.key)||0));
@@ -185,7 +185,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions,live=()=>false){
     const original=r.config.routes.find(t=>t.id===j.route&&routeKey(t)===info.routeHash);
     const subtitle=[j.position==='triage'?null:original?description(original).title:j.route,info.model,info.effort].filter(Boolean).join('  ·  ');
     const seen=assistant(j,info,i<24),{hiddenChat,thinking,generated}=seen;
-    const told=!hiddenChat&&timeline.handout(j,info.output,own,role,info.arranged),body=told||seen.body;
+    const told=!info.actionHold&&!hiddenChat&&timeline.handout(j,info.output,own,role,info.arranged),body=told||seen.body;
     // Everyone named in a hand-out must be visible without unfolding it.
     const whole=!!told&&told.includes('\n\n@');
     // Quotes and their checks use the short excerpt. The rest is display only.
@@ -195,7 +195,7 @@ function projection(r,s,group,dark,inputs=new Map(),sessions,live=()=>false){
       hiddenChat,thinking,generated,...(thinking?{doing:require('./chat-view.cjs').stage(j),since:info.started||info.at||0}:{}),...(seen.plan?{actual:'plans'}:{}),
       origin:excerpt(typed),
       quotable:!hiddenChat&&!generated&&j.state==='returned'&&!!info.output&&!info.privateContext&&!info.sessionControl,
-      pending:!j.closed&&!j.accepted&&(active(j)||j.state==='returned'),
+      pending:j.chatPending,
       tag:displayTag(info.reason==='tool_request_unexecuted'?info:j),busy:active(j),enabled:j.position!=='triage'&&!j.closed&&!j.accepted,stamp:time(info.finished||info.started||info.at),
       body:clip(shown,whole?4000:260)};
   });
@@ -235,6 +235,8 @@ function attach(runtime,write,shutdown,updates,launchProject){
   const {c,config}=runtime,inputs=new Map(),proposals=new Map(),A=require('./approval.cjs');
   const key='pi:desktop:'+hash(JSON.stringify([config.project,!!config.demo]));
   const briefs=require('./brief.cjs'),briefKey=key+':briefs';
+  // An empty live project can attach before any seats or receipts exist.
+  tx(()=>{});
   let reports=briefs.list(briefKey);
   runtime.memberNotes=require('./member-memory.cjs').notes(key);
   const chat=conversations({...runtime,async submit(...args){
@@ -298,7 +300,12 @@ function attach(runtime,write,shutdown,updates,launchProject){
   const files=require('./desktop-drop.cjs').shelf(emit,()=>config.triage&&c.positions().some(x=>x.name==='triage'&&x.route));
   const watch=require('./watch-run.cjs');
   const outbox=require('./desk-outbox.cjs'),quality=require('./desk-quality.cjs');
-  const idle=()=>!closed&&!outbox.pending(runtime).length&&watch.latest(runtime)?.state!=='running'&&!engine.panels.length&&!team.all().some(g=>!g.result&&!g.paused)&&!operation&&!s.pending&&!c.board().jobs.some(j=>active(j)||
+  const orders=process.env.SUMMON_COMPUTE_GRANT?require('./compute/desktop.cjs').attach(runtime,schedule):
+    config.triage&&!config.demo&&!config.libraryOnly&&fs.existsSync(path.join(__dirname,'compute','orders.cjs'))?
+      require('./compute/orders.cjs').attach(runtime,schedule):undefined;
+  const general=!process.env.SUMMON_COMPUTE_GRANT&&runtime.orders!==false&&fs.existsSync(path.join(__dirname,'general','desktop.cjs'))?require('./general/desktop.cjs'):undefined;
+  const compute=general?general.combine(orders,general.attach(runtime,schedule)):orders;
+  const idle=()=>!compute?.pending()&&!closed&&!outbox.pending(runtime).length&&watch.latest(runtime)?.state!=='running'&&!engine.panels.length&&!team.all().some(g=>!g.result&&!g.paused)&&!operation&&!s.pending&&!c.board().jobs.some(j=>active(j)||
     j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted);
   const channel=updates?.attach(emit,idle,shutdown);
   const memory=require('./desktop-memory.cjs').memoryPanel(config,emit);
@@ -352,6 +359,8 @@ function attach(runtime,write,shutdown,updates,launchProject){
     const ticket=/^\/summon (?:show|check) #?(\d+)$/.exec(line);
     if(ticket)try{
       const j=c.jobDetails([Number(ticket[1])],s.group)[0];
+      const item=compute?.receipt(s.group,j);
+      if(item)return emit(item);
       ({fields,technical,trail}=require('./desktop-reports.cjs').details(j,require('./workspace-panel.cjs').receipt(j)));
     }catch{}
     if(title==='订阅额度'&&/^\/summon quota\b/.test(line))try{
@@ -485,6 +494,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     }
     return alarm;
   }
+  const checkOriginal=require('./chat-view.cjs').deskRecovery(runtime,()=>schedule());
   function refresh(force=false){
     if(closed)return;
     if(force||!last||Date.now()>=nextWorkerCheck){
@@ -494,7 +504,11 @@ function attach(runtime,write,shutdown,updates,launchProject){
     try{watchAlarm=watch.advance(runtime,schedule,!operation&&!s.pending)}
     catch{watchAlarm=Date.now()+2000;note('批次账本或交付待核对','保留原单，稍后复查')}
     const snapshot=state(runtime);
-    if(!operation&&!s.pending)void team.tick(snapshot);
+    compute?.tick();
+    if(!operation&&!s.pending){
+      checkOriginal(snapshot.jobs,s.group);
+      void team.tick(snapshot);
+    }
     void meeting.tick().catch(()=>note('讨论账本暂时不可用','没有重发任何调用。'));
     const alarm=Math.min(watchAlarm,engine.advance(snapshot),advanceOrdered(snapshot),outbox.advance(runtime,schedule),
       snapshot.jobs.some(j=>j.state==='running')?nextWorkerCheck:Infinity);
@@ -648,6 +662,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
       }
     }
     view.nextDeadline=Math.min(view.nextDeadline??Infinity,alarm);
+    compute?.project(view,s.group,snapshot.jobs);
     view.access=access;
     view.remember=remember;
     view.canVerify=!!config.suite;
@@ -733,6 +748,8 @@ function attach(runtime,write,shutdown,updates,launchProject){
             }catch{return false} // Keep historical delivery readable when the linked ticket is gone.
           }));
         }
+        const bundle=compute?.detail(s.group,data.id);
+        if(bundle)return emit(bundle);
         const report=reports.find(x=>x.group===s.group&&'brief-'+x.id===data.id);
         if(report)return emit(view.document('简报',briefs.readText(report.id),report.body));
         const entry=engine.results.find(x=>x.handoff&&x.group===s.group&&'desk-'+x.task===data.id);
@@ -810,7 +827,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
       if(action==='theme'){dark=!dark;save();return refresh()}
       if(action==='shutdown'){
         check(data.confirmed===true,'请确认停止核心');
-        check(!operation&&!s.pending&&!require('./workspace-run.cjs').live.size&&!c.board().jobs.some(j=>inFlight(j)||
+        check(!compute?.pending()&&!operation&&!s.pending&&!require('./workspace-run.cjs').live.size&&!c.board().jobs.some(j=>inFlight(j)||
           j.verification==='checking'),'有在途或待确认的操作，请先处理或仅退出窗口');
         return shutdown();
       }
@@ -818,17 +835,26 @@ function attach(runtime,write,shutdown,updates,launchProject){
         let next=group;
         if(action==='create')next=c.createGroup(data.name).id;
         if(action==='group-edit'){
-          check(group===s.group&&!s.pending&&!operation,'请先处理当前请求');
+          check(!compute?.visible(data.id)||!compute.pending()||!['archive','delete'].includes(data.op),'请先核对在途计算任务');
+          check(group===s.group,'当前会话已切换，请重新选择要管理的会话。');
+          check(!s.pending&&!operation,'请先处理当前请求');
           if(data.op==='fork')next=c.createGroup(data.name,data.id).id;
           else{
             c.editGroup(data.id,data.op,data.name);
-            if(data.id!==s.group||!['archive','delete'].includes(data.op))return refresh(true);
-            next='default';
+            if(data.id===s.group&&['archive','delete'].includes(data.op))enter('default');
+            else refresh(true);
+            // Switching chats clears the native notice. Confirm only after
+            // the new state, including moves into a collapsed sidebar section.
+            if(data.op==='archive')note('处理结果','已归档。可展开侧栏「已归档」恢复会话。');
+            if(data.op==='delete')note('处理结果','已移到回收站。可展开侧栏「回收站」恢复会话，原单和用量仍保留。');
+            if(data.op==='restore')note('处理结果','已恢复到侧栏「最近」。');
+            return;
           }
         }
         return enter(next);
       }
       check(stop||group===s.group,'当前群已变化，请重新选择');
+      if(stop)compute?.stop();
       if(action==='access'){
         check(!config.demo&&!operation&&!s.pending&&modes.includes(data.id),'请先完成当前操作');
         thread=[];chat.cancel(s);access=data.id;save();return refresh(true);
@@ -897,7 +923,8 @@ function attach(runtime,write,shutdown,updates,launchProject){
         return files[action](action==='drop'?data.path:data.id);
       }
       if(action==='send'&&data.group===s.group&&!s.pending&&!operation&&!data.quote&&!data.citation&&/^重试归档\s*#\d+$/.test(line)){
-        const n=Number(line.split('#')[1]);
+        const n=Number(line.split('#')[1]),again=compute?.retry?.(s.group,n);
+        if(again){note('交付归档',again);schedule();return}
         const entry=engine.results.find(x=>x.group===s.group&&x.archiveRef?.number===n);
         note('交付归档',outbox.retry(runtime,entry?.archiveRef));schedule();return;
       }
@@ -915,7 +942,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
         operation={workspace:data.fromWorkspace,line,said,tickets:[],grant:!!grant,control:!!control,setting:!!setting};
       }
       turn=operation;
-      const options={workspace:data.fromWorkspace,team,groupDraft,stageProject:stageDraft,clearDraft:()=>stageDraft([]),briefKey,original(number){
+      const options={workspace:data.fromWorkspace,fileJobs:compute,team,groupDraft,stageProject:stageDraft,clearDraft:()=>stageDraft([]),briefKey,original(number){
         if(operation!==turn||closed)return;
         return inputs.get(number);
       },thread(id){turn.thread=id},nativeTools:true,sequence,folders:true,markFolder(document=false){turn.folder=true;turn.document=document},access:probe?'ask':access,probe,interject:data.interject===true,authorize:grant||control||setting,sessions,
@@ -1022,7 +1049,9 @@ function attach(runtime,write,shutdown,updates,launchProject){
     }catch(e){
       if(turn&&turn===operation&&!s.pending)operation=null;
       if(!turn&&data.action==='send'&&typeof data.line==='string'&&(!data.line.startsWith('/')||/^\/topic\s/.test(data.line))&&data.line!=='STOP'&&data.group===s.group)emit({kind:'restoreDraft',group:s.group,text:data.line});
-      note('未执行',friendly(e.message));
+      if(data.action==='group-edit'&&['archive','delete','restore'].includes(data.op))
+        note('会话操作未完成',friendly(e.message),true);
+      else note('未执行',friendly(e.message));
     }
   }
   // Unsent chat words stay in this process while another project has the
@@ -1042,7 +1071,7 @@ function attach(runtime,write,shutdown,updates,launchProject){
     if(!remember)inputs.clear();
     memory.reset();sessions.reset();catalog.close();files.clear();
   },connect(writer){write=writer;seen=0;last=undefined},close(){
-    closed=true;proposals.clear();ordered.clear();meeting.close();team.close();engine.close();channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();replies.length=0;watcher?.close();clearTimeout(change);clearTimeout(deadline);
+    closed=true;compute?.close();proposals.clear();ordered.clear();meeting.close();team.close();engine.close();channel?.close();chat.close();catalog.clear();files.clear();memory.reset();sessions.reset();inputs.clear();replies.length=0;watcher?.close();clearTimeout(change);clearTimeout(deadline);
   }};
 }
 module.exports={attach,projection,instance,bubble,chatReply};

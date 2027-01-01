@@ -1,0 +1,1 @@
+{"name":"summon-offline-compute","private":true,"version":"0.0.0","dependencies":{"quickjs-emscripten":"0.32.0"}}

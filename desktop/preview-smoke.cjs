@@ -1,7 +1,7 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process');
 const assert=require('node:assert/strict');
 const app=process.cwd();
-assert.equal(fs.readFileSync('PREVIEW-VERSION','utf8').trim(),'1.1.0-preview.3');
+assert.equal(fs.readFileSync('PREVIEW-VERSION','utf8').trim(),'1.1.0-preview.4');
 assert(!fs.existsSync('UPDATE.json'));
 assert(!fs.existsSync('config'));
 // Resolve the Lead policy from the extracted app, never from the checkout.
@@ -51,7 +51,7 @@ async function scenario(mode){
  console.log(mode,'fresh isolated GUI, no calls, updates off, clean exit');
 }
 (async()=>{
- const health=cp.spawnSync(process.execPath,['scripts/desktop.cjs','--health','1.1.0-preview.3'],{env:environment(),stdio:'ignore',windowsHide:true,timeout:25000});
+ const health=cp.spawnSync(process.execPath,['scripts/desktop.cjs','--health','1.1.0-preview.4'],{env:environment(),stdio:'ignore',windowsHide:true,timeout:25000});
  assert.equal(health.status,0);
  console.log('SHA, health OK');
  await scenario('--preview');

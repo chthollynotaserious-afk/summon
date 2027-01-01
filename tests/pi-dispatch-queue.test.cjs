@@ -129,3 +129,4 @@ for(const race of [false,true])test('Group continues independent work and waits 
   await wait(w,()=>all()[0]?.result,'group failed to resume');
   assert.deepEqual(seen,['plan',ids.review,ids.work,ids['lead.other'],'review','accept']);
 });
+

@@ -108,12 +108,32 @@ test('a complex document prompts Desk for its own plan and archives only the fin
   assert.match(d.last('question').message,/private/);
   await d.answer(true);
   assert.match(d.last('question').details,/第一步使用 gather/);
-  assert.doesNotMatch(d.last('question').details,/不需要协作就直接给结论/);
+  assert.match(d.last('question').details,/不需要协作就直接给结论/);
+  assert.doesNotMatch(d.last('question').details,/只输出一个 gather/);
   await d.answer(true);await d.answer(true);
   assert.deepEqual(captured,[]);
   await d.answer(true);
   assert.deepEqual(captured,[[3,reply.reply]]);
+  const trace=require('../src/pi/demand.cjs').read(d.c.job(1));
+  assert.deepEqual(trace.chosen.map(x=>x.seat),['work']);
+  assert.deepEqual(trace.actual.map(x=>[x.n,x.seat,x.state]),[[2,'work','returned']]);
   assert.deepEqual(d.sent.map(x=>x.position),['triage','work','triage']);
+});
+test('complexity alone permits Desk to answer without an extra provider or a missing-reply charge',win,async t=>{
+  const d=fixture(t,[reply]);
+  await d.start('请交叉核验并交付报告，分析风险，复算成本，查找根因和修补方案。读取“'+d.dir+'”');
+  await d.answer(true);
+  const prompt=d.last('question').details;
+  assert.match(prompt,/能可靠完成就直接用 chat/);
+  assert.doesNotMatch(prompt,/只输出一个 gather|不在本轮撰写答案/);
+  await d.answer(true);
+  assert.deepEqual(d.sent.map(x=>x.position),['triage']);
+  const trace=require('../src/pi/demand.cjs').read(d.c.job(1));
+  assert.deepEqual(trace.chosen,[]);assert.deepEqual(trace.actual,[]);
+  assert.equal(trace.estimate.requested,0);
+  assert.ok(trace.candidates.length);
+  assert.deepEqual(trace.candidates[0].tools,['text']);
+  assert.ok(!JSON.stringify(trace).includes('sample-A'));
 });
 test('complexity never overrides the refusal of a member handoff',win,async t=>{
   const d=fixture(t,[plan]);await d.start('请交叉核验，分析风险，复算成本，查找根因，提交报告。阅读“'+d.dir+'”');

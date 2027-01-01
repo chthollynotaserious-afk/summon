@@ -54,3 +54,4 @@ test('disposable relay reports progress and classifies malformed or failed repli
   response=[{killed:true},''];
   assert.equal((await run()).error,'agy_timeout');
 });
+

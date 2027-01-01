@@ -65,7 +65,8 @@ function parse(input,list){
   const known=[...names.keys()].sort((a,b)=>b.length-a.length).map(escape).join('|');
   if(!known)return;
   const matcher=new RegExp('(?:^|[，,。；;、\\n：:\\s]|以及|和|与|由|让|请|交给|安排|指定|再|先|最后|然后|之后|接着)([ \\t]*[@＠]?('+known+'|[a-z][\\w.-]*))(?=\\s*(?:最后|来|先|再|只|进行|帮忙|去|直接|分别|独立地?)*'+verb+')','ig');
-  const hits=[...line.matchAll(matcher)].filter(m=>!/(?:采用|用|使用)\s*$/u.test(line.slice(0,m.index+1))||names.has(norm(m[2]))).map(m=>({name:norm(m[2]),at:m.index+m[0].length-m[1].length,end:m.index+m[0].length}));
+  // A drive letter or a web address is data, never the name of a member.
+  const hits=[...line.matchAll(matcher)].filter(m=>!/^:[\\/]/.test(line.slice(m.index+m[0].length))).filter(m=>!/(?:采用|用|使用)\s*$/u.test(line.slice(0,m.index+1))||names.has(norm(m[2]))).map(m=>({name:norm(m[2]),at:m.index+m[0].length-m[1].length,end:m.index+m[0].length}));
   if(!hits.length||!hits.some(h=>names.has(h.name))&&!/[@＠]|指定|派给|交给|让|由|^[a-z][\w.-]*\s*(?:负责|做|担任|盲审)/i.test(line)&&hits.length<2)return;
   if(hits.length===1&&/^[＠@]/.test(line)&&!/^[@＠]desk/i.test(input)&&!blind.test(line)&&
     names.get(hits[0].name)?.some(x=>[x.name,x.target,x.route].includes(hits[0].name)))return;
@@ -164,3 +165,4 @@ function amend(input,list,parts){
   return {op:'edit',edits:planned.parts};
 }
 module.exports={amend,aliases,intent,discussionOnly,parse,hint,enforce};
+

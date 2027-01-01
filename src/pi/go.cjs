@@ -16,7 +16,8 @@ function validate(r){
 function execute(args,opts,input){
   const exe=process.env.SUMMON_PI_OPENCODE||'opencode';
   return new Promise((resolve,reject)=>{
-    const child=execFile(exe,args,{...opts,maxBuffer:args[0]==='run'?16*2**20:2**20,timeout:args[0]==='run'?240000:20000,windowsHide:true},
+    const {limit=240000,...own}=opts;
+    const child=execFile(exe,args,{...own,maxBuffer:args[0]==='run'?16*2**20:2**20,timeout:args[0]==='run'?limit:20000,windowsHide:true},
       (err,out)=>{
         try{require('../summon.cjs').checkProxyEcho(out,opts.env)}catch{return reject(Error('invalid client output'))}
         return err?reject(Object.assign(Error('Go client interrupted'),{partial:out,exit:err.code})):resolve(out);
@@ -245,6 +246,8 @@ async function send(route,q,exec=execute){
     const agent='summon-text',web=q.web===true;
     opts={cwd:q.native?nativeRoot(q.native):cwd,env:cliEnv()};
     file=isolate(cwd,opts.env,route,web,q.native);
+    // Writing and checking several files takes longer than one text reply.
+    if(q.native?.mode==='execute')opts.limit=870000;
     if(exec===execute){
       version=(await exec(['--version'],opts)).trim();
       if(q.native&&version!=='opencode v2.6.7')return {state:'blocked',reason:'native_scope_unavailable'};

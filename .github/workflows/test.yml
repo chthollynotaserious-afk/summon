@@ -24,6 +24,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       # Tests use only offline mock drivers: no real Claude/AGY CLI or credentials are involved.
+      # Pinned WASM runtime for the file-job tests.
+      - run: npm ci --prefix src/pi/compute --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm ci --prefix server --ignore-scripts
       - run: npm run plugin:prepare

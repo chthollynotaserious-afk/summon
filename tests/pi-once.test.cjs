@@ -803,7 +803,7 @@ function handoffText(d){
 }
 async function night(d,line='比较纸质索引和电子索引',calls=5){
   await d.ready();
-  await d.act('send',{line:'/night '+calls+' 07:00 '+line});
+  await d.act('send',{line:'/night '+calls+' '+new Date(Date.now()+2*60*60*1000).toISOString()+' '+line});
   const card=d.last('question');
   assert.ok(card?.message.includes('只读无人值守'));
   assert.equal(d.f.calls.length,0);
@@ -1377,4 +1377,17 @@ test('#77 blocked dependency never starts, Desk gets authorized alternatives and
   assert.deepEqual(d.prompts.map(x=>x.position),['triage','lead','triage']);
   const summary=d.prompts.at(-1).prompt;
   for(const s of ['排序函数','依赖失败','子步骤未完成','当前岗位状态','本轮不可派','直接交付'])assert.ok(summary.includes(s),s);
+});
+
+test('night.deadline 本地 07:00 边界与绝对时间', () => {
+  const { deadline } = require('../src/pi/night.cjs');
+  const at0613 = new Date(2027, 0, 1, 6, 13);
+  assert.equal(deadline('07:00', at0613).getTime(), new Date(2027, 0, 1, 7, 0).getTime());
+  const at0700 = new Date(2027, 0, 1, 7, 0);
+  assert.equal(deadline('07:00', at0700).getTime(), new Date(2027, 0, 2, 7, 0).getTime());
+  const now = new Date();
+  const raw = new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString();
+  assert.equal(deadline(raw, now).toISOString(), raw);
+  const past = new Date(now.getTime() - 60 * 1000).toISOString();
+  assert.throws(() => deadline(past, now), /已过期/);
 });

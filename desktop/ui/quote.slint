@@ -37,7 +37,7 @@ export component MessageMenu inherits Rectangle {
             Small { text: root.allow-quote ? root.item.full != "" ? L.t("引用只带开头一段", "Quote: opening part only") : L.t("仅这条消息", "This message only") : L.t("仅可复制", "Copy only"); font-size: 12px; }
         }
         ScrollView {
-            horizontal-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
             body := TextInput {
                 width: parent.visible-width;
                 height: max(parent.visible-height,self.preferred-height);

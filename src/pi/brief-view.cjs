@@ -44,3 +44,4 @@ ${p.conclusion?'<details><summary>结论、分歧与未核实项</summary><artic
 <footer>${esc(p.by)}　·　生成于 ${esc(p.at)}　·　仅本机快照　·　额度未采集时为未知</footer></main></html>`;
 }
 module.exports={render,bar};
+

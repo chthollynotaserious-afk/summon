@@ -1,2 +1,2 @@
-快照 3.0 支持 Desk 分工与补充授权、分开归档成果和报告、查看自由讨论历史，并改进了 Markdown 排版。
-Snapshot 3.0 adds Desk delegation, permission follow-ups, separate result and report archives, discussion history and improved Markdown rendering.
+快照 4.0 让 Desk 可以安排成员处理文件、运行程序、检查网页和看图，改进了技术记录页，并在交付说明里写明没通过的检查。
+Snapshot 4.0 lets Desk have members work on files, run programs, check pages and read images. Technical records are easier to read, and delivery notes state any check that did not pass.

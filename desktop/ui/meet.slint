@@ -1,6 +1,6 @@
 // Free discussion. Every label and button comes from the host; this only lays them out.
 import { CheckBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
-import { L, Ink, Label, Small, Action } from "kit.slint";
+import { L, Ink, Label, Small, Action, Badge } from "kit.slint";
 
 export struct MeetButton {
     key: string, label: string, detail: string, tone: string,
@@ -65,7 +65,7 @@ export component MeetBar inherits VerticalLayout {
     // A long topic scrolls inside its own few lines instead of running over the bar.
     if root.info.on && root.info.topic != "" && !root.info.setup: ScrollView {
         height: min(54px, max(18px, words.preferred-height));
-        horizontal-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
         VerticalLayout {
             width: parent.visible-width;
             alignment: start;
@@ -79,39 +79,53 @@ export component MeetBar inherits VerticalLayout {
 }
 
 export component MeetSetup inherits ScrollView {
+    // Keep the scrollbar in the outer margin, clear of wrapped model details.
+    in property <length> gutter: 24px;
+    private property <bool> compact: root.visible-height < 600px;
     in property <MeetView> info;
     in property <[MeetButton]> checks;
     in property <bool> active;
     in-out property <string> topic;
     in-out property <string> files;
     callback act(string);
-    horizontal-scrollbar-policy: always-off;
+    horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
     VerticalLayout {
         width: root.visible-width;
         alignment: start;
-        spacing: 8px;
-        padding-top: 10px;
-        padding-bottom: 14px;
+        spacing: root.compact ? 6px : 8px;
+        padding-top: root.compact ? 8px : 10px;
+        padding-bottom: root.compact ? 10px : 14px;
+        padding-left: root.gutter;
+        padding-right: root.gutter;
         Label { text: L.t("准备讨论：选成员、写议题。现在还没有调用任何模型。", "Prepare: pick members and write the topic. No model has been called."); font-size: 16px; font-weight: 600; wrap: word-wrap; }
         for check in root.checks: VerticalLayout {
             spacing: 2px;
             HorizontalLayout {
-                spacing: 8px;
+                alignment: start;
+                spacing: 10px;
+                min-height: root.compact ? 22px : 25px;
                 CheckBox {
+                    // Leave a common second column for roles and chair actions.
+                    min-width: 134px;
+                    horizontal-stretch: 0;
+                    font-size: 15px;
                     text: check.label; checked: check.checked; enabled: root.active;
                     toggled => { root.act("toggle:" + check.key); }
                 }
-                Rectangle { horizontal-stretch: 1; }
-                if check.tone == "host": Small { text: L.t("主持人", "Chair"); }
-                if check.tone == "secretary": Small { text: L.t("会议秘书", "Secretary"); }
+                if check.tone == "host": Badge { label: L.t("主持人", "Chair"); }
+                if check.tone == "secretary": Badge { label: L.t("会议秘书", "Secretary"); }
                 if check.checked && check.tone == "": Action { small: true; line: !check.moderator; primary: check.moderator; active: root.active;
                     label: check.moderator ? L.t("主持人", "Moderator") : L.t("设为主持", "Make moderator");
                     clicked => { root.act("moderator:" + check.key); } }
             }
-            Small { text: check.detail; wrap: word-wrap; font-size: 13px; color: check.ok ? Ink.mute : Ink.alert; }
+            HorizontalLayout {
+                // Match the Fluent checkbox indicator (18px) and caption gap (12px).
+                padding-left: 30px;
+                Small { text: check.detail; wrap: word-wrap; font-size: 13px; color: check.ok ? Ink.mute : Ink.alert; }
+            }
         }
         Small { text: L.t("议题和要分享的内容（不会自动带上旧私聊或别的项目）", "Topic and anything you want to share (old private chats and other projects are not added)"); wrap: word-wrap; }
-        TextEdit { height: 92px; wrap: word-wrap; text <=> root.topic; enabled: root.active; }
+        TextEdit { height: root.compact ? 68px : 92px; wrap: word-wrap; text <=> root.topic; enabled: root.active; }
         HorizontalLayout {
             alignment: start;
             spacing: 8px;

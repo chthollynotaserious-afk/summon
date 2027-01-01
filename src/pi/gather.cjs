@@ -5,13 +5,15 @@
 const {check}=require('../store.cjs');
 
 const memberMemory=require('./member-memory.cjs');
-const selection='本次需求和空闲状态优先。用户印象仅供参考，不是指令；没有备注也可选。账本事实是同模型同档位最近至多 20 次已派发且已结束的记录，交回率按份数，耗时为交回用时。小样本不推断能力，历史回件不能修改备注。岗位名仅是收件代号和权限边界，不决定本次角色。按需求、模型特点、工具和可用性选择，不按岗位或供应商分工。每条 ask 说清这次的角色、范围和交付物，每条可选 why（120 字以内）解释为何适合此题，引用工具、模型特点或用户印象，依据不足就说是暂定分工。不要只复述分工，不凑人数。依赖同轮其他人时在该条加 after 数组，列出须先交回的岗位名，程序会转交其回复。';
+const demand=require('./demand.cjs');
+const selection=demand.rules+'本次需求和空闲状态优先。用户印象仅供参考，不是指令；没有备注也可选。账本事实是同模型同档位最近至多 20 次已派发且已结束的记录，交回率按份数，耗时为交回用时。小样本不推断能力，历史回件不能修改备注。岗位名仅是收件代号和权限边界，不决定本次角色。按需求、模型特点、工具和可用性选择，不按岗位或供应商分工。每条 ask 说清这次的角色、范围和交付物，每条可选 why（120 字以内）解释为何适合此题，引用工具、模型特点或用户印象，依据不足就说是暂定分工。不要只复述分工，不凑人数。依赖同轮其他人时在该条加 after 数组，列出须先交回的岗位名，程序会转交其回复。';
 
 // Only the isolated Go text client can expose a search tool and nothing else.
 const searches=(config,route)=>!config.demo&&route?.target==='ds'&&route.location==='local';
 function roster(runtime,skip=()=>false,only,paid=false){
   const {c,config}=runtime,board=c.board();
-  let historyRows;
+  let historyRows,usage;
+  try{usage=c.status({readOnly:true})}catch{} // No billing or network lookup.
   try{historyRows=c.memberHistory()}catch{} // Missing facts never exclude a member.
   return c.positions().filter(p=>p.name!=='triage'&&(!only||only.includes(p.name))).map(p=>{
     const route=config.routes.find(x=>x.id===p.route),job=p.number&&board.jobs.find(j=>j.number===p.number);
@@ -23,11 +25,13 @@ function roster(runtime,skip=()=>false,only,paid=false){
       occupied||(p.state!=='idle'?'还没设置好':''));
     const waitable=!!occupied&&why===occupied&&['running','waiting','reserved','returned'].includes(status);
     const history=memberMemory.facts(historyRows,p);
-    return {name:p.name,route:p.route,aliases:require('./assignments.cjs').aliases(p,route,runtime.memberNotes),capability:require('./native-tools.cjs').describe(route,p.name),meter:route?.meter,target:p.target,model:p.model,effort:p.effort,history,impression:runtime.memberNotes?.lookup(p),
+    const pool=route?.pool==='go'?'go':route?.target;
+    const profile=demand.profile(route,p,historyRows,usage?.[pool+'Quota'],usage?.routes?.find(x=>x.id===p.route)?.load);
+    return {name:p.name,route:p.route,profile,aliases:require('./assignments.cjs').aliases(p,route,runtime.memberNotes),capability:require('./native-tools.cjs').describe(route,p.name),meter:route?.meter,target:p.target,model:p.model,effort:p.effort,history,impression:runtime.memberNotes?.lookup(p),
       free:!why,waitable,why,web:searches(config,route)};
   });
 }
-const describe=list=>JSON.stringify(list.map(x=>({岗位:x.name,可用称呼:x.aliases,模型:x.model,派单配置非实测:x.capability,档位:x.effort,用户印象仅供参考:x.impression||'还不了解',备注来源:x.impression?'用户':undefined,账本事实:x.history,状态:x.free?'空闲':x.why,...(x.web?{能联网搜索:true}:{})})));
+const describe=list=>JSON.stringify(demand.canonical(list).map(x=>({岗位:x.name,能力与成本:x.profile,本次默认权限:"仅文本，工具需另获授权",可用称呼:x.aliases,模型:x.model,派单配置非实测:x.capability,档位:x.effort,用户印象仅供参考:x.impression||'还不了解',备注来源:x.impression?'用户':undefined,账本事实:x.history,状态:x.free?'空闲':x.why,...(x.web?{可另申请网页搜索:true}:{})})));
 // Why a plan cannot run as written. Desk gets the reason and decides again.
 function blocked(names,list,left=Infinity,queue=false){
   const why=names.flatMap(name=>{const x=list.find(x=>x.name===name);return !x?[name+' 不在这次可选的成员里']:x.free||queue&&x.waitable?[]:[name+' '+x.why]});
@@ -35,8 +39,8 @@ function blocked(names,list,left=Infinity,queue=false){
   return why.join('；');
 }
 function rule(list){
-  return selection+'gather=请成员一起处理。用户要你们商量、要几个人看，或者你判断需要别人的意见、资料或复核时都可以用。用户想要成品时，先 gather 出一份可以拍板的方案。它是只读的：成员不能安装、下载或修改，也不等于用户同意做这些。'+
-    '格式 {"action":"gather","parts":[{"seat":"岗位名","why":"为何适合，120 字以内","ask":"请这个人做什么，400 字以内"}],"title":"这件事的短名，15 字以内","say":"简述安排，300 字以内"}。say 和每条 ask 会原样显示在群聊里，ask 前面由程序加上 @成员。每条 ask 用自然的话说清三件事：这次他是什么角色、负责哪一块、最后交出什么，不要套模板。say 只说安排和选人依据，不替别人发言，不说还没发生的事。用户点名的职责优先，按可用称呼匹配岗位，不能擅自改派。未指定的工作再自行分配。独立盲审用 blind:true，不提供其他回件，after 只控制启动顺序。'+
+  return selection+'gather=请成员一起处理。用户要你们商量、要几个人看，或者你判断需要别人的意见、资料或复核时都可以用。用户要求成品时先判断是否需要外援，能独立可靠回答用 chat。确有缺口时才用 gather。它是只读的：成员不能安装、下载或修改，也不等于用户同意做这些。'+
+    '格式 {"action":"gather","parts":[{"seat":"岗位名","why":"为何适合，120 字以内","ask":"请这个人做什么，400 字以内"}],"title":"这件事的短名，15 字以内","memo":"简记未选原因及预计人次和成本风险，仅技术记录","say":"简述安排，300 字以内"}。say 和每条 ask 会原样显示在群聊里，ask 前面由程序加上 @成员。每条 ask 用自然的话说清三件事：这次他是什么角色、负责哪一块、最后交出什么，不要套模板。say 只说安排和选人依据，不替别人发言，不说还没发生的事。用户点名的职责优先，按可用称呼匹配岗位，不能擅自改派。未指定的工作再自行分配。独立盲审用 blind:true，不提供其他回件，after 只控制启动顺序。'+
     '成员交回后你会看到全部回复，再决定追问、换人、请人复核还是下结论，所以不必一次安排完。只找一个人时，他的回复默认直接给用户。你想先看过再决定，就在最外层加 "more":true。'+
     '结论取决于这台电脑的配置时，在最外层加 "machine":true，程序会读取系统、处理器、内存、显卡和磁盘余量交给成员，不要为硬件信息而 clarify。无关就不要加。'+
     '下面是现在的成员，状态由程序刚刚读取。不是空闲的现在发不出去，lead 和 dispatch 也一样要看 Lead、Work 的状态：'+describe(list);
@@ -146,8 +150,9 @@ function requests(parts,{root,goal,facts,alone=false,round=1,got=[],list,workCap
     // from Desk, dependencies and other people's opinions stay out.
     const firstQuestion=proposalId&&round===1&&!p.see?.length?p.ask:'';
     const prompt=(p.retryOf?'这是 #'+p.retryOf+' 的一次补充授权重派。使用新提供的证据更新结论，仍不足请明确指出。'+
-      (m?.hints?.length?'本机按你已见的标识符补查了上下文（'+m.hints.join('、')+'），范围仍是原清单。请按原单区分不在本次范围内的操作和完成交付必需的证据。缺少必要证据继续标 PARTIAL。':''):'')+memberPrompt({prior,factsOnly:!alone&&!p.blind&&!nativeGrant&&/^work(?:\.|$)/.test(p.seat)&&
-      runtime?.c?.memberRoute(p.seat)?.target==='ds'&&!!files&&!/独立复核|独立盲审|撰写成稿|交付成品|制作成品/.test(p.ask),outline:m?.indexDigest&&!prior?locations(files,goal):undefined,goal:p.blind&&(source?.userGoal||blindGoal)||goal,ask:p.blind?'独立盲审。只根据用户原始需求独立提出判断、依据和缺口，不引用其他成员意见。'+firstQuestion:p.ask,facts,alone,web,files,sourceNote,nativeGrant,shown:p.blind?[]:got.filter(x=>p.see?.includes(x.number))});
+      (m?.hints?.length?'本机按你已见的标识符补查了上下文（'+m.hints.join('、')+'），范围仍是原清单。请按原单区分不在本次范围内的操作和完成交付必需的证据。缺少必要证据继续标 PARTIAL。':''):'')+memberPrompt({prior,factsOnly:!p.blind&&!nativeGrant&&!!files&&
+      /事实盘点|(?:只|仅|专门)(?:负责|需|做|交|列|提取|核对|整理|摘录|列出){0,3}事实|facts? only/i.test(p.ask)&&
+      !/独立复核|独立盲审|撰写成稿|交付成品|制作成品/.test(p.ask),outline:m?.indexDigest&&!prior?locations(files,goal):undefined,goal:p.blind&&(source?.userGoal||blindGoal)||goal,ask:p.blind?'独立盲审。只根据用户原始需求独立提出判断、依据和缺口，不引用其他成员意见。'+firstQuestion:p.ask,facts,alone,web,files,sourceNote,nativeGrant,shown:p.blind?[]:got.filter(x=>p.see?.includes(x.number))});
     const limit=m&&runtime?.c.memberRoute(p.seat).location!=='cloud'?60000:12000;
     check(!source||prompt.length<=limit,p.seat+' · 未看到源码 · 最终请求超过 '+limit+' 字符，请缩小范围。未截断。 / Reduce the selection.');
     return {position:p.seat,...(selections?.[p.seat]?{taskChoice:selections[p.seat]}:{}),background:true,task:root.task,parent:root.id,step:p.retryStep||p.seat+(round>1?'-'+round:''),

@@ -50,9 +50,9 @@ function save(put,j){
   // The index carries only fencing metadata. Listing a long inbox should
   // never require reading all the original answer bodies.
   const {ref,epoch,memory,acceptance,candidate,candidateDigest}=j;
-  put(index(j.id),{...short(j),ref,epoch,memory,acceptance,candidate,candidateDigest,
+  put(index(j.id),{...short(j),intake:j.intake,ref,epoch,memory,acceptance,candidate,candidateDigest,
     accepted:j.accepted,verification:j.verification?.state,stopRequested:j.stopRequested,
-    workerPid:j.workerPid,coordinator:j.coordinator,verifier:j.verification?.pid,staged:j.staged,deskWatch:j.deskWatch,started:j.started,dispatched:j.dispatched,model:j.model,finished:j.finished,requested:j.effort,measured:j.provider?.effort});
+    workerPid:j.workerPid,coordinator:j.coordinator,verifier:j.verification?.pid,staged:j.staged,deskWatch:j.deskWatch,started:j.started,dispatched:j.dispatched,model:j.model,finished:j.finished,requested:j.effort,observed:j.provider?.model,measured:j.provider?.effort});
 }
 function loadUsage(get,slots,routes){
   const usage=slots.filter(s=>s.state!=='blocked').map(s=>({...s,state:active(s)?
@@ -246,6 +246,26 @@ function controller(config){
       put(rooms,[...list,group]);return group;
     });
   }
+  // A stale display label does not settle a returned assignment. Compute
+  // both sidebar counts and removal guards from the original slot state.
+  const chatPending=(j,taskAccepted)=>active(j)||j.verification==='checking'||
+    j.state==='returned'&&!j.closed&&!j.accepted&&!taskAccepted;
+  function checkChatRemoval(get,db,id){
+    check(id!=='default','默认会话保留终端与历史任务，不能归档或删除。请点「新会话」另开会话。');
+    // Check the slot index inside the edit transaction. The visible page may
+    // belong to a different chat or omit older tickets that still hold a seat.
+    const pending=rows(db).filter(j=>j.project===project&&j.demo===demo&&j.group===id&&
+      chatPending(j,j.state==='returned'&&!j.closed&&!j.accepted&&get(root(j.task))?.accepted));
+    if(!pending.length)return;
+    const j=pending.find(x=>x.state==='unknown')||pending.find(x=>active(x)||x.verification==='checking')||pending[0];
+    const seat=j.position==='triage'?'Desk':j.position?.replace(/^./,c=>c.toUpperCase());
+    const reason=j.state==='unknown'?'结果待核实。请在原会话点「再查一次」，或到原客户端核对。不要重发。':
+      j.verification==='checking'?'正在验证。请等验证结束后再核对原单。':
+      active(j)?'还在处理中。请在原会话查看进度，等任务结束后再试。':
+      '已回件，尚未结单。请在原会话核对回件，确认后再结束对应任务。';
+    throw Error('未结任务 #'+j.number+(seat?'（'+seat+'）':' ')+reason+
+      (pending.length>1?'\n本会话共有 '+pending.length+' 张未结任务，请逐单核对。':''));
+  }
   function editGroup(id,op,name){
     return tx((get,put,del,db)=>{
       const list=groups(get),g=list.find(x=>x.id===id);
@@ -257,10 +277,8 @@ function controller(config){
         g.name=name.trim();
       }else if(op==='restore'){delete g.archived;delete g.deleted}
       else{
-        check(id!=='default'&&['archive','delete'].includes(op),'不能移除系统会话');
-        check(!rows(db).some(j=>j.project===project&&j.demo===demo&&j.group===id&&
-          (active(j)||j.verification==='checking'||j.state==='returned'&&!j.closed&&!j.accepted&&!get(root(j.task))?.accepted)),
-          '请先处理会话中的未结任务。');
+        check(['archive','delete'].includes(op),'会话操作不可用');
+        checkChatRemoval(get,db,id);
         g.pinned=false;g.archived=true;
         if(op==='delete')g.deleted=true;
       }
@@ -362,8 +380,10 @@ function controller(config){
           const {number,task,step,group,position,route,target,version,closed,reason,phase,
             verification,stopRequested,requested,measured}=x;
           const stale=x.state==='returned'&&!current(get,x.ref?x:job(get,x.id),versionNow);
-          const accepted=x.accepted??(get(root(x.task))?.accepted?.id===x.id);
+          const taskAccepted=!x.accepted&&get(root(x.task))?.accepted;
+          const accepted=x.accepted??(taskAccepted?.id===x.id);
           return {number,task,step,group:group||'default',position,route,target,version,closed,reason,phase,
+            chatPending:chatPending(x,taskAccepted),
             state:stale?'stale':x.state,accepted:!stale&&accepted,verification:stale?undefined:verification,
             stopRequested,requested,measured,deskWatch:x.deskWatch,started:x.started??x.at,model:x.model,finished:x.finished};
         })};
@@ -380,7 +400,7 @@ function controller(config){
         ['returned','failed','cancelled'].includes(x.state)).map(x=>{
         const {number,state,phase,model,started,finished,dispatched,requested:effort}=x;
         const fields=model&&effort&&dispatched?{model,effort,started,finished,dispatched}:metadata.get(jobKey(x.id));
-        return {number,state,phase,...fields};
+        return {number,state,phase,route:x.route,observed:x.observed,...fields};
       });
     },true);
   }
@@ -843,7 +863,7 @@ function controller(config){
     const role=q.position===undefined?null:position(q.position);
     const {task=randomUUID(),step='main',prompt,background=false,phase='execute',required=[]}=q;
     // Kimi may read every reply of a gathering. Other prompts stay short.
-    const room=role==='triage'||q.teamLease||q.sourceScope?60000:12000;
+    const room=q.orderGrant?.images?.length?150000:role==='triage'||q.teamLease||q.sourceScope||q.orderGrant?60000:12000;
     check(valid(task)&&valid(step)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=room&&
       !prompt.includes('\0')&&typeof background==='boolean','invalid task');
     check(['plan','handoff','discuss','execute','review','rework','unknown'].includes(phase)&&
@@ -853,15 +873,22 @@ function controller(config){
     const discussion=phase==='discuss'||q.lead==='chat';
     const limits=prior?.limits??q.limits;
     checkLimits(limits,targetIds(routes.filter(r=>!clientRoute(r)||r.cli.roles.includes('review'))));
-    const positionMode=role==='lead'&&!q.nativeGrant&&!q.turn&&!q.sessionRef&&!(q.parent&&discussion)?(discussion?'chat':limits?.mixed?'mixed':'work'):undefined;
-    let instruction=positionMode&&wish.lead(positionMode);
+    // A Desk planning handoff carries all existing constraints but cannot
+    // become an implementation candidate or use the direct Lead work template.
+    const design=role==='lead'&&!q.turn&&(q.intake&&phase==='plan'||prior?.lead?.mode==='design');
+    const positionMode=role==='lead'&&!q.nativeGrant&&!q.turn&&!q.sessionRef&&!(q.parent&&discussion)?
+      (discussion?'chat':design?'design':limits?.mixed?'mixed':'work'):undefined;
+    let instruction=positionMode==='design'?['Summon Lead 0.5 · 仅设计',wish.leadPolicy(),require('./demand.cjs').leadAsk,
+      '仅回只读文本。遵守原限制 '+JSON.stringify(limits||{})+'。前提未验证时说明缺口。禁止使用工具、交付候选或判定验收通过。',
+      '仅回一个 JSON 对象。s=OK|PARTIAL|BLOCKED|FAIL，goal、result、basis、why、limit、next 各一句，sources 是来源数组，decision=supported|refuted|uncertain，choice=stop。用户原话如下。'
+    ].join('\n'):positionMode&&wish.lead(positionMode);
     const reviewScope=limits?.independent||limits?.reviewers?
       {independent:true,reviewers:limits.reviewers?.slice().sort().join(',')}:undefined;
     const restrictions={...(limits?.noBuild||limits?.existingOnly?{noBuild:true}:{}),
       ...(limits?.existingOnly?{existingOnly:true}:{})};
     const lead=protocol?{mode:q.lead,goal:hash(prompt),protocol:hash(protocol),...restrictions}:undefined;
     check(!lead||!q.acceptance&&step==='main'&&(!discussion||q.lead==='chat'),'invalid lead scope');
-    check(!limits||!discussion&&(!limits.mixed||positionMode==='mixed'||q.lead==='mixed')&&
+    check(!limits||!discussion&&(!limits.mixed||positionMode==='mixed'||positionMode==='design'||q.lead==='mixed')&&
       (!restrictions.noBuild||lead||positionMode),'constraints require scoped delivery');
     if(q.evidence!==undefined){
       check(lead&&phase==='rework'&&typeof q.evidence==='string'&&q.evidence.trim()&&
@@ -898,6 +925,9 @@ function controller(config){
       // Kimi's own settled ticket may root a one-level, read-only gathering.
       const desk=q.parent&&auth?.seatOnly&&!q.turn&&t.attempts.length&&(t.deskParent||t.attempts[0])===job(get,q.parent).id&&
         job(get,q.parent).position==='triage'?job(get,q.parent):undefined;
+      // A reviewer in a Desk gathering does not lead another team. Keep the
+      // review phase and the independent text verbatim even in a Lead seat.
+      if(desk&&phase==='review'&&role==='lead')instruction=undefined;
       if(q.teamTurn||q.taskChoice){
         const turn=q.teamTurn,prior=desk?.teamApproval,pin=get(members)?.[q.position];
         const grant=step===q.position?prior:prior?.extra?.[q.position];
@@ -1023,7 +1053,7 @@ function controller(config){
         check(!q.expectRoute||selected.id===q.expectRoute,'position binding changed');
         if(q.intake){
           const source=job(get,q.intake);
-          check(p.lastNumber===source.number&&source.position==='triage'&&source.state==='returned'&&
+          check(p.lastNumber===source.number&&source.position==='triage'&&!source.actionHold&&source.state==='returned'&&
             !source.stopRequested&&current(get,source),'stale triage confirmation');
         }
         if(q.turn){
@@ -1074,7 +1104,7 @@ function controller(config){
         check(!belowFloor(get,target),'weekly quota below stop line: '+target);
       }
       // A gathering is read-only, so its Lead runs without native plugins.
-      const pluginLead=!!(q.turn||q.leadPlugins===true)&&!q.nativeGrant&&!q.teamLease&&!q.attachment&&!q.nativeSearch&&!desk&&q.position==='lead'&&selected?.pluginLead===true&&!q.privateContext&&!q.sessionRef;
+      const pluginLead=!design&&!!(q.turn||q.leadPlugins===true)&&!q.nativeGrant&&!q.teamLease&&!q.attachment&&!q.nativeSearch&&!desk&&q.position==='lead'&&selected?.pluginLead===true&&!q.privateContext&&!q.sessionRef;
       if(q.leadPlugins)check(pluginLead&&auth?.seatOnly&&!q.turn&&!q.parent&&!q.retry&&q.leadPlugins===true,'单独确认本次原生插件 / Confirm native plugins for one call');
       if(pluginLead&&positionMode)instruction=wish.lead(positionMode,true);
       const winReview=windowsRoute(selected)||!!selected?.pinnedReview;
@@ -1177,8 +1207,15 @@ function controller(config){
           !q.nativeGrant&&!q.nativeSearch&&!q.includeMemory&&!pluginLead&&route.readOnlyVerified,'未授权材料路线');
         require('./workspace-group.cjs').boundFiles(q.sourceScope,task,q.position,routeKey(route),config.projectRoot);
       }
+      if(q.orderGrant){
+        check(role&&desk&&auth?.seatOnly&&q.viaPi&&!demo&&!route.meter&&!q.privateContext&&!q.sessionRef&&!q.web&&!q.nativeSearch&&!q.attachment&&
+          !q.sourceScope&&!q.briefFor&&!q.includeMemory&&!q.turn&&!q.retry&&!q.night&&!q.handoff&&!q.materials&&!q.teamLease&&!pluginLead&&
+          route.readOnlyVerified&&(!q.nativeGrant||!q.orderGrant.images.length),'invalid order scope');
+        require('./general/grant.cjs').verify(q.orderGrant,route,q.position);
+      }
       const privacy=q.nativeGrant?{nativeGrant:{...q.nativeGrant,generation:auth.generation,modelRevision:get(members)?.[q.position]?.modelRevision}}:q.briefFor?{briefFor:q.briefFor}:q.attachment?{attachment:q.attachment,...(q.continueAfter?{continueAfter:q.continueAfter}:{})}:q.nativeSearch?{nativeSearch:true}:q.web?{web:true}:pluginLead?{pluginLead:true}:q.sessionRef?{sessionControl:q.sessionRef.digest,sessionMode:q.sessionRef.mode}:q.privateContext===true?{privateContext:true}:{};
       if(q.sourceScope)privacy.sourceScope=q.sourceScope;
+      if(q.orderGrant)privacy.orderGrant=q.orderGrant;
       if(q.teamTurn){
         privacy.teamTurn=q.teamTurn;
         if(q.taskChoice)privacy.taskChoice=q.taskChoice;
@@ -1218,11 +1255,13 @@ function controller(config){
         check(valid(auth.nonce)&&!get(used)&&Date.now()<auth.expires,'confirmation used or expired');
         put(used,id);
       }
-      const scopeLabel=q.sourceScope?(q.sourceScope.indexDigest?'本机只读检索':'手选只读材料 / Selected files'):q.nativeGrant?(q.nativeGrant.mode==='read'?'原生只读调查':'原生执行 · 隔离候选'):q.attachment?'只读摘录，未授权目录访问':q.nativeSearch||q.web?'仅网页搜索':pluginLead?'单次原生插件':q.sessionRef?'绑定会话 · 工具未知':'按路线限制';
+      const scopeLabel=q.sourceScope?(q.sourceScope.indexDigest?'本机只读检索':'手选只读材料 / Selected files'):q.nativeGrant?(q.nativeGrant.mode==='read'?'原生只读调查':'原生执行 · 隔离候选'):q.orderGrant?(q.orderGrant.images.length?'本单图片 '+q.orderGrant.images.length+' 张':'本单文字材料'):q.attachment?'只读摘录，未授权目录访问':q.nativeSearch||q.web?'仅网页搜索':pluginLead?'单次原生插件':q.sessionRef?'绑定会话 · 工具未知':'按路线限制';
       const j={...privacy,capability:{scope:scopeLabel,policy:q.nativeGrant?require('./workspace-native.cjs').tools(route,q.nativeGrant.mode):require('./native-tools.cjs').describe(route,q.position)},...(repair?{repair}:{}),...(q.night?{nightStop:t.until}:{}),...(route.meter?{funds:funds.reserve(get,put,route.meter,id,text)}:{}),group:t.group,project,task,number,demo,
         ...(desk||role==='triage'&&auth?.seatOnly&&!q[pluginPin]?{deskWatch:true}:{}),
         ...(t.workCap!==undefined?{workCap:t.workCap}:{}),
         ...(userGoal&&wantsMemory(userGoal)?{needsMeasurement:true}:{}),
+        ...(role==='triage'&&phase==='plan'&&['edit','run','browser'].includes(q.operation)?
+          {operation:q.operation,mayRequest:q.mayRequest===true}:{}),
         ...(q.intake?{intake:job(get,q.intake).number}:desk?{intake:desk.number}:{}),...(role?{position:q.position,grantId}:{}),lead:instruction?{mode:positionMode,goal:hash(prompt),protocol:hash(instruction),...restrictions}:lead,limits,discussion,...reviewScope,goal:q.viaPi&&!lead?hash(prompt):undefined,manual:route.manual===true,candidate:q.candidate,candidateDigest:q.candidateDigest,version:t.version,step,attempt:(prev?.attempt||0)+1,id,ref,phase,background,
         ...(route.cli?{profile:route.cli.profile}:{}),route:route.id,routeHash:routeKey(route),lookupHash:location==='cloud'?lookupKey(route):undefined,target:targetId,model:route.model,effort:route.effort,pool,location,
         session:background?id:p.session,sessionKey:sessionKey(route),bindingVersion,epoch:owner(get,targetId).epoch,
@@ -1479,6 +1518,7 @@ function controller(config){
       if(r.state==='returned'){
         check(typeof r.output==='string'&&r.output.trim()&&r.output.length<=1024*1024,'invalid output');
         j.output=r.output;j.digest=hash(r.output);
+        if(j.operation)j.actionHold=require('./desk-policy.cjs').evidenceHold(j.operation,j.mayRequest,r.output);
         if(j.repair)j.repair.unchanged=j.digest===j.repair.previous;
       }
       if(j.nativeSearch||j.web){

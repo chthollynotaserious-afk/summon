@@ -69,6 +69,18 @@ fn report_row(item: &Item) -> Row {
     }
     r
 }
+// Omit a repeated client name from the compact caption only. The model
+// picker, accessibility label, approval records and route keep the exact model ID.
+fn model_caption<'a>(cli: &str, model: &'a str) -> &'a str {
+    if let Some((prefix, name)) = model.split_once('/')
+        && !prefix.is_empty() && !name.is_empty()
+        && prefix.replace('-', " ").eq_ignore_ascii_case(cli)
+    {
+        return name;
+    }
+    model
+}
+
 fn row(item: &Item) -> Row {
     Row {
         // Interpret the host's existing status before any display translation.
@@ -76,6 +88,7 @@ fn row(item: &Item) -> Row {
         key: item.key.as_str().into(),
         cli: item.cli.as_str().into(),
         model: item.model.as_str().into(),
+        model_caption: model_caption(&item.cli, &item.model).into(),
         effort: item.effort.as_str().into(),
         impression: item.impression.as_str().into(),
         legacy_note: item.legacy_note,
@@ -265,13 +278,24 @@ fn swap_prepared(app: &App, from: &str, to: &str) {
 
 fn present_meet(app: &App, meet: Option<&Meet>, english: bool) {
     let say = |zh: &str, en: &str| -> slint::SharedString { if english { en } else { zh }.into() };
-    let items = |list: &[MeetItem]| {
+    let items = |list: &[MeetItem], setup: bool| {
         ModelRc::new(VecModel::from(
             list.iter()
                 .map(|x| MeetButton {
                     key: x.key.as_str().into(),
                     label: say(&x.title, &x.title_en),
-                    detail: say(&x.detail, &x.detail_en),
+                    detail: {
+                        let line = say(&x.detail, &x.detail_en);
+                        let name = say(&x.title, &x.title_en);
+                        if setup && x.ok && !name.is_empty()
+                            && let Some(text) = line.strip_prefix(name.as_str()).and_then(|s| s.strip_prefix(" · "))
+                            && !text.is_empty()
+                        {
+                            text.into()
+                        } else {
+                            line
+                        }
+                    },
                     tone: x.tone.as_str().into(),
                     checked: x.checked,
                     ok: x.ok,
@@ -301,9 +325,9 @@ fn present_meet(app: &App, meet: Option<&Meet>, english: bool) {
         topic: m.topic.as_str().into(),
         note: say(&m.note, &m.note_en),
     });
-    app.set_meet_members(items(&m.members));
-    app.set_meet_buttons(items(&m.buttons));
-    app.set_meet_checks(items(&m.checks));
+    app.set_meet_members(items(&m.members, false));
+    app.set_meet_buttons(items(&m.buttons, false));
+    app.set_meet_checks(items(&m.checks, true));
 }
 
 fn present(app: &App, s: &View) {
@@ -1322,7 +1346,7 @@ fn main() -> Result<(), slint::PlatformError> {
     app.global::<Portrait>().on_render(portrait::render);
     app.global::<Portrait>()
         .on_round(|who, image, size| portrait::round(&who, image, size));
-    app.set_version(concat!(env!("CARGO_PKG_VERSION"), " · Snapshot 3.0").into());
+    app.set_version(concat!(env!("CARGO_PKG_VERSION"), " · Snapshot 4.0").into());
     if guide::first() {
         app.set_guide_step(1);
     }
