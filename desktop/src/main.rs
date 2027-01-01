@@ -1344,8 +1344,6 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_reduced_motion(reduced_motion());
     composer::bind(&app);
     app.global::<Portrait>().on_render(portrait::render);
-    app.global::<Portrait>()
-        .on_round(|who, image, size| portrait::round(&who, image, size));
     app.set_version(concat!(env!("CARGO_PKG_VERSION"), " · Snapshot 4.0").into());
     if guide::first() {
         app.set_guide_step(1);

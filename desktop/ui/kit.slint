@@ -312,7 +312,6 @@ export component Badge inherits Rectangle {
 
 export global Portrait {
     pure callback render(image) -> image;
-    pure callback round(string, image, int) -> image;
 }
 export component Avatar inherits Rectangle {
     in property <string> letter;
@@ -326,7 +325,8 @@ export component Avatar inherits Rectangle {
         provider == "kimi" ? @image-url("../../ui/logos/kimi.svg") :
         empty;
     in property <bool> solid: true;
-    // Round faces sit on white, like a contact picture. The mood dot is
+    // Round icons sit on a white disc with a margin. The vector is drawn at
+    // its real size, so it stays sharp on any display scale. The mood dot is
     // green while working, amber when it needs you and red when lost.
     in property <bool> round;
     in property <length> size: 33px;
@@ -334,17 +334,17 @@ export component Avatar inherits Rectangle {
     width: root.size;
     min-height: root.size;
     preferred-height: root.size;
-    if root.round && root.icon.width == 0: Rectangle {
+    if root.round: Rectangle {
         width: root.size; height: root.size;
         y: (parent.height - self.height) / 2;
         border-radius: self.width / 2;
-        background: Ink.dim;
+        background: root.icon.width > 0 ? #ffffff : Ink.dim;
     }
     if root.icon.width > 0: Image {
-        source: root.round ? Portrait.round(root.provider, root.icon, root.size / 1phx) : Portrait.render(root.icon);
-        width: root.size; height: root.size;
+        source: root.round ? root.icon : Portrait.render(root.icon);
+        width: root.round ? root.size * 0.58 : root.size; height: self.width;
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        image-fit: cover;
+        image-fit: contain;
     }
     if root.icon.width == 0: Label {
         text: root.letter;
